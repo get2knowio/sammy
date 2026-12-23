@@ -20,7 +20,9 @@ docs/decisions/03-mcp.md and a reproducible prototype under experiments/mcp/
 
 ## Work
 
-Build the smallest Rust MCP server and independent client probe that can negotiate a session, list mail.search and call it over stdio using synthetic data. Try the official Rust SDK first. Record actual SDK and protocol versions and cite the matching specification. Keep protocol output separate from diagnostics.
+(Edited 2026-12-23: this said "negotiate a session". MCP revision 2026-07-28, the authority named in decision 01, removed protocol sessions and the `initialize` handshake.)
+
+Build the smallest Rust MCP server and independent client probe that can discover the server with `server/discover`, send its protocol version and client capabilities with every request, list mail.search and call it over stdio using synthetic data. Try the official Rust SDK first. Record actual SDK and protocol versions and cite the matching specification. Keep protocol output separate from diagnostics.
 
 Capture sanitized requests and replies for a valid search, an unknown tool, a malformed limit and a forbidden mailbox. Verify structured result schemas, predictable errors and no work data. Show that tool discovery and invocation are separately enforced. Do not turn the mock into a production provider.
 
