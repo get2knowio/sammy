@@ -1,0 +1,14 @@
+[package]
+name = "sammy-mcp-probe"
+version = "0.1.0"
+description = "An independent MCP client probe for a protocol experiment"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde_json = "1"
+
+[lints]
+workspace = true

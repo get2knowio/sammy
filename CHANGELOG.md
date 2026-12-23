@@ -19,3 +19,8 @@ uses [Semantic Versioning](https://semver.org/).
   what Apple Mail, classic Outlook and new Outlook document about meeting it,
   synthetic fixtures (`fixtures/mail/`) and a contract test. No mail
   functionality is shipped.
+- MCP interoperability decision (`docs/decisions/03-mcp.md`): the SDK and protocol revision
+  exercised, how `mail.search` maps onto MCP, and separate local and remote recommendations.
+  With it, a prototype under `experiments/mcp/` (a mock server, an independent client probe and
+  a repeatable transcript over synthetic fixtures), checked in CI. The shipped program is
+  unchanged and no MCP server is shipped.

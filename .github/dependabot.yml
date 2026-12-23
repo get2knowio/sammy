@@ -13,6 +13,20 @@ updates:
       cargo-minor-patch:
         update-types: [minor, patch]
 
+  # The MCP experiment has its own workspace and lock file.
+  - package-ecosystem: cargo
+    directory: /experiments/mcp
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+      semver-major-days: 14
+    commit-message:
+      prefix: "build(deps)"
+    groups:
+      cargo-minor-patch:
+        update-types: [minor, patch]
+
   - package-ecosystem: github-actions
     directory: /
     schedule:
