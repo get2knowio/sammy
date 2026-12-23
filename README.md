@@ -1,1 +1,199 @@
-# sammy
+# Sammy
+
+> **Status:** project brief. The architecture is agreed; validation is pending.
+> Nothing below has been built or tested yet. The repository currently holds
+> the Rust scaffold and the spec-driven workflow that will build it.
+
+Sammy is a local [MCP](https://modelcontextprotocol.io/specification/) server
+written in Rust. It lets you choose which actions an AI agent can take on your
+computer. The same tools and permission rules travel across operating systems,
+while native adapters handle the work on each machine.
+
+> *"Find the last five receipts in my personal inbox. Ask before opening any
+> message. Never send mail."*
+>
+> The agent calls the same tools on macOS and Windows. Sammy checks each
+> request, chooses the configured mail app, and returns only the fields you
+> allowed.
+
+## What the owner controls
+
+An example policy for one assistant:
+
+| Tool | Decision | Scope |
+| --- | --- | --- |
+| `mail.search` | Allow | Personal inbox only. Search subjects and return up to five senders, subjects, dates and opaque message IDs. |
+| `mail.read` | Ask each time | Show the account, sender and subject locally. Approval covers one message body. |
+| `mail.send` | Deny | Even if the mail app supports sending. |
+| Everything else | Deny by default | Includes attachments, arbitrary scripts, shell access and desktop control. |
+
+A menu bar or system tray app could let the owner review requests, see recent
+decisions and revoke an agent's access immediately.
+
+## Two ways to reach the same tools
+
+Sammy runs independently of the model, agent framework and cloud provider. The
+device owner sets policy. The local Rust core makes the final decision on every
+call.
+
+| Mode | Request path | What to validate |
+| --- | --- | --- |
+| Local | MCP client → Sammy on the same device → native adapter | Can the owner protect policy and approval controls from the calling process? |
+| Federated | Remote MCP client → gateway → paired Sammy device → native adapter | Can the device verify the caller, reject stale requests and revoke access while connected? |
+
+**Proposed connections.** Start with stdio for local clients. If the client
+controls the server process, place sensitive decisions in an owner-managed
+service. For federation, test Streamable HTTP at the gateway and a separate
+authenticated outbound connection initiated by the device. The laptop needs no
+public listening port, and local work should continue when the gateway is down.
+
+**Four separate checks** determine what a caller can do:
+
+1. The adapter must support the operation.
+2. The OS must permit it.
+3. The owner's policy must cover the verified caller and arguments.
+4. Any required approval must still be valid.
+
+A gateway may restrict access further. Discovering a tool grants no authority
+to run it.
+
+## One Rust core, native adapters
+
+1. **MCP server.** Uses the identity verified by the local service or paired
+   connection, and ignores agent names supplied as tool arguments. It
+   advertises the tools available to that client and validates every call,
+   including direct calls to hidden tools.
+2. **Policy engine.** Checks the tool, account, resource and arguments, and
+   denies unknown requests. If approval is required, Sammy binds it to the
+   exact request and checks for revocation before execution.
+3. **Provider interface.** Passes a typed, authorized request to the selected
+   adapter. A Rust trait such as `MailProvider` defines shared operations and
+   result types. Each adapter reports which operations it supports.
+4. **Response and audit.** Filters the output to permitted fields and logs the
+   client, tool, decision and outcome locally. Message contents and search
+   terms stay out of the log.
+
+### Mail as the first portability test
+
+| Platform | Candidate implementation | What to verify |
+| --- | --- | --- |
+| macOS | Apple Mail through fixed Apple Events commands, with the user's Automation consent | Can we search one mailbox and return headers without opening messages or changing read status? |
+| Windows | Classic Outlook through its COM object model where installed | Account scoping and security prompts. New Outlook is evaluated separately because it lacks the same COM interface. |
+
+When a feature is unavailable, Sammy should say so. Switching to a cloud
+service such as Microsoft Graph would require separate consent, because it
+changes where requests go and how credentials are managed.
+
+The same pattern could support calendars, files and notifications. Each
+capability gets its own narrow interface, so granting mail access never
+requires granting a general command runner.
+
+## Security boundary
+
+Sammy can enforce rules only on actions that pass through it. An agent with
+independent shell access or desktop control could bypass those rules. Run
+adapters with the minimum OS privileges available and isolate agents from
+alternate access paths.
+
+**First design question.** If two agents share one MCP client, can that client
+reliably distinguish them? Until it can, permissions apply to the verified
+client connection and both agents are treated as sharing its privileges.
+
+## Roadmap
+
+### First prototype
+
+- [ ] Define `mail.search` with a mailbox identifier, subject filter, result
+      limit and fixed set of returned fields.
+- [ ] Build a fake mail provider with personal and work inboxes. Test that a
+      denied call never reaches the provider.
+- [ ] Run the same tests against Apple Mail and classic Outlook. Document
+      unsupported behavior for each app.
+- [ ] Revoke access during a session and repeat the search. Verify that Sammy
+      denies it and records the decision without storing message data.
+
+Success means the same MCP request finds the permitted receipts on both
+platforms, leaves the mailbox unchanged and reveals nothing from the work
+account.
+
+### Validation and implementation sequence
+
+The work is planned as ten prompts, run in order against this repository. Each
+leaves its evidence in the checkout for the next one to read.
+
+| Step | What it establishes | Deliverable |
+| --- | --- | --- |
+| 01 | Validate the trust boundary: whose identity Sammy can enforce | `docs/decisions/01-trust.md` |
+| 02 | Prove the mail contract works across platforms | `docs/decisions/02-mail.md`, `fixtures/mail/` |
+| 03 | Test MCP interoperability before choosing the transport | `docs/decisions/03-mcp.md`, `experiments/mcp/` |
+| 04 | Build the Rust policy engine | Rust core, example owner policy, policy tests |
+| 05 | Deliver the first local MCP search (first end-to-end demo, synthetic mail) | Runnable server, fake mail provider, quickstart |
+| 06 | Add local approvals, revocation and audit | Owner approval interface, audit log, concurrency tests |
+| 07 | Implement macOS mail search (after 05) | macOS provider, `docs/verification/macos.md` |
+| 08 | Implement Windows mail search (after 05) | Windows provider, `docs/verification/windows.md` |
+| 09 | Prototype a paired remote device (after 06, if the trust model supports it) | Opt-in gateway and device prototype |
+| 10 | Verify the release claims against the actual evidence | `docs/verification/readiness.md`, regression suite |
+
+Rules that hold for every step: use synthetic data only, never query a
+personal inbox, report observed, documented and untested results separately,
+and never claim an unobserved pass.
+
+## Development
+
+Requires a stable Rust toolchain (pinned by `rust-toolchain.toml`, with
+`rustfmt` and `clippy`).
+
+```bash
+cargo build
+cargo run
+cargo test
+cargo fmt --all -- --check
+cargo clippy --all-targets -- -D warnings
+```
+
+`unsafe` code is forbidden crate-wide.
+
+CI (`.github/workflows/ci.yml`) runs fmt and clippy, then clippy, tests and a
+release build on Linux, macOS and Windows, each on x86_64 and aarch64.
+
+### Spec-driven workflow
+
+The repository is initialized with [Spec Kit](https://github.com/github/spec-kit)
+for Claude Code. Its state lives in `.specify/` and its skills in
+`.claude/skills/`:
+
+| Skill | Purpose |
+| --- | --- |
+| `/speckit-constitution` | Establish project principles |
+| `/speckit-specify` | Write a feature specification |
+| `/speckit-clarify` | Resolve underspecified areas of a spec |
+| `/speckit-plan` | Produce the implementation plan |
+| `/speckit-tasks` | Generate the dependency-ordered task list |
+| `/speckit-analyze` | Check spec, plan and tasks for consistency |
+| `/speckit-implement` | Execute the tasks |
+| `/speckit-next` | Run the whole pipeline for one spec, unattended after a single confirmation, through to a pull request |
+
+The ten prompts in the sequence above live in [`specs/prompts/`](specs/prompts/).
+`/speckit-next` with no argument picks the lowest-numbered one whose spec has
+no `plan.md` yet; its repo profile is `.claude/speckit-next.json`.
+
+## Prior art
+
+| Precedent | Lesson for Sammy |
+| --- | --- |
+| [Grok Bot local execution](https://docs.grok.com/grok-bot/security/approvals-and-auto-review#local-execution) and [mobile capabilities](https://docs.grok.com/grok-bot/mobile) | A cloud bot can delegate work to a desktop with separate approvals. The public docs describe behavior without specifying the desktop wire protocol. |
+| [OpenClaw handshake](https://docs.openclaw.ai/gateway/protocol/handshake) and [node hosts](https://docs.openclaw.ai/nodes/node-host) | Device pairing, and the distinction between supported categories, commands and current permissions. Keep the local decision independent of gateway policy. |
+| [Claude Code Remote Control](https://code.claude.com/docs/en/remote-control) | A local session can receive work through outbound connections. |
+| [MCP specification](https://modelcontextprotocol.io/specification/) | Reuse `tools/list` and `tools/call`; verify SDK compatibility. |
+| [Windows On-device Agent Registry](https://learn.microsoft.com/en-us/windows/ai/mcp/overview) and [Apple App Intents](https://developer.apple.com/documentation/appintents) | OS discovery, consent and structured actions. Verify actual mail access separately on each platform. |
+| [JMAP for Mail](https://www.rfc-editor.org/rfc/rfc8621.html) | The distinction between querying messages, fetching fields and submitting mail. |
+| [CaMeL](https://arxiv.org/abs/2503.18813) and [AgentDojo](https://arxiv.org/abs/2406.13352) | Treat retrieved mail as untrusted. Instructions embedded in a subject cannot authorize another action. |
+
+Related: [Docker MCP Gateway](https://github.com/docker/mcp-gateway) for tool
+management and isolation, the [MCP Filesystem Server](https://github.com/modelcontextprotocol/servers/tree/main/src/filesystem)
+for directory restrictions, and the [Rust MCP SDK](https://github.com/modelcontextprotocol/rust-sdk)
+for the server implementation.
+
+## License
+
+[GNU Affero General Public License v3.0](LICENSE).

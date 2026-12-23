@@ -1,0 +1,17 @@
+{
+  "testAll": "cargo test --all-features --locked",
+  "testParallel": "cargo test --all-features --locked",
+  "testTargeted": "cargo test --all-features --locked <test-name-or---test-file>",
+  "ciLocal": "cargo fmt --all -- --check && cargo clippy --all-targets --all-features --locked -- -D warnings && cargo test --all-features --locked",
+  "branchFormat": "NNN-slug",
+  "commitFormat": "feat(scope): summary (spec NNN)",
+  "specsDir": "specs",
+  "promptGlobs": ["specs/prompts/SP-*.md"],
+  "invariants": [
+    "Use synthetic data only. Never query a personal inbox or use live credentials.",
+    "Never claim an unobserved pass. Report observed, documented and untested results separately.",
+    "The device makes the final access decision. Keep the core independent of any model or agent runtime.",
+    "No unsafe code. Expose no shell, generic script, send, delete or attachment tool.",
+    "Platform-specific code stays behind Rust target configuration; CI must stay green on Linux, macOS and Windows."
+  ]
+}
