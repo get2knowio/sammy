@@ -1,0 +1,15 @@
+# Changelog
+
+All notable changes to Sammy are recorded here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
+uses [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+### Added
+
+- Rust project scaffold, multi-platform CI, and the Spec Kit workflow with the
+  queued validation and implementation prompts.
+- Governance baseline: security policy, contributing guide, code owners, issue
+  and pull request templates, Dependabot, PR-title lint, CodeQL and dependency
+  review.

@@ -1,5 +1,11 @@
 # Sammy
 
+<!-- Badges -->
+[![CI](https://github.com/get2knowio/sammy/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/get2knowio/sammy/actions/workflows/ci.yml)
+[![Security policy](https://img.shields.io/badge/security-policy-blue)](SECURITY.md)
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
+<!-- /Badges -->
+
 > **Status:** project brief. The architecture is agreed; validation is pending.
 > Nothing below has been built or tested yet. The repository currently holds
 > the Rust scaffold and the spec-driven workflow that will build it.
@@ -193,6 +199,11 @@ Related: [Docker MCP Gateway](https://github.com/docker/mcp-gateway) for tool
 management and isolation, the [MCP Filesystem Server](https://github.com/modelcontextprotocol/servers/tree/main/src/filesystem)
 for directory restrictions, and the [Rust MCP SDK](https://github.com/modelcontextprotocol/rust-sdk)
 for the server implementation.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Report vulnerabilities privately, as
+described in [SECURITY.md](SECURITY.md).
 
 ## License
 
