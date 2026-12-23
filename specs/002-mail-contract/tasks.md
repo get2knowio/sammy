@@ -149,7 +149,7 @@ description: "Task list for the mail contract decision, fixtures and automated c
 - [X] T041 Run every step of `specs/002-mail-contract/quickstart.md` and record each as passed, failed or not run with its output; fix every failure at its cause in the deliverables and run the step again
 - [X] T042 Run the whole gate, `cargo fmt --all -- --check && cargo clippy --all-targets --all-features --locked -- -D warnings && cargo test --all-features --locked`, and `cargo build --release --locked`; confirm with `git status --short` that nothing under `src/` or `.github/` changed; record commands and actual output (SC-010)
 - [X] T043 Write section 17 "Report" of `docs/decisions/02-mail.md`: changed files; commands run with their actual results, including the platform of each test run and the locked packages from T016; skipped checks with reasons (the native probes; any source not retrieved; any issue not filed; CI platforms not observed); the table answering each pass criterion of the prompt with the section that shows it; and the next decision for the maintainer. Claim no pass that was not observed (FR-042, SC-011)
-- [ ] T044 After the pull request's CI run has finished, read the result of the test job on each of the six platforms and update the `CheckObservation` table in section 13 and the platform list in sections 1, 15 and 17 of `docs/decisions/02-mail.md` to what was actually seen, citing the run. If the run cannot be read, leave those platforms `not-observed` and say so in section 17. A failure on any platform is fixed at its cause, and the result is not `pass` while one stands (FR-032, SC-002)
+- [X] T044 After the pull request's CI run has finished, read the result of the test job on each of the six platforms and update the `CheckObservation` table in section 13 and the platform list in sections 1, 15 and 17 of `docs/decisions/02-mail.md` to what was actually seen, citing the run. If the run cannot be read, leave those platforms `not-observed` and say so in section 17. A failure on any platform is fixed at its cause, and the result is not `pass` while one stands (FR-032, SC-002)
 
 ---
 
@@ -218,7 +218,7 @@ All phases land in one pull request, because a decision document with missing se
 - The expected outcomes in fixtures.md were derived at planning time with a throwaway script and by hand. T013 derives them again from the committed file; a disagreement is a finding to resolve, not something to paper over.
 - Issue tasks T032 to T036 need an authenticated `gh`. In the planning environment it was not authenticated. If that is still so, the issue text is written out in full in section 16 and the step is reported as skipped, for the maintainer or the coordinating session to file.
 - T044 happens after the pull request is opened and may fall to whoever owns the pull request. Until it is done, five of six platforms are `not-observed`, and the document says so.
-- T044 is open: it needs the pull request's CI run.
+- T044 is done for the five platforms whose jobs ran; `macos-aarch64` got no runner and stays `not-observed`.
 
 ### Implementation record (2026-12-23)
 
