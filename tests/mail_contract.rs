@@ -1155,8 +1155,8 @@ fn fixture_hygiene() -> Result<(), String> {
             message.id
         );
     }
-    for account in &store.accounts {
-        assert!(reserved(&account.address), "{}", account.key);
+    for (position, account) in store.accounts.iter().enumerate() {
+        assert!(reserved(&account.address), "accounts[{position}]: address");
     }
     for binding in &store.aliases {
         assert!(is_alias(&binding.alias), "{}", binding.alias);
