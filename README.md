@@ -153,6 +153,9 @@ cargo clippy --all-targets -- -D warnings
 
 `unsafe` code is forbidden crate-wide.
 
+CI (`.github/workflows/ci.yml`) runs fmt and clippy, then clippy, tests and a
+release build on Linux, macOS and Windows, each on x86_64 and aarch64.
+
 ### Spec-driven workflow
 
 The repository is initialized with [Spec Kit](https://github.com/github/spec-kit)
@@ -169,6 +172,10 @@ for Claude Code. Its state lives in `.specify/` and its skills in
 | `/speckit-analyze` | Check spec, plan and tasks for consistency |
 | `/speckit-implement` | Execute the tasks |
 | `/speckit-next` | Run the whole pipeline for one spec, unattended after a single confirmation, through to a pull request |
+
+The ten prompts in the sequence above live in [`specs/prompts/`](specs/prompts/).
+`/speckit-next` with no argument picks the lowest-numbered one whose spec has
+no `plan.md` yet; its repo profile is `.claude/speckit-next.json`.
 
 ## Prior art
 
