@@ -10,7 +10,7 @@ exclude = ["experiments/mcp"]
 
 [workspace.package]
 # release-please rewrites the next line; keep its trailing marker.
-version = "0.1.0" # x-release-please-version
+version = "0.2.0" # x-release-please-version
 edition = "2024"
 rust-version = "1.85"
 license = "AGPL-3.0-only"
