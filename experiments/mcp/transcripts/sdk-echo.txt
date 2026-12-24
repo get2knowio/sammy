@@ -1,0 +1,7 @@
+# sammy MCP interoperability transcript, format 1
+== launch E sdk_echo
+-- E01 arguments-not-an-object
+> {"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/clientCapabilities":{},"io.modelcontextprotocol/clientInfo":{"name":"sammy-mcp-probe","version":"0.1.0"},"io.modelcontextprotocol/protocolVersion":"2026-07-28"},"name":"mail.search","arguments":"synthetic-marker-7f3a"}}
+< {"error":{"code":-32602,"data":{"detail":"invalid type: string \"synthetic-marker-7f3a\", expected a map"},"message":"invalid parameters for tools/call"},"id":9,"jsonrpc":"2.0"}
+== stderr
+== exit 0

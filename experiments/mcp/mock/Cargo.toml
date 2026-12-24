@@ -1,0 +1,19 @@
+[package]
+name = "sammy-mcp-mock"
+version = "0.1.0"
+description = "A mock MCP server over synthetic mail fixtures, for a protocol experiment"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+rmcp = { version = "=3.17.0", default-features = false, features = ["server", "transport-io"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt", "macros", "io-std"] }
+
+[dev-dependencies]
+sammy-mcp-probe = { path = "../probe" }
+
+[lints]
+workspace = true
