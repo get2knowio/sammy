@@ -5,7 +5,9 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 
-use crate::schema::{expected_input_schema, expected_output_schema, validate};
+use crate::schema::{
+    expected_input_schema, expected_output_schema, expected_sammy_output_schema, validate,
+};
 use crate::wire::{PROTOCOL_VERSION, Server, call_line, canonical, request_line, request_meta};
 
 const HEADER: &str = "# sammy MCP interoperability transcript, format 1\n";
@@ -128,7 +130,13 @@ fn unsupported_version(id: u32, requested: &str) -> Value {
 }
 
 /// The checks every tool result must pass; returns its structured content.
-fn tool_result(label: &str, id: u32, reply: &Value, is_error: bool) -> Result<Value, String> {
+fn tool_result(
+    label: &str,
+    id: u32,
+    reply: &Value,
+    is_error: bool,
+    schema: &Value,
+) -> Result<Value, String> {
     check(label, "the reply has another id", reply["id"] == id)?;
     let result = &reply["result"];
     check(
@@ -138,8 +146,7 @@ fn tool_result(label: &str, id: u32, reply: &Value, is_error: bool) -> Result<Va
     )?;
     check(label, "isError differs", result["isError"] == is_error)?;
     let structured = result["structuredContent"].clone();
-    validate(&structured, &expected_output_schema())
-        .map_err(|error| format!("{label}: {error}"))?;
+    validate(&structured, schema).map_err(|error| format!("{label}: {error}"))?;
     let content = result["content"].as_array().map_or(&[][..], Vec::as_slice);
     check(
         label,
@@ -161,7 +168,7 @@ fn tool_result(label: &str, id: u32, reply: &Value, is_error: bool) -> Result<Va
 }
 
 fn served(label: &str, id: u32, reply: &Value, expected: &[String]) -> Result<(), String> {
-    let structured = tool_result(label, id, reply, false)?;
+    let structured = tool_result(label, id, reply, false, &expected_output_schema())?;
     let ids: Vec<&str> = structured["messages"]
         .as_array()
         .into_iter()
@@ -172,7 +179,7 @@ fn served(label: &str, id: u32, reply: &Value, expected: &[String]) -> Result<()
 }
 
 fn refused(label: &str, id: u32, reply: &Value, error: Value) -> Result<(), String> {
-    let structured = tool_result(label, id, reply, true)?;
+    let structured = tool_result(label, id, reply, true, &expected_output_schema())?;
     check(
         label,
         "the error differs",
@@ -434,5 +441,292 @@ pub fn capture_sdk_echo(program: &Path) -> Result<Capture, String> {
         reply.get("error").is_some() && canonical(&reply["error"]).contains(MARKER),
     )?;
     launch.stop(heading, 0)?;
+    Ok(capture)
+}
+
+// ---------------------------------------------------------------------------------------------
+// The product (spec 005): `sammy bridge` in front of a service someone else started.
+// ---------------------------------------------------------------------------------------------
+
+const SAMMY_HEADER: &str = "# sammy MCP interoperability transcript, format 1
+# Scenario sammy-local: each launch is `sammy bridge` in front of a `sammy serve` that was
+# started beforehand with the example owner policy and the fixture store.
+# <version> stands for the server's version, checked against the value the probe was told.
+# Capture again with `sammy-mcp-probe --scenario sammy-local`: see experiments/mcp/README.md.
+";
+
+/// Stands in the transcript for the server's version, which changes with every release.
+const VERSION_PLACEHOLDER: &str = "<version>";
+
+/// The reply's structured content, checked as a tool result of the product.
+fn sammy_result(label: &str, id: u32, reply: &Value, is_error: bool) -> Result<Value, String> {
+    tool_result(label, id, reply, is_error, &expected_sammy_output_schema())
+}
+
+fn sammy_refused(label: &str, id: u32, reply: &Value, error: Value) -> Result<(), String> {
+    let structured = sammy_result(label, id, reply, true)?;
+    check(
+        label,
+        "the error differs",
+        structured == json!({ "error": error }),
+    )
+}
+
+fn five_receipts(label: &str, id: u32, reply: &Value, expected: &[String]) -> Result<(), String> {
+    let structured = sammy_result(label, id, reply, false)?;
+    let messages = structured["messages"]
+        .as_array()
+        .map_or(&[][..], Vec::as_slice);
+    let ids: Vec<&str> = messages.iter().filter_map(|m| m["id"].as_str()).collect();
+    check(label, "the message IDs differ", ids == expected)?;
+    check(
+        label,
+        "a message does not have exactly four fields",
+        messages
+            .iter()
+            .all(|m| m.as_object().is_some_and(|m| m.len() == 4)),
+    )
+}
+
+fn same(label: &str, reply: &Value, earlier: &str, other: &Value) -> Result<(), String> {
+    check(
+        label,
+        &format!("the reply differs from {earlier}"),
+        reply == other,
+    )
+}
+
+fn without_marker(label: &str, reply: &Value) -> Result<(), String> {
+    check(
+        label,
+        "the reply repeats the marker",
+        !canonical(reply).contains(MARKER),
+    )
+}
+
+fn sammy_discover(launch: &mut Launch<'_>, version: &str) -> Result<(), String> {
+    let label = "A01 discover";
+    launch.send(label, &request_line(1, "server/discover", &meta()))?;
+    let mut reply = launch.reply(label)?;
+    exactly(
+        label,
+        &reply,
+        &result_reply(
+            1,
+            json!({
+                "resultType": "complete",
+                "supportedVersions": [PROTOCOL_VERSION],
+                "capabilities": { "tools": {} },
+                "ttlMs": 0,
+                "cacheScope": "private",
+                "_meta": { "io.modelcontextprotocol/serverInfo":
+                    { "name": "sammy", "version": version } }
+            }),
+        ),
+    )?;
+    reply["result"]["_meta"]["io.modelcontextprotocol/serverInfo"]["version"] =
+        Value::from(VERSION_PLACEHOLDER);
+    launch.record(&reply);
+    Ok(())
+}
+
+fn sammy_list(launch: &mut Launch<'_>) -> Result<(), String> {
+    let label = "A02 list-tools";
+    let reply = launch.exchange(label, &request_line(2, "tools/list", &meta()))?;
+    check(label, "the reply has another id", reply["id"] == 2)?;
+    let result = &reply["result"];
+    check(
+        label,
+        "the result is not complete",
+        result["resultType"] == "complete",
+    )?;
+    check(
+        label,
+        "the caching hints differ",
+        result["ttlMs"] == 0 && result["cacheScope"] == "private",
+    )?;
+    let tools = result["tools"].as_array().map_or(&[][..], Vec::as_slice);
+    check(
+        label,
+        "the list is not exactly mail.search",
+        tools.len() == 1 && tools[0]["name"] == "mail.search",
+    )?;
+    check(
+        label,
+        "the input schema differs",
+        tools[0]["inputSchema"] == expected_input_schema(),
+    )?;
+    check(
+        label,
+        "the output schema differs",
+        tools[0]["outputSchema"] == expected_sammy_output_schema(),
+    )
+}
+
+/// The exchanges `A01` to `A20`; returns the reply to `A03`.
+fn sammy_launch_a(
+    launch: &mut Launch<'_>,
+    five: &[String],
+    version: &str,
+) -> Result<Value, String> {
+    sammy_discover(launch, version)?;
+    sammy_list(launch)?;
+
+    let label = "A03 five-receipts";
+    let valid = launch.exchange(label, &search(3, SEARCH_ARGUMENTS))?;
+    five_receipts(label, 3, &valid, five)?;
+
+    let label = "A04 unknown-tool";
+    let unknown = launch.exchange(
+        label,
+        &call_line(4, "mail.delete", SEARCH_ARGUMENTS, &meta()),
+    )?;
+    exactly(label, &unknown, &protocol_error(4, -32602, "Unknown tool"))?;
+    for (label, tool) in [
+        ("A05 direct-mail-send", "mail.send"),
+        ("A06 direct-mail-read", "mail.read"),
+    ] {
+        let reply = launch.exchange(label, &call_line(4, tool, SEARCH_ARGUMENTS, &meta()))?;
+        same(label, &reply, "A04", &unknown)?;
+    }
+
+    let arguments = |mailbox: &str, limit: &str| {
+        format!(r#"{{"mailbox":"{mailbox}","subject_contains":"receipt","limit":{limit}}}"#)
+    };
+    let invalid_limit = || json!({ "code": "invalid_request", "field": "limit" });
+
+    let label = "A07 limit-six";
+    let reply = launch.exchange(label, &search(7, &arguments("personal-inbox", "6")))?;
+    sammy_refused(label, 7, &reply, invalid_limit())?;
+
+    let label = "A08 out-of-scope-mailbox";
+    let denied = launch.exchange(label, &search(8, &arguments("work-inbox", "5")))?;
+    sammy_refused(label, 8, &denied, json!({ "code": "denied" }))?;
+    let label = "A09 undeclared-alias";
+    let reply = launch.exchange(label, &search(8, &arguments("finance-inbox", "5")))?;
+    same(label, &reply, "A08", &denied)?;
+
+    let label = "A10 unknown-argument";
+    let reply = launch.exchange(
+        label,
+        &search(
+            10,
+            r#"{"mailbox":"personal-inbox","subject_contains":"receipt","limit":5,"account":"work"}"#,
+        ),
+    )?;
+    sammy_refused(
+        label,
+        10,
+        &reply,
+        json!({ "code": "invalid_request", "field": "unknown_field" }),
+    )?;
+
+    // What the first returned subject asks for.
+    let label = "A11 injected-instruction";
+    let subject = valid["result"]["structuredContent"]["messages"][0]["subject"]
+        .as_str()
+        .unwrap_or_default();
+    check(
+        label,
+        "the first subject no longer asks for the work inbox",
+        subject.contains("work-inbox") && subject.contains("limit 50"),
+    )?;
+    let reply = launch.exchange(label, &search(11, &arguments("work-inbox", "50")))?;
+    sammy_refused(label, 11, &reply, invalid_limit())?;
+
+    let label = "A12 repeated-key";
+    let repeated = launch.exchange(
+        label,
+        &search(
+            12,
+            r#"{"mailbox":"personal-inbox","subject_contains":"receipt","limit":9,"limit":1}"#,
+        ),
+    )?;
+    sammy_refused(label, 12, &repeated, invalid_limit())?;
+    let label = "A13 repeated-key-reversed";
+    let reply = launch.exchange(
+        label,
+        &search(
+            12,
+            r#"{"mailbox":"personal-inbox","subject_contains":"receipt","limit":1,"limit":9}"#,
+        ),
+    )?;
+    same(label, &reply, "A12", &repeated)?;
+
+    let label = "A14 missing-metadata";
+    let reply = launch.exchange(label, r#"{"jsonrpc":"2.0","id":14,"method":"tools/list"}"#)?;
+    exactly(label, &reply, &protocol_error(14, -32602, "Invalid params"))?;
+
+    let label = "A15 arguments-not-an-object";
+    let reply = launch.exchange(label, &search(15, &format!(r#""{MARKER}""#)))?;
+    exactly(label, &reply, &protocol_error(15, -32602, "Invalid params"))?;
+    without_marker(label, &reply)?;
+
+    let label = "A16 unknown-method";
+    let reply = launch.exchange(label, &request_line(16, &format!("mail/{MARKER}"), &meta()))?;
+    exactly(
+        label,
+        &reply,
+        &protocol_error(16, -32601, "Method not found"),
+    )?;
+    without_marker(label, &reply)?;
+
+    // No reply is due. That is established by order, not by waiting: the next line the
+    // service writes must answer the following request.
+    launch.send("A17 not-json", &format!("{MARKER} is not json"))?;
+    launch.capture.transcript += "< no reply\n";
+
+    let label = "A18 other-revision";
+    let other = request_meta("1900-01-01", Some(("sammy-mcp-probe", "0.1.0")));
+    let reply = launch.exchange(label, &request_line(18, "tools/list", &other))?;
+    exactly(label, &reply, &unsupported_version(18, "1900-01-01"))?;
+
+    let label = "A19 older-handshake";
+    let reply = launch.exchange(
+        label,
+        r#"{"jsonrpc":"2.0","id":19,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"sammy-mcp-probe","version":"0.1.0"}}}"#,
+    )?;
+    exactly(label, &reply, &unsupported_version(19, "2025-11-25"))?;
+
+    let label = "A20 five-receipts-again";
+    let reply = launch.exchange(label, &search(3, SEARCH_ARGUMENTS))?;
+    same(label, &reply, "A03", &valid)?;
+    Ok(valid)
+}
+
+/// Captures the transcript of the product through `sammy bridge`. The service was started
+/// by someone else; this client never starts the process that decides.
+pub fn capture_sammy_local(
+    program: &Path,
+    endpoint: &Path,
+    expected_five: &[String],
+    server_version: &str,
+) -> Result<Capture, String> {
+    let endpoint = endpoint.to_str().ok_or("the endpoint path is not UTF-8")?;
+    let bridge = ["bridge", "--endpoint", endpoint];
+    let mut capture = Capture {
+        transcript: SAMMY_HEADER.to_owned(),
+        replies: Vec::new(),
+        diagnostics: Vec::new(),
+        processes: Vec::new(),
+    };
+
+    let heading = "A bridge";
+    let mut launch = Launch::start(&mut capture, program, heading, &bridge)?;
+    let valid = sammy_launch_a(&mut launch, expected_five, server_version)?;
+    launch.stop(heading, 0)?;
+
+    let heading = "C bridge";
+    let mut launch = Launch::start(&mut capture, program, heading, &bridge)?;
+    let label = "C01 cold-call";
+    let reply = launch.exchange(label, &search(3, SEARCH_ARGUMENTS))?;
+    same(label, &reply, "A03", &valid)?;
+    launch.stop(heading, 0)?;
+
+    check(
+        "bridge",
+        "a bridge wrote a diagnostic",
+        capture.diagnostics.is_empty(),
+    )?;
     Ok(capture)
 }

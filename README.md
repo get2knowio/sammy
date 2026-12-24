@@ -6,16 +6,17 @@
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
 <!-- /Badges -->
 
-> **Status:** project brief. The architecture is agreed; validation is pending.
-> Nothing is served yet: there is no MCP server, mail provider or approval
-> prompt. The repository holds the first design decisions (`docs/decisions/`,
-> awaiting the maintainer's acceptance), synthetic mail fixtures with a
-> contract test, and the policy core (`crates/sammy-core`), which decides
-> whether a call is allowed, denied or must ask, with an
+> **Status:** early. One thing is served: a local MCP server with one tool,
+> `mail.search`, over **synthetic mail** held in memory, on Linux and macOS
+> ([try it](#try-it), [evidence](docs/verification/local-mcp.md)). There are no
+> approvals, no audit log, no native mail adapter and no Windows support for the
+> served path, and no real MCP client has been run against it, only the
+> repository's own probe. The design decisions (`docs/decisions/`) await the
+> maintainer's acceptance. The policy core (`crates/sammy-core`) allows
+> `mail.search` only: `mail.read` has no request contract yet, so it cannot yet be
+> held for approval, and is refused. An
 > [example owner policy](fixtures/policy/README.md) and its tests
-> ([evidence](docs/verification/policy.md)). The core allows `mail.search`
-> only: `mail.read` has no request contract yet, so it cannot yet be held for
-> approval, and is refused.
+> ([evidence](docs/verification/policy.md)) are included.
 
 Sammy is a local [MCP](https://modelcontextprotocol.io/specification/) server
 written in Rust. It lets you choose which actions an AI agent can take on your
@@ -28,6 +29,27 @@ while native adapters handle the work on each machine.
 > The agent calls the same tools on macOS and Windows. Sammy checks each
 > request, chooses the configured mail app, and returns only the fields you
 > allowed.
+
+## Try it
+
+On Linux or macOS, from a checkout, with nothing but the Rust toolchain:
+
+```bash
+# the owner starts the service, which makes every decision
+sammy serve --endpoint <path> --policy <file> --store <file> --device <id>
+
+# what an MCP client launches over stdio: it copies bytes and decides nothing
+sammy bridge --endpoint <path>
+```
+
+The [quickstart](specs/005-local-mcp-search/quickstart.md) gives the exact
+commands with the fixtures, an allowed search and the refused calls. The policy
+and the store are files the owner names on the service's command line; a client
+passes only the endpoint's path. The service restricts its socket to the owner's
+account and checks the modes before it serves anything; that another account is
+refused by the operating system is not checked automatically
+([#4](https://github.com/get2knowio/sammy/issues/4)). On Windows both commands
+report that they are unsupported.
 
 ## What the owner controls
 
@@ -163,13 +185,13 @@ Requires a stable Rust toolchain (pinned by `rust-toolchain.toml`, with
 
 ```bash
 cargo build
-cargo run
 cargo test
 cargo fmt --all -- --check
 cargo clippy --all-targets -- -D warnings
 ```
 
-`unsafe` code is forbidden crate-wide.
+`unsafe` code is forbidden crate-wide. `cargo run` alone prints the usage line;
+see [Try it](#try-it).
 
 CI (`.github/workflows/ci.yml`) runs fmt and clippy, then clippy, tests and a
 release build on Linux, macOS and Windows, each on x86_64 and aarch64. One more

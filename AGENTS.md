@@ -9,8 +9,11 @@ A local MCP server in Rust that lets the device owner choose which actions an
 AI agent can take on their computer. A Rust core makes the final decision on
 every call; native adapters (Apple Mail, classic Outlook) do the work. See
 [README.md](README.md) for the design. **Little is built yet**: the policy core
-exists and is tested, nothing is served, `src/main.rs` is a placeholder and the
-design is still being validated.
+and a first served path exist and are tested (`sammy serve` and `sammy bridge`,
+one tool, `mail.search`, over synthetic mail, Linux and macOS). There are no
+approvals, no audit and no native adapter, Windows is unsupported for the served
+path, no real MCP client has been run against it, and the design is still being
+validated.
 
 ## Layout
 
@@ -18,10 +21,17 @@ The repository is a Cargo workspace whose root is also the `sammy` package.
 
 - `crates/sammy-core/`: the policy core. It has no dependency and does no input
   or output.
-- `src/`: the program, and what may use libraries (the policy document loader).
+- `crates/sammy-mail-memory/`: the in-memory mail provider over synthetic data.
+  It depends on the core alone and knows nothing of MCP or of files.
+- `src/`: the program, and what may use libraries: the policy and store document
+  loaders, the two commands, `src/mcp/` (the MCP layer) and `src/endpoint/` (the
+  local socket; `mod.rs` there is the only file under `src/` that chooses code by
+  target).
 - `fixtures/mail/`, `fixtures/policy/`: synthetic data.
 - `docs/decisions/`, `docs/verification/`: decisions and evidence.
-- `experiments/`: prototypes, each with its own workspace.
+- `experiments/`: prototypes, each with its own workspace. Its independent probe
+  also checks the built `sammy` against
+  `experiments/mcp/transcripts/sammy-local.txt`.
 
 ## Commands
 
@@ -32,7 +42,7 @@ cargo fmt --all -- --check
 cargo clippy --all-targets --all-features --locked -- -D warnings
 ```
 
-Run from the root, these commands cover both packages (`default-members` in
+Run from the root, these commands cover all three packages (`default-members` in
 `Cargo.toml`). Run fmt and clippy after every change. CI runs clippy, tests and a release
 build on Linux, macOS and Windows (x86_64 and aarch64), so code gated to one
 OS is only checked there: keep it behind `#[cfg(target_os = ...)]` attributes

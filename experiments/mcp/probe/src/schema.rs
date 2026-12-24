@@ -22,6 +22,23 @@ pub fn expected_input_schema() -> Value {
 }
 
 pub fn expected_output_schema() -> Value {
+    output_schema(json!(["invalid_request", "unknown_mailbox", "denied"]))
+}
+
+/// The output schema of the product (spec 005): the same shape with every code it can return.
+pub fn expected_sammy_output_schema() -> Value {
+    output_schema(json!([
+        "invalid_request",
+        "denied",
+        "unsupported",
+        "permission_required",
+        "unknown_mailbox",
+        "unavailable",
+        "provider_failure"
+    ]))
+}
+
+fn output_schema(codes: Value) -> Value {
     let message = json!({
         "type": "object",
         "properties": {
@@ -44,7 +61,7 @@ pub fn expected_output_schema() -> Value {
     let error = json!({
         "type": "object",
         "properties": {
-            "code": { "enum": ["invalid_request", "unknown_mailbox", "denied"] },
+            "code": { "enum": codes },
             "field": { "enum": ["mailbox", "subject_contains", "limit", "unknown_field"] }
         },
         "required": ["code"],

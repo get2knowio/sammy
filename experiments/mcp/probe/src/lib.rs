@@ -12,9 +12,11 @@ mod wire;
 
 pub use scenario::{
     Capture, Expected, FIVE_RESULT_CASE, LIMIT_ONE_CASE, MARKER, SEARCH_ARGUMENTS,
-    capture_local_stdio, capture_sdk_echo,
+    capture_local_stdio, capture_sammy_local, capture_sdk_echo,
 };
-pub use schema::{expected_input_schema, expected_output_schema, validate};
+pub use schema::{
+    expected_input_schema, expected_output_schema, expected_sammy_output_schema, validate,
+};
 pub use wire::{
     PROTOCOL_VERSION, Server, Stopped, call_line, canonical, request_line, request_meta,
 };

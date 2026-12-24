@@ -1,0 +1,386 @@
+//! Sammy's deterministic in-memory mail provider, over synthetic data.
+//!
+//! It is the fake provider of the first local search: it holds a [`MemoryStore`] built from
+//! typed values and answers `mail.search` as decision 02 defines it. It reads no file and no
+//! text format, opens nothing, holds no policy and decides nothing. It can be reached only
+//! through `Engine::execute`, which alone builds the [`Authorized`] value that
+//! [`MailProvider::search`] takes, after an allow decision.
+//!
+//! A search is made in four steps, in this order:
+//!
+//! 1. **Scope.** Take the account and mailbox from the authorized binding. A pair the store
+//!    does not have is [`MailError::UnknownMailbox`]; the alias text is not consulted.
+//! 2. **Filter.** Keep that pair's messages whose subject contains the given text, comparing
+//!    ASCII letters without regard to case.
+//! 3. **Order.** Newest first, then identifier ascending by bytes.
+//! 4. **Limit.** Keep the first `limit`.
+//!
+//! Filtering comes before ordering and limiting: a provider that cut to the newest `limit`
+//! messages first and filtered afterwards would return too few, or the wrong ones.
+//!
+//! Message identifiers are the store's own (the fixture labels). How a native provider mints
+//! identifiers is issue #17.
+//!
+//! ```
+//! use sammy_core::{
+//!     BindingDraft, Call, Caller, ClaimedMetadata, Decision, DeviceId, Engine, HostState,
+//!     MessageId, MessageSummary, OsPermission, Outcome, Policy, PolicyDraft,
+//!     ProviderCapabilities, ProviderSupport, RawArguments, RawValue, ReceivedAt, RuleDraft,
+//!     Sender, VerifiedCaller,
+//! };
+//! use sammy_mail_memory::{MemoryProvider, MemoryStore, StoredMessage};
+//!
+//! # fn main() -> Result<(), Box<dyn std::error::Error>> {
+//! let message = MessageSummary::new(
+//!     MessageId::parse("m-1").ok_or("id")?,
+//!     Sender::new(None, Some("shop@shop.example".to_owned())),
+//!     "Your receipt".to_owned(),
+//!     ReceivedAt::parse("2026-11-05T18:30:00Z").ok_or("time")?,
+//! );
+//! let store = MemoryStore::new(
+//!     vec![("me".to_owned(), "INBOX".to_owned())],
+//!     vec![StoredMessage::new("me".to_owned(), "INBOX".to_owned(), message)],
+//! )?;
+//! let provider = MemoryProvider::new(store);
+//!
+//! let policy = Policy::new(PolicyDraft {
+//!     revision: 1,
+//!     profile: "local".to_owned(),
+//!     bindings: vec![BindingDraft {
+//!         alias: "inbox".to_owned(),
+//!         account: "me".to_owned(),
+//!         mailbox: "INBOX".to_owned(),
+//!     }],
+//!     rules: vec![RuleDraft {
+//!         id: "search".to_owned(),
+//!         operation: "mail.search".to_owned(),
+//!         effect: "allow".to_owned(),
+//!         mailboxes: Some(vec!["inbox".to_owned()]),
+//!         note: None,
+//!     }],
+//! })?;
+//! let engine = Engine::new(DeviceId::parse("device").ok_or("device")?, policy);
+//!
+//! let mut arguments = RawArguments::new();
+//! arguments.insert("mailbox".to_owned(), RawValue::Text("inbox".to_owned()));
+//! arguments.insert("subject_contains".to_owned(), RawValue::Text("RECEIPT".to_owned()));
+//! arguments.insert("limit".to_owned(), RawValue::Number(5.0));
+//!
+//! let decision = engine.decide(Call {
+//!     caller: &Caller::Verified(VerifiedCaller::local_endpoint()),
+//!     claimed: &ClaimedMetadata::none(),
+//!     operation: "mail.search",
+//!     arguments: &arguments,
+//!     host: &HostState {
+//!         os_permission: OsPermission::Granted,
+//!         capabilities: ProviderCapabilities::new(ProviderSupport::Supported),
+//!     },
+//! });
+//! let Decision::Allow(permit) = decision else {
+//!     return Err("expected an allow".into());
+//! };
+//! let Outcome::Served(result) = engine.execute(permit, &provider) else {
+//!     return Err("expected a result".into());
+//! };
+//! assert_eq!(result.messages().len(), 1);
+//! assert_eq!(provider.calls(), 1);
+//! # Ok(())
+//! # }
+//! ```
+
+use std::collections::HashSet;
+use std::error::Error;
+use std::fmt;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use sammy_core::{
+    Authorized, MailError, MailProvider, MessageSummary, SearchRequest, SearchResult,
+};
+
+/// One message as the store holds it: where it lies, and the four fields a search may return.
+/// It has no body and no read state: there is nothing else to leak.
+#[derive(Clone, PartialEq, Eq)]
+pub struct StoredMessage {
+    account: String,
+    mailbox: String,
+    summary: MessageSummary,
+}
+
+impl StoredMessage {
+    /// A message of the mailbox `mailbox` of the account `account`.
+    #[must_use]
+    pub fn new(account: String, mailbox: String, summary: MessageSummary) -> Self {
+        Self {
+            account,
+            mailbox,
+            summary,
+        }
+    }
+
+    /// The account key.
+    pub fn account(&self) -> &str {
+        &self.account
+    }
+
+    /// The mailbox name.
+    pub fn mailbox(&self) -> &str {
+        &self.mailbox
+    }
+
+    /// The four fields.
+    pub fn summary(&self) -> &MessageSummary {
+        &self.summary
+    }
+}
+
+impl fmt::Debug for StoredMessage {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("StoredMessage(<redacted>)")
+    }
+}
+
+/// A synthetic mail store: the mailboxes that exist, and their messages.
+#[derive(Clone, PartialEq, Eq)]
+pub struct MemoryStore {
+    mailboxes: Vec<(String, String)>,
+    messages: Vec<StoredMessage>,
+}
+
+impl MemoryStore {
+    /// `mailboxes` are (account, mailbox) pairs. Refuses a repeated pair, a message in a pair
+    /// that is not listed, and two messages with one identifier.
+    pub fn new(
+        mailboxes: Vec<(String, String)>,
+        messages: Vec<StoredMessage>,
+    ) -> Result<Self, StoreError> {
+        let mut pairs = HashSet::new();
+        for (index, (account, mailbox)) in mailboxes.iter().enumerate() {
+            if !pairs.insert((account.as_str(), mailbox.as_str())) {
+                return Err(StoreError::RepeatedMailbox { index });
+            }
+        }
+        let mut ids = HashSet::new();
+        for (index, message) in messages.iter().enumerate() {
+            if !pairs.contains(&(message.account(), message.mailbox())) {
+                return Err(StoreError::MessageOutsideMailboxes { index });
+            }
+            if !ids.insert(message.summary.id().as_str()) {
+                return Err(StoreError::RepeatedMessageId { index });
+            }
+        }
+        Ok(Self {
+            mailboxes,
+            messages,
+        })
+    }
+
+    /// The (account, mailbox) pairs.
+    pub fn mailboxes(&self) -> &[(String, String)] {
+        &self.mailboxes
+    }
+
+    /// The messages, in the order given.
+    pub fn messages(&self) -> &[StoredMessage] {
+        &self.messages
+    }
+}
+
+impl fmt::Debug for MemoryStore {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "MemoryStore({} mailboxes, {} messages)",
+            self.mailboxes.len(),
+            self.messages.len()
+        )
+    }
+}
+
+/// Why a store was refused, and the index of the offending entry. Holds no text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StoreError {
+    /// The (account, mailbox) pair at this index of `mailboxes` repeats an earlier one.
+    RepeatedMailbox {
+        /// Index into `mailboxes`.
+        index: usize,
+    },
+    /// The message at this index lies in a pair that is not listed.
+    MessageOutsideMailboxes {
+        /// Index into `messages`.
+        index: usize,
+    },
+    /// The message at this index has the identifier of an earlier one.
+    RepeatedMessageId {
+        /// Index into `messages`.
+        index: usize,
+    },
+}
+
+impl fmt::Display for StoreError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::RepeatedMailbox { index } => write!(f, "repeated mailbox at {index}"),
+            Self::MessageOutsideMailboxes { index } => {
+                write!(f, "message outside the mailboxes at {index}")
+            }
+            Self::RepeatedMessageId { index } => write!(f, "repeated message id at {index}"),
+        }
+    }
+}
+
+impl Error for StoreError {}
+
+/// The fake mail provider. Deterministic; changes nothing; counts its calls.
+///
+/// It can be shared between threads:
+///
+/// ```
+/// fn shared<T: Send + Sync>() {}
+/// shared::<sammy_mail_memory::MemoryProvider>();
+/// ```
+pub struct MemoryProvider {
+    store: MemoryStore,
+    calls: AtomicU64,
+}
+
+impl MemoryProvider {
+    /// A provider over `store`.
+    #[must_use]
+    pub fn new(store: MemoryStore) -> Self {
+        Self {
+            store,
+            calls: AtomicU64::new(0),
+        }
+    }
+
+    /// How many times `search` has been entered.
+    pub fn calls(&self) -> u64 {
+        self.calls.load(Ordering::SeqCst)
+    }
+
+    /// The store, which no search changes.
+    pub fn store(&self) -> &MemoryStore {
+        &self.store
+    }
+}
+
+impl fmt::Debug for MemoryProvider {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "MemoryProvider({:?}, {} calls)",
+            self.store,
+            self.calls()
+        )
+    }
+}
+
+impl MailProvider for MemoryProvider {
+    fn search(&self, request: Authorized<'_, SearchRequest>) -> Result<SearchResult, MailError> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+
+        // Scope: the pair the owner's policy binds, character for character.
+        let (account, mailbox) = (request.binding().account(), request.binding().mailbox());
+        if !self
+            .store
+            .mailboxes
+            .iter()
+            .any(|(a, m)| a == account && m == mailbox)
+        {
+            return Err(MailError::UnknownMailbox);
+        }
+
+        // Filter, before ordering and limiting. Only ASCII letters are compared without
+        // regard to case; nothing is trimmed or normalized.
+        let request = request.request();
+        let needle = request.subject_contains().as_str().to_ascii_lowercase();
+        let mut found: Vec<&MessageSummary> = self
+            .store
+            .messages
+            .iter()
+            .filter(|message| message.account == account && message.mailbox == mailbox)
+            .map(StoredMessage::summary)
+            .filter(|summary| summary.subject().to_ascii_lowercase().contains(&needle))
+            .collect();
+
+        // Newest first, then identifier ascending, by bytes. In the fixed time format, text
+        // order is time order.
+        found.sort_by(|a, b| {
+            b.received_at()
+                .as_str()
+                .cmp(a.received_at().as_str())
+                .then_with(|| a.id().as_str().cmp(b.id().as_str()))
+        });
+
+        Ok(SearchResult::new(
+            found
+                .into_iter()
+                .take(usize::from(request.limit().get()))
+                .cloned()
+                .collect(),
+        ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use sammy_core::{MessageId, MessageSummary, ReceivedAt, Sender};
+
+    use super::{MemoryStore, StoreError, StoredMessage};
+
+    fn pair(account: &str, mailbox: &str) -> (String, String) {
+        (account.to_owned(), mailbox.to_owned())
+    }
+
+    fn message(account: &str, mailbox: &str, id: &str) -> Option<StoredMessage> {
+        let summary = MessageSummary::new(
+            MessageId::parse(id)?,
+            Sender::new(None, None),
+            "synthetic".to_owned(),
+            ReceivedAt::parse("2026-11-05T18:30:00Z")?,
+        );
+        Some(StoredMessage::new(
+            account.to_owned(),
+            mailbox.to_owned(),
+            summary,
+        ))
+    }
+
+    fn refusal(mailboxes: &[(&str, &str)], messages: &[(&str, &str, &str)]) -> Option<StoreError> {
+        let mailboxes = mailboxes.iter().map(|(a, m)| pair(a, m)).collect();
+        let messages = messages
+            .iter()
+            .filter_map(|(a, m, id)| message(a, m, id))
+            .collect();
+        MemoryStore::new(mailboxes, messages).err()
+    }
+
+    #[test]
+    fn each_rule_names_the_offending_entry() {
+        let one = [("a", "INBOX")];
+        assert_eq!(
+            refusal(&[("a", "INBOX"), ("a", "Sent"), ("a", "INBOX")], &[]),
+            Some(StoreError::RepeatedMailbox { index: 2 })
+        );
+        assert_eq!(
+            refusal(&one, &[("a", "INBOX", "m1"), ("b", "INBOX", "m2")]),
+            Some(StoreError::MessageOutsideMailboxes { index: 1 })
+        );
+        assert_eq!(
+            refusal(&one, &[("a", "INBOX", "m1"), ("a", "INBOX", "m1")]),
+            Some(StoreError::RepeatedMessageId { index: 1 })
+        );
+        assert_eq!(refusal(&one, &[("a", "INBOX", "m1")]), None);
+    }
+
+    #[test]
+    fn printing_gives_counts_only() {
+        let messages = message("acct", "INBOX", "secret-id").into_iter().collect();
+        let printed = MemoryStore::new(vec![pair("acct", "INBOX")], messages)
+            .map(|store| format!("{store:?}"));
+        assert_eq!(
+            printed.as_deref(),
+            Ok("MemoryStore(1 mailboxes, 1 messages)")
+        );
+    }
+}
