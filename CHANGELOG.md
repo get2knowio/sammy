@@ -13,5 +13,3 @@ uses [Semantic Versioning](https://semver.org/).
 - Governance baseline: security policy, contributing guide, code owners, issue
   and pull request templates, Dependabot, PR-title lint, CodeQL and dependency
   review.
-- Trust boundary decision (`docs/decisions/01-trust.md`): which identities
-  Sammy can enforce, and a verdict for each local and federated deployment.
