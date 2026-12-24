@@ -1,0 +1,464 @@
+//! The owner's side of the owner's endpoint (contracts/owner-interface.md §6): the lines sent,
+//! the lines read, and what the owner sees. Every value a caller or a message wrote is shown as
+//! inert text.
+//!
+//! [`run`] makes no check of who is at the other end of its input. `sammy owner` requires a
+//! terminal before it calls this, in `main`.
+
+use std::fmt::Write as _;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::sync::mpsc;
+use std::thread;
+use std::time::Duration;
+
+use sammy_core::{MessageId, ReceivedAt};
+use serde_json::{Map, Value};
+
+use crate::approvals::ApprovalId;
+use crate::control::VERIFIED;
+
+/// The most characters of one value as shown.
+const MAX_SHOWN_CHARS: usize = 320;
+
+/// How long after the owner has finished the service is given to close its end.
+const CLOSING: Duration = Duration::from_secs(5);
+
+const HELP: &str = "list\napprove <id>\ndeny <id>\nrevoke\nreload\nquit\nhelp\n";
+
+/// What the owner can tell the service.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Command {
+    /// Send every waiting request again.
+    List,
+    /// Approve a waiting request.
+    Approve(ApprovalId),
+    /// Deny a waiting request.
+    Deny(ApprovalId),
+    /// Leave no policy in force.
+    Revoke,
+    /// Read the policy file again.
+    Reload,
+}
+
+/// The line of a command, without its line feed.
+pub fn encode(command: Command) -> String {
+    match command {
+        Command::List => "list".to_owned(),
+        Command::Approve(id) => format!("approve {id}"),
+        Command::Deny(id) => format!("deny {id}"),
+        Command::Revoke => "revoke".to_owned(),
+        Command::Reload => "reload".to_owned(),
+    }
+}
+
+/// The greeting, without its line feed. `key` is the content of the key file.
+pub fn greeting(key: &str) -> String {
+    format!("hello 1 {key}")
+}
+
+/// `text` as it can be shown between double quotes: nothing in it can end a line, move the
+/// cursor, override the direction of text, close the quotes or make a gap of two spaces, which a
+/// terminal's line wrapping could turn into the start of a forged line. A letter or digit of
+/// any script, a space and ASCII punctuation but `"` and `\` are kept; everything else, a space
+/// that follows a space, the six letters that are drawn blank and the two drawn as a double
+/// quote are written `\u{H}`. Cut to 320 characters, with `...` added where it was cut.
+///
+/// Letters of a script written from right to left are kept, so a terminal that reorders such
+/// text can show a value, and what stands between two such values, in another order.
+pub fn inert(text: &str) -> String {
+    let mut out = String::new();
+    let mut length = 0;
+    let mut after_space = false;
+    for character in text.chars() {
+        let kept = match character {
+            '"' | '\\' => false,
+            // Letters that are drawn as nothing, which would pad as spaces do.
+            '\u{115f}' | '\u{1160}' | '\u{3164}' | '\u{ffa0}' | '\u{13441}' | '\u{13442}' => false,
+            // Letters that are drawn as a closing double quote.
+            '\u{2ba}' | '\u{2ee}' => false,
+            ' ' => !after_space,
+            c => c.is_ascii_punctuation() || c.is_alphanumeric(),
+        };
+        after_space = character == ' ';
+        let piece = if kept {
+            character.to_string()
+        } else {
+            format!("\\u{{{:x}}}", u32::from(character))
+        };
+        for c in piece.chars() {
+            if length == MAX_SHOWN_CHARS {
+                out.push_str("...");
+                return out;
+            }
+            out.push(c);
+            length += 1;
+        }
+    }
+    out
+}
+
+/// A lowercase name with digits and hyphens, as identifiers the owner wrote are.
+fn is_name(text: &str) -> bool {
+    (1..=64).contains(&text.len())
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+/// A value shown between quotes, or `(none)`.
+fn quoted(value: &Value) -> String {
+    match value {
+        Value::String(text) => format!("\"{}\"", inert(text)),
+        Value::Null => "(none)".to_owned(),
+        _ => "(invalid)".to_owned(),
+    }
+}
+
+/// A value shown bare, only if it is of its grammar.
+fn bare(value: &Value, valid: impl Fn(&str) -> bool) -> String {
+    match value {
+        Value::String(text) if valid(text) => text.clone(),
+        Value::Null => "(none)".to_owned(),
+        _ => "(invalid)".to_owned(),
+    }
+}
+
+fn number(value: &Value) -> String {
+    value
+        .as_u64()
+        .map_or_else(|| "(invalid)".to_owned(), |n| n.to_string())
+}
+
+fn is_approval(text: &str) -> bool {
+    ApprovalId::parse(text).is_some()
+}
+
+/// The object, if it has exactly these members.
+fn exactly<'a>(value: &'a Value, members: &[&str]) -> Option<&'a Map<String, Value>> {
+    value.as_object().filter(|object| {
+        object.len() == members.len() && members.iter().all(|m| object.contains_key(*m))
+    })
+}
+
+const PENDING_MEMBERS: [&str; 19] = [
+    "id",
+    "operation",
+    "caller",
+    "verified",
+    "claimed_name",
+    "claimed_version",
+    "device",
+    "alias",
+    "account",
+    "mailbox",
+    "rule",
+    "revision",
+    "message_id",
+    "sender_name",
+    "sender_address",
+    "subject",
+    "received_at",
+    "search_text",
+    "limit",
+];
+
+/// The display of one waiting request.
+fn pending(value: &Value, wait_s: Option<u64>) -> Option<String> {
+    exactly(value, &PENDING_MEMBERS)?;
+    let operation = value["operation"]
+        .as_str()
+        .filter(|o| matches!(*o, "mail.read" | "mail.search"))?;
+    let id = bare(&value["id"], is_approval);
+    let caller = bare(&value["caller"], |text| {
+        text.strip_prefix("local-")
+            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+    });
+    let verified = bare(&value["verified"], |text| text == VERIFIED);
+    let wait = wait_s.map_or_else(|| "(invalid)".to_owned(), |s| s.to_string());
+    let mut out = String::new();
+    // Writing to a `String` cannot fail.
+    let _ = writeln!(out, "approval {id}  {operation}");
+    let _ = writeln!(out, "  caller    {caller}  (verified: {verified})");
+    let _ = writeln!(
+        out,
+        "  claims    name {}  version {}  (unverified, written by the caller)",
+        quoted(&value["claimed_name"]),
+        quoted(&value["claimed_version"])
+    );
+    let _ = writeln!(out, "  device    {}", bare(&value["device"], is_name));
+    let _ = writeln!(
+        out,
+        "  mailbox   {} -> account {}, mailbox {}",
+        bare(&value["alias"], is_name),
+        quoted(&value["account"]),
+        quoted(&value["mailbox"])
+    );
+    let _ = writeln!(
+        out,
+        "  rule      {}  (policy revision {})",
+        bare(&value["rule"], is_name),
+        number(&value["revision"])
+    );
+    if operation == "mail.read" {
+        let _ = writeln!(
+            out,
+            "  message   {}  received {}",
+            bare(&value["message_id"], |t| MessageId::parse(t).is_some()),
+            bare(&value["received_at"], |t| ReceivedAt::parse(t).is_some())
+        );
+        let _ = writeln!(
+            out,
+            "  from      {} <{}>",
+            quoted(&value["sender_name"]),
+            quoted(&value["sender_address"])
+        );
+        let _ = writeln!(out, "  subject   {}", quoted(&value["subject"]));
+    } else {
+        let _ = writeln!(
+            out,
+            "  search    text {}  limit {}",
+            quoted(&value["search_text"]),
+            number(&value["limit"])
+        );
+    }
+    let _ = writeln!(
+        out,
+        "  answer    approve {id} | deny {id}   (waits {wait} s)"
+    );
+    Some(out)
+}
+
+/// What one line from the service says.
+enum Heard {
+    /// The greeting was accepted: the line that says so, and how long a request waits.
+    Hello(String, Option<u64>),
+    Busy,
+    Show(String),
+}
+
+fn hear(line: &[u8], wait_s: Option<u64>) -> Heard {
+    let shown = serde_json::from_slice::<Value>(line)
+        .ok()
+        .and_then(|value| {
+            if exactly(&value, &["ok", "device", "wait_s"]).is_some() && value["ok"] == "hello" {
+                let wait = value["wait_s"].as_u64();
+                let said = format!(
+                    "attached to {}; requests wait {} s\n",
+                    bare(&value["device"], is_name),
+                    wait.map_or_else(|| "(invalid)".to_owned(), |s| s.to_string())
+                );
+                return Some(Heard::Hello(said, wait));
+            }
+            if exactly(&value, &["pending"]).is_some() {
+                return pending(&value["pending"], wait_s).map(Heard::Show);
+            }
+            if exactly(&value, &["closed"]).is_some() {
+                let closed = &value["closed"];
+                exactly(closed, &["id", "why"])?;
+                let why = closed["why"].as_str().filter(|why| {
+                    [
+                        "approved",
+                        "denied_by_owner",
+                        "approval_timeout",
+                        "revoked",
+                        "policy_changed",
+                    ]
+                    .contains(why)
+                })?;
+                let id = bare(&closed["id"], is_approval);
+                return Some(Heard::Show(format!("closed {id}: {why}\n")));
+            }
+            if exactly(&value, &["error"]).is_some() {
+                return match value["error"].as_str()? {
+                    "busy" => Some(Heard::Busy),
+                    "not_pending" => Some(Heard::Show("not waiting\n".to_owned())),
+                    "invalid" => Some(Heard::Show("not understood by the service\n".to_owned())),
+                    _ => None,
+                };
+            }
+            let text = match value["ok"].as_str()? {
+                "approve" | "deny" => {
+                    exactly(&value, &["ok", "id"])?;
+                    let word = if value["ok"] == "approve" {
+                        "approved"
+                    } else {
+                        "denied"
+                    };
+                    format!("{word} {}\n", bare(&value["id"], is_approval))
+                }
+                "revoke" => {
+                    exactly(&value, &["ok"])?;
+                    "revoked: no policy in force\n".to_owned()
+                }
+                "reload" => {
+                    exactly(&value, &["ok", "result"])?;
+                    match value["result"].as_str()? {
+                        "installed" => "reload: installed\n".to_owned(),
+                        "unchanged" => "reload: unchanged\n".to_owned(),
+                        "locked" => "reload: no policy in force\n".to_owned(),
+                        _ => return None,
+                    }
+                }
+                "list" => {
+                    exactly(&value, &["ok", "count"])?;
+                    format!("{} waiting\n", value["count"].as_u64()?)
+                }
+                _ => return None,
+            };
+            Some(Heard::Show(text))
+        });
+    shown.unwrap_or_else(|| Heard::Show("(unreadable line from the service)\n".to_owned()))
+}
+
+/// What the owner typed.
+enum Typed {
+    Send(Command),
+    Help,
+    Quit,
+    Unknown,
+}
+
+fn typed(line: &str) -> Typed {
+    let words: Vec<&str> = line.split_whitespace().collect();
+    let with = |id: &str, make: fn(ApprovalId) -> Command| {
+        ApprovalId::parse(id).map_or(Typed::Unknown, |id| Typed::Send(make(id)))
+    };
+    match words.as_slice() {
+        ["list"] => Typed::Send(Command::List),
+        ["approve", id] => with(id, Command::Approve),
+        ["deny", id] => with(id, Command::Deny),
+        ["revoke"] => Typed::Send(Command::Revoke),
+        ["reload"] => Typed::Send(Command::Reload),
+        ["help"] => Typed::Help,
+        ["quit"] => Typed::Quit,
+        _ => Typed::Unknown,
+    }
+}
+
+/// Why [`run`] returned.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ended {
+    /// The owner typed `quit`, or their input ended.
+    Finished,
+    /// The service closed the connection without accepting the greeting.
+    KeyRefused,
+    /// Another interface is attached.
+    Busy,
+    /// The service's end closed first.
+    ServiceClosed,
+}
+
+enum Message {
+    Typed(Option<String>),
+    Service(Option<Vec<u8>>),
+}
+
+/// Sends each line of `source` until it ends or fails, then `None`.
+fn pump(
+    mut source: impl BufRead + Send + 'static,
+    to: mpsc::SyncSender<Message>,
+    wrap: fn(Option<Vec<u8>>) -> Message,
+) -> bool {
+    thread::Builder::new()
+        .spawn(move || {
+            loop {
+                let mut line = Vec::new();
+                match source.read_until(b'\n', &mut line) {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {
+                        if line.last() == Some(&b'\n') {
+                            line.pop();
+                        }
+                        if to.send(wrap(Some(line))).is_err() {
+                            return;
+                        }
+                    }
+                }
+            }
+            let _ = to.send(wrap(None));
+        })
+        .is_ok()
+}
+
+/// Shows what the service sends and sends what the owner types, over a connection on which the
+/// greeting has been sent. `finish` tells the service that nothing more will be written.
+///
+/// Its two reading threads are not waited for: one may be blocked on the owner's terminal
+/// when the service goes.
+pub fn run(
+    input: impl BufRead + Send + 'static,
+    output: &mut impl Write,
+    from_service: impl Read + Send + 'static,
+    mut to_service: impl Write,
+    finish: impl FnOnce(),
+) -> Ended {
+    let (sender, receiver) = mpsc::sync_channel(16);
+    let typed_line = |line: Option<Vec<u8>>| {
+        Message::Typed(line.map(|line| String::from_utf8_lossy(&line).into_owned()))
+    };
+    if !pump(
+        BufReader::new(from_service),
+        sender.clone(),
+        Message::Service,
+    ) || !pump(input, sender, typed_line)
+    {
+        return Ended::ServiceClosed;
+    }
+    // Output that cannot be written is dropped: the service decides, not the display.
+    let mut show = |text: &str| {
+        let _ = output.write_all(text.as_bytes());
+        let _ = output.flush();
+    };
+    let mut wait_s = None;
+    let mut greeted = false;
+    let mut finish = Some(finish);
+    loop {
+        let message = if finish.is_some() {
+            receiver.recv().ok()
+        } else {
+            receiver.recv_timeout(CLOSING).ok()
+        };
+        let over = |greeted, finished: bool| match (greeted, finished) {
+            (false, _) => Ended::KeyRefused,
+            (true, true) => Ended::Finished,
+            (true, false) => Ended::ServiceClosed,
+        };
+        match message {
+            None => return over(greeted, finish.is_none()),
+            Some(Message::Service(None)) => return over(greeted, finish.is_none()),
+            Some(Message::Service(Some(line))) => match hear(&line, wait_s) {
+                Heard::Hello(said, seconds) => {
+                    show(&said);
+                    greeted = true;
+                    wait_s = seconds;
+                }
+                Heard::Busy => {
+                    show("another owner interface is attached\n");
+                    return Ended::Busy;
+                }
+                Heard::Show(text) => show(&text),
+            },
+            Some(Message::Typed(line)) => {
+                if finish.is_none() {
+                    continue;
+                }
+                let action = line.as_deref().map_or(Typed::Quit, typed);
+                match action {
+                    Typed::Send(command) => {
+                        let line = format!("{}\n", encode(command));
+                        // A failed write is followed by the end of the service's side.
+                        let _ = to_service.write_all(line.as_bytes());
+                        let _ = to_service.flush();
+                    }
+                    Typed::Help => show(HELP),
+                    Typed::Unknown => show("not a command; type help\n"),
+                    Typed::Quit => {
+                        if let Some(finish) = finish.take() {
+                            finish();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

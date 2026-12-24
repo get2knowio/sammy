@@ -136,11 +136,11 @@ fn w08_a_direct_send_looks_like_an_unknown_tool() {
     assert_eq!(ran.calls, 0);
 }
 
+/// `mail.read` has a tool: the arguments of a search are not its arguments.
 #[test]
-fn w09_an_operation_with_no_tool() {
+fn w09_a_read_with_the_arguments_of_a_search() {
     let ran = matrix::w09();
-    unknown_tool(&ran, 0);
-    identical(&ran, 0, &matrix::w07());
+    refused(&ran, 0, invalid("unknown_field"));
     assert_eq!(ran.calls, 0);
 }
 

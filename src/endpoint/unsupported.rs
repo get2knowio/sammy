@@ -1,10 +1,11 @@
 //! A target without an endpoint that can be restricted and checked: every operation is
 //! unsupported, and no connection or listener can exist.
 
+use std::fs::File;
 use std::io::{self, Read, Write};
 use std::path::Path;
 
-use super::EndpointError;
+use super::{EndpointError, KEY_BYTES};
 
 /// This target has no endpoint.
 pub const SUPPORTED: bool = false;
@@ -58,4 +59,30 @@ pub fn connect(_: &Path) -> Result<Stream, EndpointError> {
 /// Cannot be called: there is no value.
 pub fn half_close(stream: &Stream) {
     match *stream {}
+}
+
+/// No file is made here.
+#[derive(Debug)]
+pub enum PrivateFile {}
+
+impl PrivateFile {
+    /// Cannot be called: there is no value.
+    pub fn remove(&self) {
+        match *self {}
+    }
+}
+
+/// Unsupported.
+pub(super) fn random_bytes() -> Result<[u8; KEY_BYTES], EndpointError> {
+    Err(EndpointError::Unsupported)
+}
+
+/// Unsupported.
+pub fn private_new(_: &Path, _: &[u8]) -> Result<PrivateFile, EndpointError> {
+    Err(EndpointError::Unsupported)
+}
+
+/// Unsupported.
+pub fn private_append(_: &Path) -> Result<File, EndpointError> {
+    Err(EndpointError::Unsupported)
 }

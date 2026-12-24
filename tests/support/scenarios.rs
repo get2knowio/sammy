@@ -75,6 +75,7 @@ fn execute(engine: &Engine, permit: Option<Permit>, spy: &Spy, observed: &mut Ve
     };
     observed.push(match engine.execute(permit, spy) {
         Outcome::Served(_) => "execute: served".to_owned(),
+        Outcome::Read(_) | Outcome::Suppressed(_) => panic!("no scenario here reads"),
         Outcome::Refused(denial) => format!(
             "execute: refused {}, disclosure {}, revision {}",
             denial.reason(),

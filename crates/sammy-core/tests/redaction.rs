@@ -12,12 +12,13 @@ use std::error::Error;
 use std::fmt::{Debug, Display};
 
 use sammy_core::{
-    Authorized, BindingDraft, Call, Caller, ClaimedMetadata, Decision, DeviceId, Effect, Engine,
-    Field, HostState, InvalidRequest, Limit, Location, MailError, MailProvider, MailboxAlias,
-    MessageId, MessageSummary, Operation, OsPermission, Policy, PolicyDefect, PolicyDraft,
-    PolicyError, Profile, ProviderCapabilities, ProviderSupport, RawArguments, RawValue,
-    ReceivedAt, Replacement, RuleDraft, SearchRequest, SearchResult, Sender, SubjectNeedle,
-    VerifiedCaller,
+    Authorized, BindingDraft, Call, Caller, ClaimedMetadata, Decision, DeviceId, Dispatch, Effect,
+    Engine, Field, ForOwner, Grant, HostState, InvalidRequest, Limit, Location, MailError,
+    MailProvider, MailboxAlias, MessageBody, MessageId, MessageSummary, Moment, Operation,
+    OsPermission, Outcome, Policy, PolicyDefect, PolicyDraft, PolicyError, Preview, PreviewError,
+    Profile, ProviderCapabilities, ProviderSupport, RawArguments, RawValue, ReadRequest,
+    ReadResult, ReceivedAt, Replacement, Request, RuleDraft, SearchRequest, SearchResult, Sender,
+    SubjectNeedle, VerifiedCaller,
 };
 
 /// Fits every grammar a text position has.
@@ -75,6 +76,7 @@ fn summary() -> MessageSummary {
 #[derive(Default)]
 struct Printer {
     printed: RefCell<Vec<String>>,
+    looked_up: RefCell<Vec<String>>,
 }
 
 impl MailProvider for Printer {
@@ -84,6 +86,24 @@ impl MailProvider for Printer {
             .extend([format!("{given:?}"), format!("{given:#?}")]);
         Ok(SearchResult::new(vec![summary()]))
     }
+
+    fn read(&self, given: Authorized<'_, ReadRequest>) -> Result<ReadResult, MailError> {
+        self.printed
+            .borrow_mut()
+            .extend([format!("{given:?}"), format!("{given:#?}")]);
+        Ok(read_result())
+    }
+
+    fn preview(&self, given: ForOwner<'_, ReadRequest>) -> Result<MessageSummary, MailError> {
+        self.looked_up
+            .borrow_mut()
+            .extend([format!("{given:?}"), format!("{given:#?}")]);
+        Ok(summary())
+    }
+}
+
+fn read_result() -> ReadResult {
+    ReadResult::new(summary(), MessageBody::new(marker()))
 }
 
 fn draft() -> PolicyDraft {
@@ -289,6 +309,8 @@ fn nothing_public_prints_content_or_caller_text() {
     seen.debug("Outcome", &engine.execute(stale, &printer));
     seen.debug("Replacement", &replacement);
 
+    reads(&mut seen, &caller, &claimed);
+
     let listed: BTreeSet<String> = seen.0.iter().map(|name| (*name).to_owned()).collect();
     assert_eq!(
         listed,
@@ -300,6 +322,77 @@ fn nothing_public_prints_content_or_caller_text() {
         displayed,
         declared(&["impl fmt::Display for "]),
         "a Display is not covered"
+    );
+}
+
+/// A read, its grant, its dispatch and its preview, with the marker as the identifier, the
+/// alias and every field of the message and its body.
+fn reads(seen: &mut Seen, caller: &Caller, claimed: &ClaimedMetadata) {
+    let mut draft = draft();
+    draft.rules = vec![RuleDraft {
+        id: "read-rule".to_owned(),
+        operation: "mail.read".to_owned(),
+        effect: "ask".to_owned(),
+        mailboxes: None,
+        note: Some(marker()),
+    }];
+    let mut engine = Engine::new(
+        DeviceId::parse("test-device").expect("an identifier"),
+        Policy::new(draft.clone()).expect("a valid policy"),
+    );
+    let mut arguments = RawArguments::new();
+    arguments.insert("mailbox".to_owned(), RawValue::Text(marker()));
+    arguments.insert("id".to_owned(), RawValue::Text(marker()));
+    let host = HostState {
+        os_permission: OsPermission::Granted,
+        capabilities: ProviderCapabilities::new(ProviderSupport::Supported)
+            .with_read(ProviderSupport::Supported),
+    };
+    let call = || Call {
+        caller,
+        claimed,
+        operation: "mail.read",
+        arguments: &arguments,
+        host: &host,
+    };
+    let request = ReadRequest::from_raw(&arguments).expect("a valid read");
+    seen.debug("ReadRequest", &request);
+    seen.debug("Request", &Request::Read(request));
+    seen.debug("MessageBody", &MessageBody::new(marker()));
+    seen.debug("ReadResult", &read_result());
+    let now = Moment::from_millis(1);
+    seen.debug("Moment", &now);
+
+    let ask = |engine: &Engine| match engine.decide(call()) {
+        Decision::Ask(pending) => pending,
+        other => panic!("asked, not {other:?}"),
+    };
+    let printer = Printer::default();
+    let pending = ask(&engine);
+    seen.debug("PendingApproval", &pending);
+    let preview: Preview = engine.preview(&pending, &printer).expect("a preview");
+    seen.debug("Preview", &preview);
+    seen.check("ForOwner", &printer.looked_up.borrow());
+
+    let grant: Grant = engine.approve(pending, now).expect("a grant");
+    seen.debug("Grant", &grant);
+    let dispatch: Dispatch = engine.redeem(grant, call(), now).expect("a dispatch");
+    seen.debug("Dispatch", &dispatch);
+    let outcome = dispatch.run(&printer);
+    assert!(matches!(outcome, Outcome::Read(_)));
+    seen.debug("Outcome", &outcome);
+    seen.check("Authorized", &printer.printed.borrow());
+
+    let stale = ask(&engine);
+    engine.lock();
+    let refused: PreviewError = engine
+        .preview(&stale, &printer)
+        .expect_err("a stale request");
+    seen.debug("PreviewError", &refused);
+    seen.debug("PreviewError", &PreviewError::NotARead);
+    seen.debug(
+        "PreviewError",
+        &PreviewError::Failed(MailError::UnknownMessage),
     );
 }
 

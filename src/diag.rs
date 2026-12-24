@@ -61,6 +61,26 @@ pub enum Line {
     ServiceNotReachable,
     /// The service's end closed while the client's end was open.
     ServiceConnectionClosed,
+    /// The bodies file cannot be read, or is too large.
+    BodiesUnreadable,
+    /// The bodies document was refused.
+    BodiesRefused(StoreDefect, StorePosition),
+    /// The audit file cannot be opened.
+    AuditNotOpened,
+    /// An existing audit file is not a regular file only its owner can reach.
+    AuditNotRestricted,
+    /// Something already exists at the owner's endpoint's path or its key file's.
+    ControlExists,
+    /// The owner's endpoint could not be shown to be restricted to the owner.
+    ControlNotRestricted,
+    /// The owner's endpoint or its key file could not be created.
+    ControlNotCreated,
+    /// A record could not be written. Calls are refused from here on.
+    AuditWriteFailed,
+    /// The owner's command was not given a terminal.
+    OwnerTerminalRequired,
+    /// The owner's command has no key the service accepts.
+    OwnerKeyRefused,
 }
 
 impl From<StoreFileError> for Line {
@@ -98,6 +118,16 @@ impl fmt::Display for Line {
             Self::Stopped(calls) => write!(f, "stopped provider_calls={calls}"),
             Self::ServiceNotReachable => f.write_str("service not reachable"),
             Self::ServiceConnectionClosed => f.write_str("service connection closed"),
+            Self::BodiesUnreadable => f.write_str("bodies file cannot be read"),
+            Self::BodiesRefused(defect, at) => write!(f, "bodies refused: {defect} at {at}"),
+            Self::AuditNotOpened => f.write_str("audit file cannot be opened"),
+            Self::AuditNotRestricted => f.write_str("audit file not restricted"),
+            Self::ControlExists => f.write_str("control endpoint path exists"),
+            Self::ControlNotRestricted => f.write_str("control endpoint not restricted"),
+            Self::ControlNotCreated => f.write_str("control endpoint cannot be created"),
+            Self::AuditWriteFailed => f.write_str("audit write failed"),
+            Self::OwnerTerminalRequired => f.write_str("owner terminal required"),
+            Self::OwnerKeyRefused => f.write_str("owner key refused"),
         }
     }
 }
@@ -112,7 +142,7 @@ pub fn emit(line: &Line) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Line, PolicyRefusal};
+    use super::{Line, PolicyRefusal, StoreDefect, StorePosition};
     use crate::mcp::CallClass;
     use crate::policy_file::{self, FileDefect, Position};
     use crate::store_file;
@@ -125,7 +155,9 @@ mod tests {
             (
                 Line::Usage,
                 "sammy: usage: sammy serve --endpoint <path> --policy <file> --store <file> \
-                 --device <id> [--exit-when-stdin-closes] | sammy bridge --endpoint <path>",
+                 --device <id> --audit <file> [--bodies <file>] [--control <path>] \
+                 [--approval-wait <seconds>] [--exit-when-stdin-closes] | sammy bridge \
+                 --endpoint <path> | sammy owner --control <path>",
             ),
             (Line::PolicyUnreadable, "sammy: policy file cannot be read"),
             (Line::StoreUnreadable, "sammy: store file cannot be read"),
@@ -147,6 +179,28 @@ mod tests {
                 "sammy: endpoint cannot be created",
             ),
             (Line::Serving, "sammy: serving"),
+            (Line::BodiesUnreadable, "sammy: bodies file cannot be read"),
+            (
+                Line::BodiesRefused(StoreDefect::UnknownField, StorePosition::Whole),
+                "sammy: bodies refused: unknown_field at the whole text",
+            ),
+            (Line::AuditNotOpened, "sammy: audit file cannot be opened"),
+            (Line::AuditNotRestricted, "sammy: audit file not restricted"),
+            (Line::ControlExists, "sammy: control endpoint path exists"),
+            (
+                Line::ControlNotRestricted,
+                "sammy: control endpoint not restricted",
+            ),
+            (
+                Line::ControlNotCreated,
+                "sammy: control endpoint cannot be created",
+            ),
+            (Line::AuditWriteFailed, "sammy: audit write failed"),
+            (
+                Line::OwnerTerminalRequired,
+                "sammy: owner terminal required",
+            ),
+            (Line::OwnerKeyRefused, "sammy: owner key refused"),
             (Line::Stopped(0), "sammy: stopped provider_calls=0"),
             (Line::Stopped(12), "sammy: stopped provider_calls=12"),
             (Line::ServiceNotReachable, "sammy: service not reachable"),
@@ -176,6 +230,7 @@ mod tests {
                 "unknown_mailbox",
                 "unavailable",
                 "provider_failure",
+                "unknown_message",
             ]
         );
         assert_eq!(

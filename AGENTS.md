@@ -9,11 +9,13 @@ A local MCP server in Rust that lets the device owner choose which actions an
 AI agent can take on their computer. A Rust core makes the final decision on
 every call; native adapters (Apple Mail, classic Outlook) do the work. See
 [README.md](README.md) for the design. **Little is built yet**: the policy core
-and a first served path exist and are tested (`sammy serve` and `sammy bridge`,
-one tool, `mail.search`, over synthetic mail, Linux and macOS). There are no
-approvals, no audit and no native adapter, Windows is unsupported for the served
-path, no real MCP client has been run against it, and the design is still being
-validated.
+and a first served path exist and are tested (`sammy serve`, `sammy bridge` and
+`sammy owner`; two tools, `mail.search` and `mail.read`, over synthetic mail,
+Linux and macOS), with owner approval of each read, revocation and an audit
+log. The audit file is readable by the owner's account only, and is neither
+rotated nor tamper-evident. A result already returned is not recalled. There is
+no native adapter, Windows is unsupported for the served path, no real MCP
+client has been run against it, and the design is still being validated.
 
 ## Layout
 
@@ -23,9 +25,9 @@ The repository is a Cargo workspace whose root is also the `sammy` package.
   or output.
 - `crates/sammy-mail-memory/`: the in-memory mail provider over synthetic data.
   It depends on the core alone and knows nothing of MCP or of files.
-- `src/`: the program, and what may use libraries: the policy and store document
-  loaders, the two commands, `src/mcp/` (the MCP layer) and `src/endpoint/` (the
-  local socket; `mod.rs` there is the only file under `src/` that chooses code by
+- `src/`: the program, and what may use libraries: the document loaders, the
+  three commands, the approval registry, the audit log, `src/mcp/` (the MCP
+  layer) and `src/endpoint/` (the local sockets; `mod.rs` there is the only file under `src/` that chooses code by
   target).
 - `fixtures/mail/`, `fixtures/policy/`: synthetic data.
 - `docs/decisions/`, `docs/verification/`: decisions and evidence.
@@ -60,6 +62,9 @@ declared minimum Rust (`rust-version`), which rejects syntax that stable accepts
   any model, agent runtime, MCP library or OS library.
 - **Identity comes from the verified connection**, never from a name supplied
   in tool arguments, a tool description or client metadata.
+- **Approval comes only from the owner's interface.** Never accept it through
+  MCP or a model's arguments. Locks are taken in one order: engine, approval
+  registry, audit.
 - **Deny by default.** Unknown operations, unknown callers and invalid policy
   are denied. A disallowed call must never reach a provider.
 - **Text from a provider is untrusted data.** A mail subject cannot authorize

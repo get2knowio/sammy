@@ -37,6 +37,8 @@ fn the_served_path_is_reported_unsupported() {
     for arguments in [
         &[
             "serve",
+            "--audit",
+            "a",
             "--endpoint",
             "e",
             "--policy",
@@ -79,10 +81,11 @@ mod unix {
     /// Only a guard against a hang.
     const PATIENCE: Duration = Duration::from_secs(60);
 
-    const FIXTURES: [&str; 3] = [
+    const FIXTURES: [&str; 4] = [
         "fixtures/mail/store.json",
         "fixtures/mail/cases.json",
         "fixtures/policy/example-owner-policy.json",
+        "fixtures/mail/bodies.json",
     ];
 
     /// A directory only the owner can enter, removed on drop.
@@ -130,6 +133,10 @@ mod unix {
                 .arg(root.join(FIXTURES[2]))
                 .arg("--store")
                 .arg(root.join(FIXTURES[0]))
+                .arg("--bodies")
+                .arg(root.join(FIXTURES[3]))
+                .arg("--audit")
+                .arg(endpoint.with_file_name("audit"))
                 .args(["--device", "demo-device", "--exit-when-stdin-closes"])
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
@@ -263,6 +270,16 @@ mod unix {
                 .filter_map(|a| a["address"].as_str().map(str::to_owned)),
         );
         forbidden.push(MARKER.to_owned());
+        // No body of any message: nothing here is ever approved.
+        forbidden.extend(
+            json(FIXTURES[3])["bodies"]
+                .as_array()
+                .expect("bodies")
+                .iter()
+                .filter_map(|b| b["body"].as_str())
+                .filter(|body| !body.is_empty())
+                .map(str::to_owned),
+        );
         assert!(forbidden.len() > 10);
         forbidden
     }
@@ -301,11 +318,12 @@ mod unix {
                 ));
             };
             outcome("served", 1); // A03
-            outcome("unknown_tool", 3); // A04 to A06
-            outcome("invalid_request", 1); // A07
+            outcome("unknown_tool", 2); // A04, A05
+            outcome("invalid_request", 2); // A06, A07
             outcome("denied", 2); // A08, A09
             outcome("invalid_request", 4); // A10 to A13
             outcome("served", 1); // A20
+            outcome("denied", 1); // A21
             outcome("served", 1); // C01
         }
         // H4: the executable's own count against the served lines.

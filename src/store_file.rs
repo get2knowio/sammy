@@ -114,7 +114,7 @@ impl Error for StoreFileError {}
 
 /// A JSON value that keeps every member of an object, repeated keys included. It holds text
 /// of the document, so it prints nothing.
-enum Node {
+pub(crate) enum Node {
     /// `null`.
     Null,
     Flag,
@@ -183,7 +183,7 @@ impl<'de> Deserialize<'de> for Node {
     }
 }
 
-fn fail(defect: StoreDefect, path: &str) -> StoreFileError {
+pub(crate) fn fail(defect: StoreDefect, path: &str) -> StoreFileError {
     StoreFileError {
         defect,
         at: Position::Path(path.to_owned()),
@@ -191,13 +191,17 @@ fn fail(defect: StoreDefect, path: &str) -> StoreFileError {
 }
 
 /// An object whose keys are all different and all defined by the format.
-struct Object<'a> {
+pub(crate) struct Object<'a> {
     members: &'a [(String, Node)],
     path: &'a str,
 }
 
 impl<'a> Object<'a> {
-    fn new(node: &'a Node, path: &'a str, defined: &[&str]) -> Result<Self, StoreFileError> {
+    pub(crate) fn new(
+        node: &'a Node,
+        path: &'a str,
+        defined: &[&str],
+    ) -> Result<Self, StoreFileError> {
         let Node::Object(members) = node else {
             return Err(fail(StoreDefect::WrongType, path));
         };
@@ -214,11 +218,11 @@ impl<'a> Object<'a> {
         Ok(Self { members, path })
     }
 
-    fn path_of(&self, name: &str) -> String {
+    pub(crate) fn path_of(&self, name: &str) -> String {
         format!("{}/{name}", self.path)
     }
 
-    fn required(&self, name: &str) -> Result<&'a Node, StoreFileError> {
+    pub(crate) fn required(&self, name: &str) -> Result<&'a Node, StoreFileError> {
         self.members
             .iter()
             .find(|(key, _)| key == name)
@@ -226,7 +230,7 @@ impl<'a> Object<'a> {
             .ok_or_else(|| fail(StoreDefect::MissingField, &self.path_of(name)))
     }
 
-    fn text(&self, name: &str) -> Result<String, StoreFileError> {
+    pub(crate) fn text(&self, name: &str) -> Result<String, StoreFileError> {
         text_of(self.required(name)?, &self.path_of(name))
     }
 
@@ -245,7 +249,7 @@ impl<'a> Object<'a> {
     }
 }
 
-fn text_of(node: &Node, path: &str) -> Result<String, StoreFileError> {
+pub(crate) fn text_of(node: &Node, path: &str) -> Result<String, StoreFileError> {
     match node {
         Node::Text(text) => Ok(text.clone()),
         _ => Err(fail(StoreDefect::WrongType, path)),
@@ -253,7 +257,7 @@ fn text_of(node: &Node, path: &str) -> Result<String, StoreFileError> {
 }
 
 /// Reads each item of a list with its path.
-fn list_of<T>(
+pub(crate) fn list_of<T>(
     node: &Node,
     path: &str,
     mut read: impl FnMut(&Node, &str) -> Result<T, StoreFileError>,
@@ -330,8 +334,8 @@ fn message(node: &Node, path: &str) -> Result<StoredMessage, StoreFileError> {
     Ok(StoredMessage::new(account, mailbox, summary))
 }
 
-/// Reads and checks a store document. The first failure is the error and nothing is loaded.
-pub fn load(text: &str) -> Result<MemoryStore, StoreFileError> {
+/// The text as a tree, if it is one JSON value and no longer than the bound.
+pub(crate) fn parse(text: &str) -> Result<Node, StoreFileError> {
     if text.len() > MAX_BYTES {
         return Err(StoreFileError {
             defect: StoreDefect::TooLarge,
@@ -339,13 +343,18 @@ pub fn load(text: &str) -> Result<MemoryStore, StoreFileError> {
         });
     }
     // The parser's message can quote the text, so only its position is kept.
-    let tree: Node = serde_json::from_str(text).map_err(|error| StoreFileError {
+    serde_json::from_str(text).map_err(|error| StoreFileError {
         defect: StoreDefect::NotWellFormed,
         at: Position::Text {
             line: error.line(),
             column: error.column(),
         },
-    })?;
+    })
+}
+
+/// Reads and checks a store document. The first failure is the error and nothing is loaded.
+pub fn load(text: &str) -> Result<MemoryStore, StoreFileError> {
+    let tree = parse(text)?;
     let document = Object::new(&tree, "", &["schema", "accounts", "aliases", "messages"])?;
     match document.required("schema")? {
         Node::Whole(1) => {}
@@ -370,6 +379,10 @@ pub fn load(text: &str) -> Result<MemoryStore, StoreFileError> {
             StoreError::RepeatedMailbox { index } => paths.get(index).cloned().unwrap_or_default(),
             StoreError::MessageOutsideMailboxes { index }
             | StoreError::RepeatedMessageId { index } => format!("/messages/{index}"),
+            // A store document holds no body.
+            StoreError::BodyWithoutMessage { .. } | StoreError::RepeatedBody { .. } => {
+                String::new()
+            }
         };
         fail(StoreDefect::Inconsistent, &path)
     })

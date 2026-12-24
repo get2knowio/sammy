@@ -28,6 +28,10 @@ enum Differs {
     Argument(&'static str, Value),
     OsMissing,
     SearchUnsupported,
+    /// A read of `p-receipt-06` in `personal-inbox`, on a device that can read.
+    Read,
+    /// The same on a device that cannot.
+    ReadUnsupported,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -78,19 +82,19 @@ struct Row {
 
 fn rows() -> Vec<Row> {
     use Differs::{
-        Argument, CallerUnknown, Claimed, NoArguments, Operation as Op, OsMissing,
-        SearchUnsupported,
+        Argument, CallerUnknown, Claimed, NoArguments, Operation as Op, OsMissing, Read,
+        ReadUnsupported, SearchUnsupported,
     };
     use Expect::{Allowed, Ask, Deny, Failed, Five};
     use Reason::{
         DeniedByRule, InvalidRequest, NoMatchingRule, OperationDenied, OperationNotGranted,
-        OperationUnavailable, PermissionRequired, PolicyUnavailable, UnknownCaller,
-        UnknownOperation, Unsupported,
+        PermissionRequired, PolicyUnavailable, UnknownCaller, UnknownOperation, Unsupported,
     };
     use Value::{Absent, Number, Text};
 
     const WORK: Differs = Argument("mailbox", Text("work-inbox"));
     const SEARCH: &str = "search-personal-inbox";
+    const READ: &str = "read-asks-each-time";
     let bad_limit = InvalidRequest(Field::Limit);
     let unknown_field = InvalidRequest(Field::UnknownField);
     let row = |id, covers, policy, differs, expect| Row {
@@ -200,13 +204,7 @@ fn rows() -> Vec<Row> {
             &[Op("mail.send")],
             Deny(OperationNotGranted, None),
         ),
-        row(
-            "M16",
-            "UNSUP",
-            "example",
-            &[Op("mail.read")],
-            Deny(OperationUnavailable, None),
-        ),
+        row("M16", "ask", "example", &[Read], Ask(READ)),
         row(
             "M17",
             "default deny",
@@ -412,6 +410,48 @@ fn rows() -> Vec<Row> {
             &[Argument("mailbox", Text("ghost-inbox"))],
             Failed("allow-ghost", MailError::UnknownMailbox),
         ),
+        row(
+            "M48",
+            "validation, read",
+            "example",
+            &[Op("mail.read")],
+            Deny(unknown_field, None),
+        ),
+        row(
+            "M49",
+            "validation, read",
+            "example",
+            &[Read, Argument("id", Absent)],
+            Deny(InvalidRequest(Field::Id), None),
+        ),
+        row(
+            "M50",
+            "WORK, read",
+            "example",
+            &[Read, Argument("mailbox", Text("work-inbox"))],
+            Deny(NoMatchingRule, None),
+        ),
+        row(
+            "M51",
+            "default deny, read",
+            "conflict",
+            &[Read],
+            Deny(OperationNotGranted, None),
+        ),
+        row(
+            "M52",
+            "UNSUP, read",
+            "example",
+            &[ReadUnsupported],
+            Deny(Unsupported, Some(READ)),
+        ),
+        row(
+            "M53",
+            "OS, read",
+            "example",
+            &[Read, OsMissing],
+            Deny(PermissionRequired, Some(READ)),
+        ),
     ]
 }
 
@@ -424,6 +464,7 @@ fn call_of(differs: &[Differs]) -> CallData {
         ("limit", RawValue::Number(5.0)),
     ];
     let (mut os, mut search) = (OsPermission::Granted, ProviderSupport::Supported);
+    let mut read = ProviderSupport::Unsupported;
     for difference in differs {
         match *difference {
             Differs::CallerUnknown => data.caller = Caller::Unknown,
@@ -443,10 +484,21 @@ fn call_of(differs: &[Differs]) -> CallData {
             }
             Differs::OsMissing => os = OsPermission::Missing,
             Differs::SearchUnsupported => search = ProviderSupport::Unsupported,
+            Differs::Read | Differs::ReadUnsupported => {
+                data.operation = "mail.read".to_owned();
+                entries = vec![
+                    ("mailbox", RawValue::Text(support::PERSONAL.to_owned())),
+                    ("id", RawValue::Text("p-receipt-06".to_owned())),
+                ];
+                if matches!(difference, Differs::Read) {
+                    read = ProviderSupport::Supported;
+                }
+            }
         }
     }
     data.arguments = support::arguments(&entries);
     data.host = host(os, search);
+    data.host.capabilities = data.host.capabilities.with_read(read);
     data
 }
 
@@ -462,6 +514,9 @@ fn observe(policy: &str, data: &CallData) -> Columns {
                 Outcome::Served(result) => Some(Served::Ids(support::ids(&result))),
                 Outcome::Failed(error) => Some(Served::Failed(error)),
                 Outcome::Refused(_) => None,
+                Outcome::Read(_) | Outcome::Suppressed(_) => {
+                    panic!("no row of the matrix executes a read")
+                }
             };
             (Kind::Allow, None, provenance, None, served)
         }
@@ -536,7 +591,7 @@ fn expected(row: &Row, data: &CallData) -> Columns {
 #[test]
 fn every_row_gives_its_decision() {
     let rows = rows();
-    assert_eq!(rows.len(), 47);
+    assert_eq!(rows.len(), 53);
     let mut failures = Vec::new();
     for row in &rows {
         let data = call_of(row.differs);
@@ -563,7 +618,7 @@ fn no_disallowed_row_reaches_the_provider() {
             assert_ne!(observed.decision, Kind::Allow, "{}", row.id);
         }
     }
-    assert_eq!(disallowed, 42);
+    assert_eq!(disallowed, 48);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -668,6 +723,7 @@ fn visible_operations_under_each_policy() {
     for policy in POLICIES {
         let expected: &[&str] = match policy {
             "deny-search" | "empty" | "(none)" => &[],
+            "example" | "work-bound" => &["mail.search", "mail.read"],
             _ => &["mail.search"],
         };
         assert_eq!(visible(policy, &support::verified()), expected, "{policy}");
@@ -712,6 +768,8 @@ fn differs(difference: Differs) -> String {
         Differs::Argument(key, Value::Absent) => format!("`{key}` absent"),
         Differs::OsMissing => "OS permission missing".to_owned(),
         Differs::SearchUnsupported => "search unsupported".to_owned(),
+        Differs::Read => "a read of `p-receipt-06`".to_owned(),
+        Differs::ReadUnsupported => "a read, reading unsupported".to_owned(),
     }
 }
 

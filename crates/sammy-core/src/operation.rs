@@ -4,13 +4,13 @@ use std::fmt;
 
 /// An operation a policy can name. Anything else is unknown and denied.
 ///
-/// `MailRead` and `MailSend` are reserved: a policy can ask about or deny them, but they have
-/// no request contract and no provider method, so no call to them is ever allowed.
+/// `MailSend` is reserved: a policy can ask about or deny it, but it has no request contract
+/// and no provider method, so no call to it is ever allowed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Operation {
     /// `mail.search`.
     MailSearch,
-    /// `mail.read` (reserved).
+    /// `mail.read`.
     MailRead,
     /// `mail.send` (reserved).
     MailSend,
@@ -36,9 +36,9 @@ impl Operation {
         }
     }
 
-    /// False for the reserved operations `MailRead` and `MailSend`.
+    /// False for the reserved operation `MailSend`.
     pub fn has_request_contract(self) -> bool {
-        matches!(self, Self::MailSearch)
+        matches!(self, Self::MailSearch | Self::MailRead)
     }
 }
 
@@ -58,7 +58,7 @@ mod tests {
             assert_eq!(Operation::parse(operation.name()), Some(operation));
         }
         assert!(Operation::MailSearch.has_request_contract());
-        assert!(!Operation::MailRead.has_request_contract());
+        assert!(Operation::MailRead.has_request_contract());
         assert!(!Operation::MailSend.has_request_contract());
     }
 

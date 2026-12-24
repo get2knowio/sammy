@@ -265,6 +265,35 @@ pub fn named(name: &str) -> Option<Policy> {
                 &[PERSONAL, WORK],
             )],
         ),
+        // The policies of spec 006 (scenario-matrix.md §1). A read rule names no mailboxes:
+        // it covers every alias the policy binds.
+        "read-allow" => policy(
+            1,
+            vec![personal()],
+            vec![
+                allow_personal(),
+                rule("allow-read", "mail.read", "allow", &[]),
+            ],
+        ),
+        "read-both" => policy(
+            1,
+            both(),
+            vec![
+                rule("allow-both", "mail.search", "allow", &[PERSONAL, WORK]),
+                rule("allow-read", "mail.read", "allow", &[]),
+            ],
+        ),
+        "no-read" => policy(1, vec![personal()], vec![allow_personal()]),
+        "example-r2" => policy(
+            2,
+            vec![personal()],
+            example_rules()
+                .into_iter()
+                .filter(|rule| rule.operation != "mail.read")
+                .collect(),
+        ),
+        // The example at the next revision: it still asks.
+        "read-asks-r2" => policy(2, vec![personal()], example_rules()),
         "(none)" => return None,
         other => panic!("no policy named {other}"),
     })
@@ -317,6 +346,20 @@ pub fn host(os: OsPermission, search: ProviderSupport) -> HostState {
         os_permission: os,
         capabilities: ProviderCapabilities::new(search),
     }
+}
+
+/// A device that permits, searches and reads.
+pub fn read_host() -> HostState {
+    let mut host = host(OsPermission::Granted, ProviderSupport::Supported);
+    host.capabilities = host.capabilities.with_read(ProviderSupport::Supported);
+    host
+}
+
+pub fn read_arguments(mailbox: &str, id: &str) -> RawArguments {
+    arguments(&[
+        ("mailbox", RawValue::Text(mailbox.to_owned())),
+        ("id", RawValue::Text(id.to_owned())),
+    ])
 }
 
 pub fn verified() -> Caller {

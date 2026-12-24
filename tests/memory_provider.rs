@@ -3,12 +3,12 @@
 
 mod support;
 
-use sammy::store_file;
+use sammy::{bodies_file, store_file};
 use sammy_core::{
     Decision, Engine, MailError, MessageId, MessageSummary, OsPermission, Outcome, ProviderSupport,
     RawArguments, RawValue, ReceivedAt, SearchResult, Sender, VerifiedCaller,
 };
-use sammy_mail_memory::{MemoryProvider, MemoryStore, StoredMessage};
+use sammy_mail_memory::{MemoryProvider, MemoryStore, StoreError, StoredMessage};
 use serde_json::Value;
 
 fn provider() -> MemoryProvider {
@@ -314,4 +314,268 @@ fn g6_only_ascii_letters_ignore_case() {
     // With the letter outside ASCII as written, the ASCII letters ignore case.
     assert_eq!(over(messages(), "résumé RECEIPT", 5.0), ["lower"]);
     assert_eq!(over(messages(), "receipt É", 5.0), ["upper"]);
+}
+
+// ---------------------------------------------------------------------------------------------
+// mail.read and the owner's preview (spec 006, scenario-matrix.md: G8 to G14)
+// ---------------------------------------------------------------------------------------------
+
+const BODIES: &str = include_str!("../fixtures/mail/bodies.json");
+
+fn reading_store() -> MemoryStore {
+    let store = store_file::load(support::STORE).expect("the fixture store loads");
+    bodies_file::load(BODIES, &store).expect("the fixture bodies load")
+}
+
+fn call<'a>(
+    caller: &'a sammy_core::Caller,
+    claimed: &'a sammy_core::ClaimedMetadata,
+    arguments: &'a RawArguments,
+    host: &'a sammy_core::HostState,
+) -> sammy_core::Call<'a> {
+    sammy_core::Call {
+        caller,
+        claimed,
+        operation: "mail.read",
+        arguments,
+        host,
+    }
+}
+
+fn decide_read(engine: &Engine, mailbox: &str, id: &str) -> Decision {
+    let caller = support::verified();
+    let claimed = sammy_core::ClaimedMetadata::none();
+    let host = support::read_host();
+    let arguments = support::read_arguments(mailbox, id);
+    engine.decide(call(&caller, &claimed, &arguments, &host))
+}
+
+fn read(engine: &Engine, provider: &MemoryProvider, mailbox: &str, id: &str) -> Outcome {
+    match decide_read(engine, mailbox, id) {
+        Decision::Allow(permit) => engine.execute(permit, provider),
+        other => panic!("not allowed: {other:?}"),
+    }
+}
+
+fn read_result(outcome: Outcome) -> sammy_core::ReadResult {
+    match outcome {
+        Outcome::Read(result) => result,
+        other => panic!("not read: {other:?}"),
+    }
+}
+
+fn recorded_body(id: &str) -> String {
+    support::json(BODIES)["bodies"]
+        .as_array()
+        .expect("bodies")
+        .iter()
+        .find(|body| body["id"] == id)
+        .and_then(|body| body["body"].as_str())
+        .expect("a recorded body")
+        .to_owned()
+}
+
+#[test]
+fn g8_a_read_inside_the_binding() {
+    let provider = MemoryProvider::new(reading_store());
+    let result = read_result(read(
+        &support::engine("read-allow"),
+        &provider,
+        "personal-inbox",
+        "p-receipt-06",
+    ));
+    let stored = document("p-receipt-06");
+    let message = result.message();
+    assert_eq!(message.id().as_str(), "p-receipt-06");
+    assert_eq!(message.sender().name(), stored["sender"]["name"].as_str());
+    assert_eq!(Some(message.subject()), stored["subject"].as_str());
+    assert_eq!(
+        Some(message.received_at().as_str()),
+        stored["received_at"].as_str()
+    );
+    assert_eq!(result.body().text(), recorded_body("p-receipt-06"));
+    assert!(!result.body().truncated());
+    assert_eq!((provider.reads(), provider.calls()), (1, 1));
+}
+
+#[test]
+fn g9_the_identifier_is_scoped_to_the_binding() {
+    let provider = MemoryProvider::new(reading_store());
+    let engine = support::engine("read-allow");
+    for id in ["w-receipt-01", "p-archive-01", "no-such-message"] {
+        let outcome = read(&engine, &provider, "personal-inbox", id);
+        assert!(
+            matches!(outcome, Outcome::Failed(MailError::UnknownMessage)),
+            "{id}: {outcome:?}"
+        );
+    }
+    assert_eq!(provider.reads(), 3);
+}
+
+#[test]
+fn g10_a_binding_the_store_lacks() {
+    let provider = MemoryProvider::new(reading_store());
+    let engine = Engine::new(
+        support::device(),
+        support::policy(
+            1,
+            vec![support::binding("ghost-inbox", "personal", "Missing")],
+            vec![support::rule("read", "mail.read", "allow", &[])],
+        ),
+    );
+    let outcome = read(&engine, &provider, "ghost-inbox", "p-receipt-06");
+    assert!(matches!(
+        outcome,
+        Outcome::Failed(MailError::UnknownMailbox)
+    ));
+}
+
+#[test]
+fn g11_bodies() {
+    let engine = support::engine("read-allow");
+    let body_of = |body: String| {
+        let store = MemoryStore::new(
+            vec![("personal".to_owned(), "INBOX".to_owned())],
+            vec![message(
+                "personal",
+                "INBOX",
+                "m-1",
+                "A receipt",
+                "2026-01-01T00:00:00Z",
+            )],
+        )
+        .expect("a store")
+        .with_bodies(vec![(MessageId::parse("m-1").expect("an id"), body)])
+        .expect("a body for a message");
+        read_result(read(
+            &engine,
+            &MemoryProvider::new(store),
+            "personal-inbox",
+            "m-1",
+        ))
+    };
+
+    // Counted in characters, not bytes.
+    let exact = body_of("é".repeat(16_384));
+    assert_eq!(exact.body().text().chars().count(), 16_384);
+    assert!(!exact.body().truncated());
+    let longer = body_of("é".repeat(16_385));
+    assert_eq!(longer.body().text(), "é".repeat(16_384));
+    assert!(longer.body().truncated());
+
+    let empty = body_of(String::new());
+    assert_eq!((empty.body().text(), empty.body().truncated()), ("", false));
+    let lines = body_of("one\r\ntwo\n\nthree\n".to_owned());
+    assert_eq!(lines.body().text(), "one\r\ntwo\n\nthree\n");
+
+    // The fixtures: the long one is cut and the empty one is empty.
+    let provider = MemoryProvider::new(reading_store());
+    let long = read_result(read(&engine, &provider, "personal-inbox", "p-receipt-05"));
+    assert_eq!(long.body().text().chars().count(), 16_384);
+    assert!(long.body().truncated());
+    assert!(recorded_body("p-receipt-05").starts_with(long.body().text()));
+    let empty = read_result(read(&engine, &provider, "personal-inbox", "p-receipt-01"));
+    assert_eq!(empty.body().text(), "");
+}
+
+#[test]
+fn g12_nothing_changes() {
+    let store = reading_store();
+    let before = store.clone();
+    let provider = MemoryProvider::new(store);
+    let allowing = support::engine("read-allow");
+    let asking = support::engine("example");
+    for _ in 0..100 {
+        read_result(read(&allowing, &provider, "personal-inbox", "p-receipt-06"));
+        let Decision::Ask(pending) = decide_read(&asking, "personal-inbox", "p-receipt-06") else {
+            panic!("asked");
+        };
+        asking.preview(&pending, &provider).expect("a preview");
+    }
+    assert!(*provider.store() == before);
+    // The fixture files are as committed.
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/mail");
+    let file = |name: &str| std::fs::read_to_string(root.join(name)).expect("a fixture");
+    assert_eq!(file("store.json"), support::STORE);
+    assert_eq!(file("bodies.json"), BODIES);
+}
+
+#[test]
+fn g13_a_preview_is_four_fields() {
+    let provider = MemoryProvider::new(reading_store());
+    let engine = support::engine("example");
+    let Decision::Ask(pending) = decide_read(&engine, "personal-inbox", "p-receipt-06") else {
+        panic!("asked");
+    };
+    let preview = engine.preview(&pending, &provider).expect("a preview");
+    let stored = document("p-receipt-06");
+    assert_eq!(preview.message().id().as_str(), "p-receipt-06");
+    assert_eq!(
+        Some(preview.message().subject()),
+        stored["subject"].as_str()
+    );
+    assert_eq!(
+        (provider.previews(), provider.reads(), provider.calls()),
+        (1, 0, 0)
+    );
+
+    // Outside the binding there is nothing to preview.
+    let Decision::Ask(outside) = decide_read(&engine, "personal-inbox", "w-receipt-01") else {
+        panic!("asked");
+    };
+    assert!(matches!(
+        engine.preview(&outside, &provider),
+        Err(sammy_core::PreviewError::Failed(MailError::UnknownMessage))
+    ));
+}
+
+#[test]
+fn g14_counters_and_bodies() {
+    let provider = MemoryProvider::new(reading_store());
+    served(search(
+        &support::engine("example"),
+        &provider,
+        &arguments("personal-inbox", "receipt", 5.0),
+    ));
+    read_result(read(
+        &support::engine("read-allow"),
+        &provider,
+        "personal-inbox",
+        "p-receipt-06",
+    ));
+    assert_eq!((provider.calls(), provider.reads()), (2, 1));
+
+    let store = store_file::load(support::STORE).expect("the fixture store loads");
+    assert!(!store.has_bodies());
+    let id = |text: &str| MessageId::parse(text).expect("an identifier");
+    assert_eq!(
+        store
+            .clone()
+            .with_bodies(vec![
+                (id("p-receipt-06"), String::new()),
+                (id("nowhere"), String::new()),
+            ])
+            .err(),
+        Some(StoreError::BodyWithoutMessage { index: 1 })
+    );
+    assert_eq!(
+        store
+            .clone()
+            .with_bodies(vec![
+                (id("p-receipt-06"), String::new()),
+                (id("p-receipt-06"), String::new()),
+            ])
+            .err(),
+        Some(StoreError::RepeatedBody { index: 1 })
+    );
+    assert!(reading_store().has_bodies());
+    // A message with no entry has an empty body.
+    let none = MemoryProvider::new(store);
+    let result = read_result(read(
+        &support::engine("read-allow"),
+        &none,
+        "personal-inbox",
+        "p-receipt-06",
+    ));
+    assert_eq!(result.body().text(), "");
 }

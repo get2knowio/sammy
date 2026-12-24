@@ -9,7 +9,7 @@ use harness::process::Process;
 /// X01.
 #[test]
 fn x01_a_command_line_that_is_not_understood() {
-    const USAGE: &str = "sammy: usage: sammy serve --endpoint <path> --policy <file> --store <file> --device <id> [--exit-when-stdin-closes] | sammy bridge --endpoint <path>";
+    const USAGE: &str = "sammy: usage: sammy serve --endpoint <path> --policy <file> --store <file> --device <id> --audit <file> [--bodies <file>] [--control <path>] [--approval-wait <seconds>] [--exit-when-stdin-closes] | sammy bridge --endpoint <path> | sammy owner --control <path>";
     let serve = [
         "serve",
         "--endpoint",
@@ -20,16 +20,19 @@ fn x01_a_command_line_that_is_not_understood() {
         "s",
         "--device",
         "d",
+        "--audit",
+        "a",
     ];
     let mut cases: Vec<Vec<&str>> = vec![vec![], vec!["run"], vec!["bridge"]];
     // An option missing, repeated, unknown or without a value.
     cases.push(serve[..7].to_vec());
+    cases.push(serve[..9].to_vec());
     cases.push([&serve[..], &["--policy", "p"]].concat());
     cases.push([&serve[..], &["--port", "1"]].concat());
     cases.push([&serve[..], &["--device"]].concat());
     cases.push(serve[..8].to_vec());
     cases.push(vec!["bridge", "--endpoint", "e", "--policy", "p"]);
-    cases.push([&serve[..8], &["Not A Device"]].concat());
+    cases.push([&serve[..8], &["Not A Device"], &serve[9..]].concat());
     for arguments in cases {
         let ended = Process::start(&arguments, &[]).finish();
         assert_eq!(ended.status, 64, "{arguments:?}");

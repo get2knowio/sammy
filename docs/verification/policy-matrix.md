@@ -83,7 +83,7 @@ executed against the test fixture provider.
 | M13 | SEND | `example` | operation `"mail.send"` | deny | `operation_denied` | `never-send` | 1 | `no_such_operation` | 0 |
 | M14 | SEND, I2 | `example` | operation `"mail.send"`; no arguments | deny | `operation_denied` | `never-send` | 1 | `no_such_operation` | 0 |
 | M15 | SEND | `empty` | operation `"mail.send"` | deny | `operation_not_granted` | - | 1 | `no_such_operation` | 0 |
-| M16 | UNSUP | `example` | operation `"mail.read"` | deny | `operation_unavailable` | - | 1 | `no_such_operation` | 0 |
+| M16 | ask | `example` | a read of `p-receipt-06` | ask | - | `read-asks-each-time` | 1 | - | 0 |
 | M17 | default deny | `empty` | - | deny | `operation_not_granted` | - | 1 | `no_such_operation` | 0 |
 | M18 | I2 | `empty` | `limit` = `9.0` | deny | `operation_not_granted` | - | 1 | `no_such_operation` | 0 |
 | M19 | CONFLICT | `deny-search` | - | deny | `operation_denied` | `deny-all-search` | 1 | `no_such_operation` | 0 |
@@ -115,13 +115,19 @@ executed against the test fixture provider.
 | M45 | UNSUP, order 6 before 7 | `example` | `mailbox` = `"work-inbox"`; search unsupported | deny | `no_matching_rule` | - | 1 | `denied` | 0 |
 | M46 | order 4 before 7 | `example` | operation `"mail.send"`; search unsupported; OS permission missing | deny | `operation_denied` | `never-send` | 1 | `no_such_operation` | 0 |
 | M47 | provider error | `ghost` | `mailbox` = `"ghost-inbox"` | allow, provider failed: UnknownMailbox | - | `allow-ghost` | 1 | - | 1 |
+| M48 | validation, read | `example` | operation `"mail.read"` | deny | `invalid_request(unknown_field)` | - | 1 | `invalid_request(unknown_field)` | 0 |
+| M49 | validation, read | `example` | a read of `p-receipt-06`; `id` absent | deny | `invalid_request(id)` | - | 1 | `invalid_request(id)` | 0 |
+| M50 | WORK, read | `example` | a read of `p-receipt-06`; `mailbox` = `"work-inbox"` | deny | `no_matching_rule` | - | 1 | `denied` | 0 |
+| M51 | default deny, read | `conflict` | a read of `p-receipt-06` | deny | `operation_not_granted` | - | 1 | `no_such_operation` | 0 |
+| M52 | UNSUP, read | `example` | a read, reading unsupported | deny | `unsupported` | `read-asks-each-time` | 1 | `unsupported` | 0 |
+| M53 | OS, read | `example` | a read of `p-receipt-06`; OS permission missing | deny | `permission_required` | `read-asks-each-time` | 1 | `permission_required` | 0 |
 
 ## Visible operations
 
 | Policy | Verified caller | Unknown caller |
 | --- | --- | --- |
-| `example` | mail.search | none |
-| `work-bound` | mail.search | none |
+| `example` | mail.search, mail.read | none |
+| `work-bound` | mail.search, mail.read | none |
 | `conflict` | mail.search | none |
 | `conflict-reversed` | mail.search | none |
 | `ask-work` | mail.search | none |

@@ -7,7 +7,7 @@ use sammy_core::{
     Authorized, BindingDraft, Call, Caller, ClaimedMetadata, Decision, DeviceId, Engine, HostState,
     MailError, MailProvider, MessageId, MessageSummary, Operation, OsPermission, Outcome, Policy,
     PolicyDraft, ProviderCapabilities, ProviderSupport, RawArguments, RawValue, Reason, ReceivedAt,
-    Replacement, RuleDraft, SearchRequest, SearchResult, Sender, VerifiedCaller,
+    Replacement, Request, RuleDraft, SearchRequest, SearchResult, Sender, VerifiedCaller,
 };
 
 /// Answers with a fixed number of messages, or a fixed error.
@@ -281,7 +281,12 @@ fn pending_approvals_and_stale_permits_keep_what_they_were_decided_on() {
     assert_eq!(pending.caller(), &caller);
     assert_eq!(pending.claimed().unverified_name(), Some("client"));
     assert_eq!(pending.claimed().unverified_version(), Some("1"));
-    assert!(SearchRequest::from_raw(&arguments).as_ref() == Ok(pending.request()));
+    assert!(
+        SearchRequest::from_raw(&arguments)
+            .map(Request::Search)
+            .as_ref()
+            == Ok(pending.request())
+    );
 
     let mut changing = engine(vec![rule("a", "allow")]);
     let Decision::Allow(permit) = decide(&changing, 5.0) else {

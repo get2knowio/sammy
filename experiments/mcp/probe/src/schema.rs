@@ -38,6 +38,87 @@ pub fn expected_sammy_output_schema() -> Value {
     ]))
 }
 
+/// The input schema of the product's `mail.read` (spec 006).
+pub fn expected_read_input_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "mailbox": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 32,
+                "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$"
+            },
+            "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "^[A-Za-z0-9_-]+$"
+            }
+        },
+        "required": ["mailbox", "id"],
+        "additionalProperties": false
+    })
+}
+
+/// The output schema of the product's `mail.read` (spec 006).
+pub fn expected_read_output_schema() -> Value {
+    let message = json!({
+        "type": "object",
+        "properties": {
+            "id": { "type": "string" },
+            "sender": {
+                "type": "object",
+                "properties": {
+                    "name": { "type": ["string", "null"] },
+                    "address": { "type": ["string", "null"] }
+                },
+                "required": ["name", "address"],
+                "additionalProperties": false
+            },
+            "subject": { "type": "string" },
+            "received_at": { "type": "string" },
+            "body": { "type": "string" },
+            "body_truncated": { "type": "boolean" }
+        },
+        "required": ["id", "sender", "subject", "received_at", "body", "body_truncated"],
+        "additionalProperties": false
+    });
+    let error = json!({
+        "type": "object",
+        "properties": {
+            "code": { "enum": [
+                "invalid_request",
+                "denied",
+                "unsupported",
+                "permission_required",
+                "unknown_mailbox",
+                "unknown_message",
+                "unavailable",
+                "provider_failure"
+            ] },
+            "field": { "enum": ["mailbox", "id", "unknown_field"] }
+        },
+        "required": ["code"],
+        "additionalProperties": false
+    });
+    json!({
+        "type": "object",
+        "oneOf": [
+            {
+                "properties": { "message": message },
+                "required": ["message"],
+                "additionalProperties": false
+            },
+            {
+                "properties": { "error": error },
+                "required": ["error"],
+                "additionalProperties": false
+            }
+        ]
+    })
+}
+
 fn output_schema(codes: Value) -> Value {
     let message = json!({
         "type": "object",

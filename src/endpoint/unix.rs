@@ -2,14 +2,16 @@
 //! the standard library (contracts/cli-and-endpoint.md §5).
 
 use std::fmt;
-use std::fs::{self, DirBuilder, Metadata, Permissions};
-use std::io::{self, ErrorKind};
+use std::fs::{self, DirBuilder, File, Metadata, OpenOptions, Permissions};
+use std::io::{self, ErrorKind, Read, Write};
 use std::net::Shutdown;
-use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, PermissionsExt};
+use std::os::unix::fs::{
+    DirBuilderExt, FileExt, FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt,
+};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 
-use super::EndpointError;
+use super::{EndpointError, KEY_BYTES};
 
 /// This target has an endpoint.
 pub const SUPPORTED: bool = true;
@@ -130,4 +132,111 @@ pub fn connect(path: &Path) -> Result<Stream, EndpointError> {
 pub fn half_close(stream: &Stream) {
     // A connection already closed needs no telling.
     let _ = stream.shutdown(Shutdown::Write);
+}
+
+/// Bytes from the operating system's random source.
+pub(super) fn random_bytes() -> Result<[u8; KEY_BYTES], EndpointError> {
+    let mut bytes = [0; KEY_BYTES];
+    File::open("/dev/urandom")
+        .and_then(|mut source| source.read_exact(&mut bytes))
+        .map_err(|_| EndpointError::NotCreated)?;
+    Ok(bytes)
+}
+
+/// A file this process created, to be removed at the end.
+pub struct PrivateFile {
+    path: PathBuf,
+    identity: (u64, u64),
+}
+
+impl fmt::Debug for PrivateFile {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("PrivateFile(..)")
+    }
+}
+
+impl PrivateFile {
+    /// Removes the file, if it is still the one this value created.
+    pub fn remove(&self) {
+        if fs::symlink_metadata(&self.path).is_ok_and(|m| identity(&m) == self.identity) {
+            let _ = fs::remove_file(&self.path);
+        }
+    }
+}
+
+/// Creates a file that must not exist, readable and writable by its owner alone, and writes
+/// `content` to it.
+pub fn private_new(path: &Path, content: &[u8]) -> Result<PrivateFile, EndpointError> {
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)
+        .map_err(|error| match error.kind() {
+            ErrorKind::AlreadyExists => EndpointError::Exists,
+            _ => EndpointError::NotCreated,
+        })?;
+    let made = file.metadata().map_err(|_| EndpointError::NotCreated)?;
+    let made = PrivateFile {
+        path: path.to_owned(),
+        identity: identity(&made),
+    };
+    file.set_permissions(Permissions::from_mode(0o600))
+        .and_then(|()| file.write_all(content))
+        .map(|()| made)
+        .map_err(|_| {
+            // Created a moment ago by this process.
+            let _ = fs::remove_file(path);
+            EndpointError::NotCreated
+        })
+}
+
+/// Opens for appending a file that does not exist, which is created for its owner alone, or a
+/// regular file, not reached through a link, with no group or other bit and the owner of its
+/// directory. Nothing in an existing file is changed, its mode included; if its last line was
+/// cut short, a line feed is appended, so that what is written next is a line of its own.
+pub fn private_append(path: &Path) -> Result<File, EndpointError> {
+    let parent = match path.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent,
+        _ => Path::new("."),
+    };
+    let private = |m: &Metadata| {
+        m.is_file()
+            && m.mode() & 0o077 == 0
+            && fs::metadata(parent).is_ok_and(|directory| directory.uid() == m.uid())
+    };
+    let existing = match fs::symlink_metadata(path) {
+        Ok(found) if found.is_dir() => return Err(EndpointError::NotCreated),
+        Ok(found) if private(&found) => Some(identity(&found)),
+        Ok(_) => return Err(EndpointError::NotRestricted),
+        Err(error) if error.kind() == ErrorKind::NotFound => None,
+        Err(_) => return Err(EndpointError::NotCreated),
+    };
+    let mut file = OpenOptions::new()
+        .read(true)
+        .append(true)
+        .create_new(existing.is_none())
+        .mode(0o600)
+        .open(path)
+        .map_err(|_| EndpointError::NotCreated)?;
+    // What was opened is what was checked.
+    let opened = file.metadata().map_err(|_| EndpointError::NotCreated)?;
+    if !private(&opened) || existing.is_some_and(|checked| checked != identity(&opened)) {
+        return Err(EndpointError::NotRestricted);
+    }
+    end_last_line(&mut file, opened.len()).map_err(|_| EndpointError::NotCreated)?;
+    Ok(file)
+}
+
+/// Ends the last line of a file of `length` bytes if it was cut short. Only that byte is read.
+fn end_last_line(file: &mut File, length: u64) -> io::Result<()> {
+    let Some(last) = length.checked_sub(1) else {
+        return Ok(());
+    };
+    let mut byte = [0];
+    file.read_exact_at(&mut byte, last)?;
+    if byte == *b"\n" {
+        return Ok(());
+    }
+    file.write_all(b"\n")
 }
