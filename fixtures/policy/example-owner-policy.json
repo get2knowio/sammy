@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "revision": 1,
+  "profile": "local",
+  "mailboxes": [
+    { "alias": "personal-inbox", "account": "personal", "mailbox": "INBOX" }
+  ],
+  "rules": [
+    {
+      "id": "search-personal-inbox",
+      "operation": "mail.search",
+      "effect": "allow",
+      "mailboxes": ["personal-inbox"],
+      "note": "Personal inbox only: search subjects, return up to five senders, subjects, dates and opaque message IDs."
+    },
+    {
+      "id": "read-asks-each-time",
+      "operation": "mail.read",
+      "effect": "ask",
+      "note": "Ask each time. Approval covers one message body."
+    },
+    {
+      "id": "never-send",
+      "operation": "mail.send",
+      "effect": "deny",
+      "note": "Even if the mail app supports sending."
+    }
+  ]
+}

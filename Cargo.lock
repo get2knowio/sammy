@@ -36,8 +36,14 @@ dependencies = [
 name = "sammy"
 version = "0.1.0"
 dependencies = [
+ "sammy-core",
+ "serde",
  "serde_json",
 ]
+
+[[package]]
+name = "sammy-core"
+version = "0.1.0"
 
 [[package]]
 name = "serde"

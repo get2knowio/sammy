@@ -1,0 +1,17 @@
+# The policy core. It has no dependency of any kind, so that its independence
+# from protocol, runtime and operating-system libraries is enforced by the
+# build (tests/independence.rs checks this).
+[package]
+name = "sammy-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Sammy's policy core: decides every call and guards the path to a provider"
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true
