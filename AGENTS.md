@@ -78,4 +78,4 @@ declared minimum Rust (`rust-version`), which rejects syntax that stable accepts
 - PR titles follow Conventional Commits: `feat`, `fix`, `docs`, `style`,
   `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`.
 - GitHub Actions are pinned to full commit SHAs with a `# vX.Y.Z` comment.
-- Note user-visible changes in `CHANGELOG.md` under "Unreleased".
+- Do not edit `CHANGELOG.md`: release-please writes it from pull request titles, so a title must say what changed for a user.

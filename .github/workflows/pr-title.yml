@@ -1,7 +1,10 @@
 name: PR title
 
+# Use pull_request, not pull_request_target: in this organization every
+# pull_request_target run ends as startup_failure with 0 jobs. Title validation
+# only needs the read-only GITHUB_TOKEN and never checks out PR code.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, edited, reopened, synchronize]
 
 permissions: {}
@@ -13,7 +16,6 @@ jobs:
     permissions:
       pull-requests: read
     steps:
-      # Reads the PR title from the event only; never checks out PR code.
       - uses: amannn/action-semantic-pull-request@66e72920af32222769c386d81f89656ebcb6d6d5 # v6.1.4
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
