@@ -5,7 +5,7 @@ owner policy and their tests. Nothing is served and no mail application is invol
 
 ## Outcome
 
-**Pass, observed on five of the six CI platforms; `macos-aarch64` is not observed (#38).** Against the
+**Pass, observed on all six CI platforms.** Against the
 prompt's pass condition: the tests demonstrate the decision matrix (observed:
 [policy-matrix.md](./policy-matrix.md), 47 rows, 13 revision scenarios), and unauthorized input
 cannot reach a provider through a public dispatch path (observed: 42 disallowed rows with zero
@@ -76,7 +76,7 @@ All observed, with `RUSTFLAGS="-D warnings"`, at the repository root.
 | Linux x86_64 | Observed locally by the commands above. Observed in CI run [51480227012](https://github.com/get2knowio/sammy/actions/runs/51480227012) on commit `49a0048`, 2026-12-24: 97 workspace tests and 28 prototype tests pass |
 | Linux aarch64 | Observed in CI run [51480227012](https://github.com/get2knowio/sammy/actions/runs/51480227012) on commit `49a0048`, 2026-12-24: 97 workspace tests and 28 prototype tests pass |
 | macOS x86_64 | Observed in CI run [51480227012](https://github.com/get2knowio/sammy/actions/runs/51480227012) on commit `49a0048`, 2026-12-24: 97 workspace tests and 28 prototype tests pass |
-| macOS aarch64 | Not observed. In the same run the job was cancelled because no hosted runner picked it up; it did not fail, it did not run (#38) |
+| macOS aarch64 | Observed pass: CI run [51498977881](https://github.com/get2knowio/sammy/actions/runs/51498977881) on commit `96c4372`, 2026-12-24, 125 of 125 (97 root, 28 prototype). In the earlier run the job got no hosted runner (#38) |
 | Windows x86_64 | Observed in CI run [51480227012](https://github.com/get2knowio/sammy/actions/runs/51480227012) on commit `49a0048`, 2026-12-24: 97 workspace tests and 28 prototype tests pass |
 | Windows aarch64 | Observed in CI run [51480227012](https://github.com/get2knowio/sammy/actions/runs/51480227012) on commit `49a0048`, 2026-12-24: 97 workspace tests and 28 prototype tests pass |
 
@@ -275,7 +275,6 @@ Error precedence implemented: no such operation, then `invalid_request`, then `d
 
 | Check | Reason |
 | --- | --- |
-| `macos-aarch64` | The CI job got no hosted runner (#38). The other five platforms, `lint` and `msrv` were read from the pull request's run |
 | The added `msrv` job in CI | It needs the pull request's CI run; its command was run locally |
 | Clippy on 1.85 | Not installed |
 | Error codes of `compile_fail` blocks on nightly rustdoc | Not run; each was checked once by building the block instead |
