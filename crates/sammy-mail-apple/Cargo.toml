@@ -1,0 +1,17 @@
+# The Apple Mail provider. It depends on the core alone (tests/independence.rs checks this).
+# It holds the workspace's only process start, compiled into the product only for macOS.
+[package]
+name = "sammy-mail-apple"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Sammy's read-only Apple Mail provider (built, native support unverified)"
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+sammy-core = { path = "../sammy-core" }
+
+[lints]
+workspace = true

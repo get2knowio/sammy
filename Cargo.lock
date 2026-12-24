@@ -37,6 +37,7 @@ name = "sammy"
 version = "0.2.0"
 dependencies = [
  "sammy-core",
+ "sammy-mail-apple",
  "sammy-mail-memory",
  "serde",
  "serde_json",
@@ -45,6 +46,13 @@ dependencies = [
 [[package]]
 name = "sammy-core"
 version = "0.2.0"
+
+[[package]]
+name = "sammy-mail-apple"
+version = "0.2.0"
+dependencies = [
+ "sammy-core",
+]
 
 [[package]]
 name = "sammy-mail-memory"

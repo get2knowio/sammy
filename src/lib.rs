@@ -16,5 +16,6 @@ pub mod endpoint;
 pub mod mcp;
 pub mod owner;
 pub mod policy_file;
+pub mod provider;
 pub mod service;
 pub mod store_file;

@@ -1,0 +1,7 @@
+Date: Wed, 28 Oct 2026 11:20:00 +0000
+From: orders@outfitters.example
+To: owner@personal.example
+Subject: Receipt for order 1001
+Message-ID: <p-receipt-01@fixtures.example>
+
+Synthetic test message p-receipt-01. No real person or account.

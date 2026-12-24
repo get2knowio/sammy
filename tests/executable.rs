@@ -9,7 +9,7 @@ use harness::process::Process;
 /// X01.
 #[test]
 fn x01_a_command_line_that_is_not_understood() {
-    const USAGE: &str = "sammy: usage: sammy serve --endpoint <path> --policy <file> --store <file> --device <id> --audit <file> [--bodies <file>] [--control <path>] [--approval-wait <seconds>] [--exit-when-stdin-closes] | sammy bridge --endpoint <path> | sammy owner --control <path>";
+    const USAGE: &str = "sammy: usage: sammy serve --endpoint <path> --policy <file> (--store <file> [--bodies <file>] | --apple-mail) --device <id> --audit <file> [--control <path>] [--approval-wait <seconds>] [--exit-when-stdin-closes] | sammy bridge --endpoint <path> | sammy owner --control <path>";
     let serve = [
         "serve",
         "--endpoint",

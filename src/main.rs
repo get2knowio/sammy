@@ -1,7 +1,8 @@
 //! The `sammy` program: three commands.
 //!
 //! `sammy serve` is the service the owner starts. It decides every call: it loads the owner's
-//! policy and a synthetic store, opens a local endpoint it has restricted and checked, and
+//! policy and, with `--store`, a synthetic store, or, with `--apple-mail`, takes Apple Mail as
+//! its provider without asking Mail anything; it opens a local endpoint it has restricted and checked, and
 //! answers MCP requests there. `sammy bridge` is what an MCP client launches: it copies bytes
 //! to and from that endpoint and decides nothing. `sammy owner` is what the owner runs in a
 //! terminal to approve, deny, revoke and reload; it is the only place the terminal is checked.
@@ -18,12 +19,13 @@ use std::thread;
 use sammy::audit::{AnyWriter, AuditLog};
 use sammy::cli::{
     self, Command, EXIT_ENDPOINT, EXIT_OK, EXIT_OWNER, EXIT_REFUSED, EXIT_SERVICE, EXIT_UNREADABLE,
-    EXIT_UNSUPPORTED, EXIT_USAGE, Serve,
+    EXIT_UNSUPPORTED, EXIT_USAGE, Serve, Source,
 };
 use sammy::clock::SystemClock;
 use sammy::diag::{self, Line};
 use sammy::endpoint::{self, EndpointError, Listener, PrivateFile};
 use sammy::owner::{self, Ended};
+use sammy::provider::{AppleMailHost, Provider, ProviderHost};
 use sammy::service::{MemoryHost, Service, Setup};
 use sammy::{bodies_file, bridge, policy_file, store_file};
 use sammy_core::Engine;
@@ -62,6 +64,24 @@ fn read_document(path: &Path, bound: usize) -> Option<String> {
         .read_to_string(&mut text)
         .ok()?;
     (text.len() <= bound).then_some(text)
+}
+
+/// The provider over the synthetic documents, and its host.
+fn memory(store: &Path, bodies: Option<&Path>) -> Result<(Provider, ProviderHost), Failure> {
+    let store = read_document(store, store_file::MAX_BYTES)
+        .ok_or((Line::StoreUnreadable, EXIT_UNREADABLE))?;
+    let mut store = store_file::load(&store).map_err(|error| (error.into(), EXIT_REFUSED))?;
+    if let Some(bodies) = bodies {
+        let bodies = read_document(bodies, store_file::MAX_BYTES)
+            .ok_or((Line::BodiesUnreadable, EXIT_UNREADABLE))?;
+        store = bodies_file::load(&bodies, &store)
+            .map_err(|error| (Line::BodiesRefused(error.defect, error.at), EXIT_REFUSED))?;
+    }
+    let reads = store.has_bodies();
+    Ok((
+        Provider::Memory(MemoryProvider::new(store)),
+        ProviderHost::Memory(MemoryHost::new(reads)),
+    ))
 }
 
 /// The diagnostic of an endpoint that could not be opened.
@@ -123,15 +143,14 @@ fn serve(command: Serve) -> Result<u8, Failure> {
     let policy = read_document(&command.policy, policy_file::MAX_BYTES)
         .ok_or((Line::PolicyUnreadable, EXIT_UNREADABLE))?;
     let policy = policy_file::load(&policy).map_err(|error| (error.into(), EXIT_REFUSED))?;
-    let store = read_document(&command.store, store_file::MAX_BYTES)
-        .ok_or((Line::StoreUnreadable, EXIT_UNREADABLE))?;
-    let mut store = store_file::load(&store).map_err(|error| (error.into(), EXIT_REFUSED))?;
-    if let Some(bodies) = &command.bodies {
-        let bodies = read_document(bodies, store_file::MAX_BYTES)
-            .ok_or((Line::BodiesUnreadable, EXIT_UNREADABLE))?;
-        store = bodies_file::load(&bodies, &store)
-            .map_err(|error| (Line::BodiesRefused(error.defect, error.at), EXIT_REFUSED))?;
-    }
+    let (provider, host) = match &command.source {
+        Source::Synthetic { store, bodies } => memory(store, bodies.as_deref())?,
+        // Mail is not asked anything until a search is authorized.
+        Source::AppleMail => (
+            Provider::apple_mail(),
+            ProviderHost::AppleMail(AppleMailHost),
+        ),
+    };
 
     let audit = endpoint::private_append(&command.audit).map_err(|error| {
         endpoint_failure(
@@ -173,11 +192,10 @@ fn serve(command: Serve) -> Result<u8, Failure> {
         owners = Some((control, Arc::new(key)));
     }
 
-    let reads = store.has_bodies();
     let service = Arc::new(Service::new(
         Engine::new(command.device, policy),
-        MemoryProvider::new(store),
-        MemoryHost::new(reads),
+        provider,
+        host,
         Setup {
             clock: Arc::new(SystemClock::new()),
             audit: AuditLog::new(Box::new(audit) as AnyWriter),
@@ -187,6 +205,9 @@ fn serve(command: Serve) -> Result<u8, Failure> {
     // A service that cannot record does not serve. It has said why.
     if !service.started() {
         return Ok(EXIT_ENDPOINT);
+    }
+    if matches!(command.source, Source::AppleMail) && !sammy_mail_apple::SUPPORTED {
+        diag::emit(&Line::AppleMailUnsupported);
     }
     diag::emit(&Line::Serving);
 
