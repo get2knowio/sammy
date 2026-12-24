@@ -281,9 +281,9 @@ mod tests {
         let cases: Vec<String> = vec![
             String::new(),
             "\n".to_owned(),
-            format!("sammy-apple-mail 2\nok 0\nend"),
-            format!("sammy-outlook 1\nok 0\nend"),
-            format!("ok 0\nend"),
+            "sammy-apple-mail 2\nok 0\nend".to_owned(),
+            "sammy-outlook 1\nok 0\nend".to_owned(),
+            "ok 0\nend".to_owned(),
             format!("{HEADER}\nok 0\n"),
             format!("{HEADER}\nok 0"),
             format!("{HEADER}\nok 0\nend\nmore"),
