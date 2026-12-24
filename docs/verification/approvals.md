@@ -9,14 +9,15 @@ All data is synthetic. No inbox, account or credential was used.
 
 | Pass criterion | Linux x86_64 | macOS | Windows |
 | --- | --- | --- | --- |
-| Approval permits exactly one read | observed in process (K08, Q01) and against the compiled service (X17) | not observed | not observed; served path unsupported by design |
-| Concurrent reuse succeeds at most once | observed in process (K24, Q05, Q06, Q18, RV10) | not observed | not observed |
-| Denial and timeout perform no reads | observed in process (Q09 to Q14) and against the compiled service (X18) | not observed | not observed |
-| Revocation invalidates pending approvals and later searches | observed in process (RV01, RV02) and against the compiled service (X19) | not observed | not observed |
+| Approval permits exactly one read | observed in process (K08, Q01) and against the compiled service (X17), locally and in CI | observed in CI, in process and against the compiled service | observed in CI, in process only; served path unsupported by design |
+| Concurrent reuse succeeds at most once | observed in process (K24, Q05, Q06, Q18, RV10), locally and in CI | observed in CI | observed in CI |
+| Denial and timeout perform no reads | observed in process (Q09 to Q14) and against the compiled service (X18), locally and in CI | observed in CI, in process and against the compiled service | observed in CI, in process only |
+| Revocation invalidates pending approvals and later searches | observed in process (RV01, RV02) and against the compiled service (X19), locally and in CI | observed in CI, in process and against the compiled service | observed in CI, in process only |
 
-No CI run exists yet. For macOS and Windows the only observation is that clippy with
-`-D warnings` passes for `aarch64-apple-darwin` and `x86_64-pc-windows-msvc`, cross-compiled on
-Linux. That shows the code type-checks there, not that any test passes.
+CI results are from [run 51593508708](https://github.com/get2knowio/sammy/actions/runs/51593508708) on commit `a6efe04`, 2026-12-24, read from each
+job's log; the named tests were found passing in the log of each platform's job. On Windows the
+served path reports unsupported (X30, observed in CI), so the compiled-service rows did not run
+there.
 
 ## Labels
 
@@ -85,16 +86,21 @@ and the tests were run without the `RUSTFLAGS` shown, which were set only before
 | Platform | Gate | In-process checks | Served path | Independent client |
 | --- | --- | --- | --- | --- |
 | Linux x86_64 | observed (commands above) | observed | observed (`approvals_executable`, `executable`) | observed (`sammy_local`) |
-| Linux aarch64 | not observed | not observed | not observed | not observed |
-| macOS x86_64 | not observed | not observed | not observed | not observed |
-| macOS aarch64 | not observed (cross clippy only) | not observed | not observed | not observed |
-| Windows x86_64 | not observed (cross clippy only) | not observed | not observed; unsupported by design (documented) | not observed |
-| Windows aarch64 | not observed | not observed | not observed; unsupported by design (documented) | not observed |
+| Linux aarch64 | observed in CI: 409 passed, 0 failed | observed in CI | observed in CI | observed in CI |
+| macOS x86_64 | observed in CI: 409 passed, 0 failed | observed in CI | observed in CI | observed in CI |
+| macOS aarch64 | observed in CI: 409 passed, 0 failed | observed in CI | observed in CI | observed in CI |
+| Windows x86_64 | observed in CI: 384 passed, 0 failed | observed in CI | unsupported, and that report observed in CI | observed in CI: it reports unsupported |
+| Windows aarch64 | observed in CI: 384 passed, 0 failed | observed in CI | unsupported, and that report observed in CI | observed in CI: it reports unsupported |
+
+Linux x86_64 also passed in CI (409 passed, 0 failed). Figures are from
+[run 51593508708](https://github.com/get2knowio/sammy/actions/runs/51593508708) on commit `a6efe04`: 380 root and 29 prototype tests on Linux and
+macOS; Windows runs fewer because the Unix-only tests are compiled out. The macOS x86_64 job
+first got no hosted runner and ran on a re-run. The `lint` job passed in the same run.
 
 ## Minimum toolchain
 
-Rust 1.85 was run locally: check and the whole test suite (observed). The `msrv` CI job has not
-run for this branch. The declared minimum did not change.
+Rust 1.85 was run locally: check and the whole test suite (observed). The `msrv` CI job
+(`Minimum Rust (1.85)`) passed in CI run 51593508708 (observed). The declared minimum did not change.
 
 ## `mail.read`
 
@@ -360,7 +366,6 @@ No manifest and no lock file changed: `git diff --stat 6baf976 -- Cargo.toml Car
 
 | Check | Reason |
 | --- | --- |
-| CI on the six platform legs, and the `msrv` job | no pull request yet (task T087) |
 | Any run on macOS or Windows | no such host |
 | A person at a real terminal | none available; a pseudo-terminal was used |
 | A real MCP client | none in the repository (#51) |
