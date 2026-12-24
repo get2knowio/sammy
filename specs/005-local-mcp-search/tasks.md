@@ -228,13 +228,12 @@ I, `A`, `C`, B) are those of [contracts/scenario-matrix.md](./contracts/scenario
 - [X] T079 [P] File NI-4 and NI-5 unless covered: run a real MCP client through `sammy bridge` and record what its configuration needs (relates to #34, #7); and observe on Linux and macOS, in a form CI can run, that a second account is refused at the endpoint (relates to #4) (FR-043)
 - [X] T080 Put every issue number filed or commented on into the record's "Issues" section, replace each NI key in the record and in the module documentation of T048 with its number, and re-run T065's search (FR-043, SC-011)
 - [X] T081 Final check before hand-off: the gate passes, including the experiment's commands; `git status --short` lists only files the rules allow; `git diff --stat` against the branch point shows no change under `crates/sammy-core/`, `src/policy_file.rs`, `tests/support/`, `fixtures/`, `experiments/mcp/mock/`, `.github/`, `docs/decisions/` or to `CHANGELOG.md`; every task above is checked or reported as skipped in the record with its reason (FR-002, FR-042)
-- [ ] T082 After the pull request exists and CI has run: read the result of the `lint` job, the `msrv` job and each of the six `test` legs. Update the "Platforms" and "Minimum toolchain" sections of `docs/verification/local-mcp.md` with the run's URL. For each Linux and macOS leg, record the gate and the served path (`sammy_local`, `executable`) as observed or not observed; for each Windows leg, record the gate as observed or not and the served path as **unsupported**, citing the passing `#[cfg(not(unix))]` tests (X14, H8) in that run; see #38 for `macos-aarch64`. Correct the outcome paragraph if any leg failed. Do not mark a leg observed from a local run (FR-038, FR-042, SC-011)
+- [X] T082 After the pull request exists and CI has run: read the result of the `lint` job, the `msrv` job and each of the six `test` legs. Update the "Platforms" and "Minimum toolchain" sections of `docs/verification/local-mcp.md` with the run's URL. For each Linux and macOS leg, record the gate and the served path (`sammy_local`, `executable`) as observed or not observed; for each Windows leg, record the gate as observed or not and the served path as **unsupported**, citing the passing `#[cfg(not(unix))]` tests (X14, H8) in that run; see #38 for `macos-aarch64`. Correct the outcome paragraph if any leg failed. Do not mark a leg observed from a local run (FR-038, FR-042, SC-011)
 
 **Issues** (T073 to T080): filed #48 (NI-1), #49 (NI-2), #50 (NI-3), #51 (NI-4); NI-5 is covered
 by #4; commented on #4, #26, #27, #28, #30, #32, #33, #34, #36, #41, #42, #43 and #44; none closed.
 
-**Open**: T082 needs the pull request's CI run. Until then every platform but the local one is
-"not observed" in the record.
+**T082**: done from CI run 51521621156 on commit `d301afb`; all six platforms are recorded.
 
 ---
 

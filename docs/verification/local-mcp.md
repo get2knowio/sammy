@@ -13,12 +13,15 @@ documented commands, no API key, no model and no native mail account."
   [quickstart](../../specs/005-local-mcp-search/quickstart.md) reproduced the allowed search and
   the denied calls from a fresh copy of the tree (a clone with the uncommitted work laid over
   it; see [Deviations](#deviations-from-the-plan)).
-- **Linux aarch64, macOS x86_64 and aarch64: not observed.** No CI run exists for this work yet.
-- **Windows x86_64 and aarch64: not met by design, and not observed.** The served path is
-  intended to report `unsupported on this platform`
-  ([#48](https://github.com/get2knowio/sammy/issues/48)). That report has not been seen on a
-  Windows host. The code and tests were only type-checked and linted for
-  `x86_64-pc-windows-msvc` from Linux.
+- **Linux aarch64, macOS x86_64 and aarch64: the automated checks passed in CI, observed.** In
+  [run 51521621156](https://github.com/get2knowio/sammy/actions/runs/51521621156) on commit `d301afb`, the served-path tests (`executable`,
+  `sammy_local`) and the rest of the gate passed on each. The quickstart was not typed by hand
+  on those hosts.
+- **Windows x86_64 and aarch64: not met, by design.** The served path reports
+  `unsupported on this platform`
+  ([#48](https://github.com/get2knowio/sammy/issues/48)). That report was observed in the same
+  CI run on both Windows hosts (tests `x14_the_served_path_is_unsupported` and
+  `the_served_path_is_reported_unsupported`).
 
 This is not an overall pass across platforms.
 
@@ -90,17 +93,21 @@ that the later rows can fail.
 
 | Platform | Gate | Served path | Independent client |
 | --- | --- | --- | --- |
-| Linux x86_64 | observed (local, above) | observed (local: `executable`, `sammy_local`, quickstart) | observed (local) |
-| Linux aarch64 | not observed | not observed | not observed |
-| macOS x86_64 | not observed | not observed | not observed |
-| macOS aarch64 (#38) | not observed | not observed | not observed |
-| Windows x86_64 | not observed (cross lint only) | not observed; intended unsupported | not observed |
-| Windows aarch64 | not observed | not observed; intended unsupported | not observed |
+| Linux x86_64 | observed (local, above; CI: 240 passed, 0 failed) | observed (local: `executable`, `sammy_local`, quickstart; CI: both test files passed) | observed (local and CI) |
+| Linux aarch64 | observed in CI: 240 passed, 0 failed | observed in CI (`executable`, `sammy_local`) | observed in CI |
+| macOS x86_64 | observed in CI: 240 passed, 0 failed | observed in CI (`executable`, `sammy_local`) | observed in CI |
+| macOS aarch64 | observed in CI: 240 passed, 0 failed | observed in CI (`executable`, `sammy_local`) | observed in CI |
+| Windows x86_64 | observed in CI: 227 passed, 0 failed | unsupported, and that report observed in CI | observed in CI: it reports unsupported |
+| Windows aarch64 | observed in CI: 227 passed, 0 failed | unsupported, and that report observed in CI | observed in CI: it reports unsupported |
+
+CI figures are from [run 51521621156](https://github.com/get2knowio/sammy/actions/runs/51521621156) on commit `d301afb`, 2026-12-24, read from
+each job's log: 211 root and 29 prototype tests on Linux and macOS; the Windows legs run fewer
+because the Unix-only tests are compiled out. The `lint` job passed in the same run.
 
 ## Minimum toolchain
 
 The declared minimum stays 1.85 (documented, `Cargo.toml`). 1.85.1 was run locally: check and
-test, exit 0 (observed). The `msrv` CI job has not run on this work.
+test, exit 0 (observed). The `msrv` CI job (`Minimum Rust (1.85)`) passed in CI run 51521621156 (observed).
 
 ## The allowed search
 
@@ -289,10 +296,9 @@ Findings:
 
 ## Skipped checks
 
-- Every platform but Linux x86_64: no host, and no CI run yet.
+- The quickstart typed by hand on any platform but Linux x86_64: no host. CI ran the automated checks there.
 - A second account on macOS or in CI: no account a test may assume.
 - A real MCP client, and the MCP Inspector, against `sammy bridge` (#51).
-- The CI results (task T082): they need the pull request.
 
 ## Limits
 
@@ -327,7 +333,7 @@ Findings:
 | Requirement of SP-005 | Met by | Label |
 | --- | --- | --- |
 | `MailProvider` and a deterministic in-memory provider | `crates/sammy-mail-memory`; `memory_provider` G0 to G7 | observed (Linux) |
-| Core connected to an MCP stdio server through 01's boundary, thin bridge | `serve`, `bridge`; `executable`, `independence` | observed (Linux); unsupported on Windows, not observed there |
+| Core connected to an MCP stdio server through 01's boundary, thin bridge | `serve`, `bridge`; `executable`, `independence` | observed (Linux and macOS); unsupported on Windows, observed in CI |
 | Provider independent of MCP | the provider's `tests/independence.rs` | observed |
 | Strict schema, unknown keys rejected | `mcp_schema` W02; `mcp_session` W27 | observed |
 | No shell, script, send, delete or attachment tool | `mcp_schema` D5; `mcp_session` W07 to W10 | observed |
