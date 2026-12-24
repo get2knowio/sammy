@@ -13,9 +13,3 @@ uses [Semantic Versioning](https://semver.org/).
 - Governance baseline: security policy, contributing guide, code owners, issue
   and pull request templates, Dependabot, PR-title lint, CodeQL and dependency
   review.
-- Trust boundary decision (`docs/decisions/01-trust.md`): which identities
-  Sammy can enforce, and a verdict for each local and federated deployment.
-- Mail contract decision (`docs/decisions/02-mail.md`): the `mail.search` contract,
-  what Apple Mail, classic Outlook and new Outlook document about meeting it,
-  synthetic fixtures (`fixtures/mail/`) and a contract test. No mail
-  functionality is shipped.
