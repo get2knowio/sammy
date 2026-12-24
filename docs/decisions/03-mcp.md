@@ -5,10 +5,10 @@ Spec: [SP-003](../../specs/prompts/SP-003-mcp-interoperability.md). Sources read
 
 ## 1. Decision
 
-**Local interoperability: `pass`, observed on `linux-x86_64` only.** An independent client
+**Local interoperability: `pass`, observed on five of the six CI platforms.** An independent client
 discovered a Rust server with `server/discover`, listed `mail.search` and called it over stdio,
-and the committed transcript was reproduced byte for byte (observed, section 11). The other five
-CI platforms are `not-observed`.
+and the committed transcript was reproduced byte for byte (observed, section 11). On `macos-aarch64` it is
+`not-observed`: the CI job never got a runner ([#38](https://github.com/get2knowio/sammy/issues/38)).
 
 **SDK and revision.** The official Rust SDK, `rmcp` 3.17.0, serving MCP revision 2026-07-28 and
 no other.
@@ -432,12 +432,12 @@ Results:
 
 | Platform | Status | Evidence |
 | --- | --- | --- |
-| `linux-x86_64` | observed-pass | `cargo test --manifest-path experiments/mcp/Cargo.toml --all-features --locked`, run locally |
-| `linux-aarch64` | not-observed | |
-| `macos-aarch64` | not-observed | |
-| `macos-x86_64` | not-observed | |
-| `windows-x86_64` | not-observed | |
-| `windows-aarch64` | not-observed | |
+| `linux-x86_64` | observed-pass | `cargo test --manifest-path experiments/mcp/Cargo.toml --all-features --locked`, run locally; and CI run [51467423943](https://github.com/get2knowio/sammy/actions/runs/51467423943) on commit `3bc6b96`, 2026-12-23: 28 of 28 prototype tests |
+| `linux-aarch64` | observed-pass | CI run [51467423943](https://github.com/get2knowio/sammy/actions/runs/51467423943) on commit `3bc6b96`, 2026-12-23: 28 of 28 prototype tests |
+| `macos-aarch64` | not-observed | Same run: the job was cancelled because no hosted runner picked it up. It did not fail; it did not run. [#38](https://github.com/get2knowio/sammy/issues/38) |
+| `macos-x86_64` | observed-pass | CI run [51467423943](https://github.com/get2knowio/sammy/actions/runs/51467423943) on commit `3bc6b96`, 2026-12-23: 28 of 28 prototype tests |
+| `windows-x86_64` | observed-pass | CI run [51467423943](https://github.com/get2knowio/sammy/actions/runs/51467423943) on commit `3bc6b96`, 2026-12-23: 28 of 28 prototype tests |
+| `windows-aarch64` | observed-pass | CI run [51467423943](https://github.com/get2knowio/sammy/actions/runs/51467423943) on commit `3bc6b96`, 2026-12-23: 28 of 28 prototype tests |
 
 CI is configured to run the prototype's clippy and tests on all six; no CI run of it had been
 seen when this was written.
@@ -568,6 +568,7 @@ shared local profile raises no conflict (inferred). Per-peer lists over local IP
 
 | Issue | Question |
 | --- | --- |
+| [#38](https://github.com/get2knowio/sammy/issues/38) | The checks observed on `macos-aarch64` |
 | [#5](https://github.com/get2knowio/sammy/issues/5) | Revocation reaching a call in progress (existing) |
 | [#8](https://github.com/get2knowio/sammy/issues/8) | The device verifying a remote caller (existing) |
 | [#9](https://github.com/get2knowio/sammy/issues/9) | Per-caller tool lists (existing; commented) |
@@ -606,7 +607,7 @@ filed only if one of them is then not run.
 | The deliberate breakages of section 8 | each made a test fail; each restored |
 | Inspector cross-check | run once, section 10 |
 
-**Skipped or not observed:** the five other CI platforms; the sources in section 3; running any
+**Skipped or not observed:** `macos-aarch64` (no hosted runner; the other five platforms were read from the pull request's run, section 11); the sources in section 3; running any
 gateway; anything remote.
 
 **Next decision for the maintainer:** accept or reject building the local server on `rmcp`
