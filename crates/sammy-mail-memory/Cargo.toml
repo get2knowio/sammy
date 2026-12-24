@@ -1,0 +1,18 @@
+# The in-memory mail provider. It depends on the core alone, so that its
+# independence from any protocol, runtime and operating-system library is
+# enforced by the build (tests/independence.rs checks this).
+[package]
+name = "sammy-mail-memory"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Sammy's deterministic in-memory mail provider over synthetic data"
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+sammy-core = { path = "../sammy-core" }
+
+[lints]
+workspace = true

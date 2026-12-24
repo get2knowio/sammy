@@ -3,8 +3,8 @@
 # would silently skip the other crates (tests/workspace_layout.rs checks this).
 [workspace]
 resolver = "3"
-members = [".", "crates/sammy-core"]
-default-members = [".", "crates/sammy-core"]
+members = [".", "crates/sammy-core", "crates/sammy-mail-memory"]
+default-members = [".", "crates/sammy-core", "crates/sammy-mail-memory"]
 # experiments/mcp is a workspace of its own (spec 003).
 exclude = ["experiments/mcp"]
 
@@ -37,6 +37,7 @@ publish.workspace = true
 
 [dependencies]
 sammy-core = { path = "crates/sammy-core" }
+sammy-mail-memory = { path = "crates/sammy-mail-memory" }
 # `serde` without derive: the loader reads a private tree with a hand-written visitor.
 serde = { version = "1", default-features = false, features = ["std"] }
 serde_json = "1"

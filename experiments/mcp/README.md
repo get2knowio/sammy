@@ -1,7 +1,8 @@
 # MCP interoperability experiment (spec 003)
 
-**This is an experiment with a fake provider and synthetic data.** It is not part of the Sammy
-program, and no MCP server is shipped.
+**This is an experiment with a fake provider and synthetic data.** The mock is not part of the
+Sammy program. The probe is also the independent client that checks the program's own served
+path (spec 005): see [The product scenario](#the-product-scenario).
 
 It is **not**:
 
@@ -52,6 +53,34 @@ cargo run --manifest-path experiments/mcp/Cargo.toml --locked -p sammy-mcp-probe
   --scenario sdk-echo --server experiments/mcp/target/debug/sdk_echo \
   > experiments/mcp/transcripts/sdk-echo.txt
 ```
+
+## The product scenario
+
+`sammy-local` runs the probe against the compiled `sammy` executable. The probe launches
+`sammy bridge --endpoint <path>`, as an MCP client launches a stdio server, and **never starts
+the service**: whoever runs the probe starts `sammy serve` first, as the owner would, with the
+example policy and the fixture store (see the
+[quickstart](../../specs/005-local-mcp-search/quickstart.md), which gives both commands).
+
+```bash
+cargo build --locked
+cargo build --manifest-path experiments/mcp/Cargo.toml --locked -p sammy-mcp-probe
+./experiments/mcp/target/debug/sammy-mcp-probe --scenario sammy-local \
+  --server ./target/debug/sammy --endpoint <path> --cases fixtures/mail/cases.json \
+  --server-version "$(cargo pkgid | sed 's/.*[#@]//')" \
+  > experiments/mcp/transcripts/sammy-local.txt
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--server` | the `sammy` executable |
+| `--endpoint` | the running service's endpoint |
+| `--cases` | the recorded cases, for the expected identifiers |
+| `--server-version` | the version discovery must report; written as `<version>` in the transcript |
+
+`probe/tests/sammy_local.rs` builds the executable, starts the service and reproduces the
+committed transcript, so `cargo test` needs no running service. The mock and its transcripts are
+unchanged: they remain the record of the SDK's behaviour.
 
 ## The decision
 

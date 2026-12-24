@@ -1,0 +1,135 @@
+//! What the build does not enforce about the root package (spec 005, contracts/
+//! scenario-matrix.md §6, D3): its dependencies, and what each part of `src/` may name.
+
+use std::path::{Path, PathBuf};
+
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).to_path_buf()
+}
+
+fn read(path: &Path) -> String {
+    std::fs::read_to_string(path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
+}
+
+/// Every source file under `src/`, as a path relative to it with `/` separators.
+fn sources() -> Vec<(String, String)> {
+    let base = root().join("src");
+    let mut directories = vec![base.clone()];
+    let mut found = Vec::new();
+    while let Some(directory) = directories.pop() {
+        for entry in std::fs::read_dir(directory).expect("src is readable") {
+            let path = entry.expect("an entry").path();
+            if path.is_dir() {
+                directories.push(path);
+                continue;
+            }
+            let name = path
+                .strip_prefix(&base)
+                .expect("below src")
+                .components()
+                .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+                .join("/");
+            found.push((name, read(&path)));
+        }
+    }
+    assert!(found.len() > 5, "too few source files were read");
+    found
+}
+
+#[test]
+fn the_root_package_has_four_dependencies_and_no_other_table() {
+    let manifest = read(&root().join("Cargo.toml"));
+    let lines: Vec<&str> = manifest
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .collect();
+    let start = lines
+        .iter()
+        .position(|line| *line == "[dependencies]")
+        .expect("a [dependencies] table");
+    let names: Vec<&str> = lines
+        .iter()
+        .skip(start + 1)
+        .take_while(|line| !line.starts_with('['))
+        .map(|line| line.split([' ', '=']).next().unwrap_or_default())
+        .collect();
+    assert_eq!(
+        names,
+        ["sammy-core", "sammy-mail-memory", "serde", "serde_json"]
+    );
+    for line in &lines {
+        for table in ["[dependencies.", "dev-dependencies", "build-dependencies"] {
+            assert!(!line.contains(table), "the manifest has {table}");
+        }
+        assert!(!line.starts_with("[target"), "a target table");
+    }
+}
+
+#[test]
+fn the_sources_name_no_runtime_network_process_or_environment() {
+    for (name, text) in sources() {
+        for forbidden in [
+            "rmcp",
+            "tokio",
+            // Without the path before them, so that no form of `use` hides one.
+            "env::var",
+            "Command::new",
+            "process::Command",
+            "process::{",
+            "Tcp",
+            "Udp",
+            "unsafe",
+        ] {
+            assert!(!text.contains(forbidden), "{name} names {forbidden}");
+        }
+    }
+}
+
+#[test]
+fn platform_code_is_chosen_in_one_file() {
+    for (name, text) in sources() {
+        // A unit-test module is not a platform choice.
+        let text = text.replace("#[cfg(test)]", "");
+        if name == "endpoint/mod.rs" {
+            continue;
+        }
+        for forbidden in ["cfg(", "cfg!", "cfg_attr"] {
+            assert!(!text.contains(forbidden), "{name} has {forbidden}");
+        }
+    }
+}
+
+#[test]
+fn only_the_endpoint_declares_a_caller_verified() {
+    for (name, text) in sources() {
+        if !name.starts_with("endpoint/") {
+            assert!(
+                !text.contains("local_endpoint"),
+                "{name} names local_endpoint"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_bridge_names_nothing_that_could_decide() {
+    for (name, text) in sources() {
+        if name != "bridge.rs" {
+            continue;
+        }
+        for forbidden in [
+            "serde",
+            "sammy_core",
+            "sammy_mail_memory",
+            "crate::mcp",
+            "crate::service",
+            "crate::policy_file",
+            "crate::store_file",
+            "process::",
+        ] {
+            assert!(!text.contains(forbidden), "bridge.rs names {forbidden}");
+        }
+    }
+}

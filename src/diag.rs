@@ -1,0 +1,190 @@
+//! Everything either command writes to standard error: one fixed line per variant
+//! (contracts/cli-and-endpoint.md §3). No variant holds text that a caller or a document
+//! supplied.
+
+use std::fmt;
+use std::io::Write;
+
+use sammy_core::{Location, PolicyDefect};
+
+use crate::cli::USAGE;
+use crate::mcp::CallClass;
+use crate::policy_file::{FileDefect, LoadError, Position as PolicyPosition};
+use crate::store_file::{Position as StorePosition, StoreDefect, StoreFileError};
+
+/// Why the policy was refused: the loader's defect and position.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PolicyRefusal {
+    /// The text is not a policy document.
+    File(FileDefect, PolicyPosition),
+    /// The document describes an invalid policy.
+    Policy(PolicyDefect, Location),
+}
+
+impl From<LoadError> for PolicyRefusal {
+    fn from(error: LoadError) -> Self {
+        match error {
+            LoadError::File(error) => Self::File(error.defect, error.at),
+            LoadError::Policy(error) => Self::Policy(error.defect, error.at),
+        }
+    }
+}
+
+/// One diagnostic line.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Line {
+    /// The command line was not understood.
+    Usage,
+    /// The policy file cannot be read, or is too large.
+    PolicyUnreadable,
+    /// The store file cannot be read, or is too large.
+    StoreUnreadable,
+    /// The policy was refused.
+    PolicyRefused(PolicyRefusal),
+    /// The store was refused.
+    StoreRefused(StoreDefect, StorePosition),
+    /// This platform has no endpoint that can be restricted and checked.
+    Unsupported,
+    /// Something already exists at the endpoint's path.
+    EndpointExists,
+    /// The endpoint could not be shown to be restricted to the owner.
+    EndpointNotRestricted,
+    /// The endpoint could not be created.
+    EndpointNotCreated,
+    /// The endpoint is bound, restricted and checked.
+    Serving,
+    /// What one `tools/call` was told.
+    CallOutcome(CallClass),
+    /// The service stopped, having entered its provider this many times.
+    Stopped(u64),
+    /// The bridge could not connect.
+    ServiceNotReachable,
+    /// The service's end closed while the client's end was open.
+    ServiceConnectionClosed,
+}
+
+impl From<StoreFileError> for Line {
+    fn from(error: StoreFileError) -> Self {
+        Self::StoreRefused(error.defect, error.at)
+    }
+}
+
+impl From<LoadError> for Line {
+    fn from(error: LoadError) -> Self {
+        Self::PolicyRefused(error.into())
+    }
+}
+
+impl fmt::Display for Line {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("sammy: ")?;
+        match self {
+            Self::Usage => write!(f, "usage: {USAGE}"),
+            Self::PolicyUnreadable => f.write_str("policy file cannot be read"),
+            Self::StoreUnreadable => f.write_str("store file cannot be read"),
+            Self::PolicyRefused(PolicyRefusal::File(defect, at)) => {
+                write!(f, "policy refused: {defect} at {at}")
+            }
+            Self::PolicyRefused(PolicyRefusal::Policy(defect, at)) => {
+                write!(f, "policy refused: {defect} at {at}")
+            }
+            Self::StoreRefused(defect, at) => write!(f, "store refused: {defect} at {at}"),
+            Self::Unsupported => f.write_str("unsupported on this platform"),
+            Self::EndpointExists => f.write_str("endpoint path exists"),
+            Self::EndpointNotRestricted => f.write_str("endpoint not restricted"),
+            Self::EndpointNotCreated => f.write_str("endpoint cannot be created"),
+            Self::Serving => f.write_str("serving"),
+            Self::CallOutcome(class) => write!(f, "call outcome={}", class.name()),
+            Self::Stopped(calls) => write!(f, "stopped provider_calls={calls}"),
+            Self::ServiceNotReachable => f.write_str("service not reachable"),
+            Self::ServiceConnectionClosed => f.write_str("service connection closed"),
+        }
+    }
+}
+
+/// Writes the line to standard error. A diagnostic that cannot be written is dropped.
+pub fn emit(line: &Line) {
+    let text = format!("{line}\n");
+    // One write, so that lines from two threads do not interleave. Nowhere is left to report
+    // a failure.
+    let _ = std::io::stderr().lock().write_all(text.as_bytes());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Line, PolicyRefusal};
+    use crate::mcp::CallClass;
+    use crate::policy_file::{self, FileDefect, Position};
+    use crate::store_file;
+
+    #[test]
+    fn every_line_is_the_contract_text() {
+        let policy_file = policy_file::load("{}").map_err(Line::from);
+        let store_file = store_file::load("[]").map_err(Line::from);
+        let table: Vec<(Line, &str)> = vec![
+            (
+                Line::Usage,
+                "sammy: usage: sammy serve --endpoint <path> --policy <file> --store <file> \
+                 --device <id> [--exit-when-stdin-closes] | sammy bridge --endpoint <path>",
+            ),
+            (Line::PolicyUnreadable, "sammy: policy file cannot be read"),
+            (Line::StoreUnreadable, "sammy: store file cannot be read"),
+            (
+                Line::PolicyRefused(PolicyRefusal::File(
+                    FileDefect::UnknownField,
+                    Position::Path("/rules/0".to_owned()),
+                )),
+                "sammy: policy refused: unknown_field at /rules/0",
+            ),
+            (Line::Unsupported, "sammy: unsupported on this platform"),
+            (Line::EndpointExists, "sammy: endpoint path exists"),
+            (
+                Line::EndpointNotRestricted,
+                "sammy: endpoint not restricted",
+            ),
+            (
+                Line::EndpointNotCreated,
+                "sammy: endpoint cannot be created",
+            ),
+            (Line::Serving, "sammy: serving"),
+            (Line::Stopped(0), "sammy: stopped provider_calls=0"),
+            (Line::Stopped(12), "sammy: stopped provider_calls=12"),
+            (Line::ServiceNotReachable, "sammy: service not reachable"),
+            (
+                Line::ServiceConnectionClosed,
+                "sammy: service connection closed",
+            ),
+        ];
+        for (line, text) in table {
+            assert_eq!(line.to_string(), text);
+        }
+        for class in CallClass::ALL {
+            assert_eq!(
+                Line::CallOutcome(class).to_string(),
+                format!("sammy: call outcome={}", class.name())
+            );
+        }
+        assert_eq!(
+            CallClass::ALL.map(CallClass::name),
+            [
+                "served",
+                "unknown_tool",
+                "invalid_request",
+                "denied",
+                "unsupported",
+                "permission_required",
+                "unknown_mailbox",
+                "unavailable",
+                "provider_failure",
+            ]
+        );
+        assert_eq!(
+            policy_file.map(|_| ()).map_err(|line| line.to_string()),
+            Err("sammy: policy refused: missing_field at /schema".to_owned())
+        );
+        assert_eq!(
+            store_file.map(|_| ()).map_err(|line| line.to_string()),
+            Err("sammy: store refused: wrong_type at the document".to_owned())
+        );
+    }
+}
