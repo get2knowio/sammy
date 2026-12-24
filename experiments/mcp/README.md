@@ -59,8 +59,15 @@ cargo run --manifest-path experiments/mcp/Cargo.toml --locked -p sammy-mcp-probe
 `sammy-local` runs the probe against the compiled `sammy` executable. The probe launches
 `sammy bridge --endpoint <path>`, as an MCP client launches a stdio server, and **never starts
 the service**: whoever runs the probe starts `sammy serve` first, as the owner would, with the
-example policy and the fixture store (see the
-[quickstart](../../specs/005-local-mcp-search/quickstart.md), which gives both commands).
+example policy, the fixture store, the fixture bodies (`--bodies fixtures/mail/bodies.json`) and
+an `--audit` file, and attaches no owner's interface (see the
+[quickstart](../../specs/006-approvals-revocation-audit/quickstart.md), which gives the
+commands).
+
+The probe checks that both tools, `mail.search` and `mail.read`, are listed with its own copies
+of their schemas, and that a read is `denied` when nobody can approve it. It does not implement
+the owner's protocol, so it never sees an approved read
+([#58](https://github.com/get2knowio/sammy/issues/58)).
 
 ```bash
 cargo build --locked

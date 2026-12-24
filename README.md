@@ -6,15 +6,14 @@
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
 <!-- /Badges -->
 
-> **Status:** early. One thing is served: a local MCP server with one tool,
-> `mail.search`, over **synthetic mail** held in memory, on Linux and macOS
-> ([try it](#try-it), [evidence](docs/verification/local-mcp.md)). There are no
-> approvals, no audit log, no native mail adapter and no Windows support for the
-> served path, and no real MCP client has been run against it, only the
-> repository's own probe. The design decisions (`docs/decisions/`) await the
-> maintainer's acceptance. The policy core (`crates/sammy-core`) allows
-> `mail.search` only: `mail.read` has no request contract yet, so it cannot yet be
-> held for approval, and is refused. An
+> **Status:** early. A local MCP server with two tools, `mail.search` and
+> `mail.read`, over **synthetic mail** held in memory, on Linux and macOS
+> ([try it](#try-it)). The owner can approve or deny each read at a terminal,
+> revoke access, and read a local audit log
+> ([evidence](docs/verification/approvals.md)). There is no native mail adapter
+> and no Windows support for the served path, and no real MCP client has been run
+> against it, only the repository's own probe. The design decisions
+> (`docs/decisions/`) await the maintainer's acceptance. An
 > [example owner policy](fixtures/policy/README.md) and its tests
 > ([evidence](docs/verification/policy.md)) are included.
 
@@ -36,20 +35,53 @@ On Linux or macOS, from a checkout, with nothing but the Rust toolchain:
 
 ```bash
 # the owner starts the service, which makes every decision
-sammy serve --endpoint <path> --policy <file> --store <file> --device <id>
+sammy serve --endpoint <path> --policy <file> --store <file> --device <id> \
+            --audit <file> [--bodies <file>] [--control <path>] [--approval-wait <seconds>]
 
 # what an MCP client launches over stdio: it copies bytes and decides nothing
 sammy bridge --endpoint <path>
+
+# the owner's interface, on a terminal: approve, deny, revoke, reload
+sammy owner --control <path>
 ```
 
-The [quickstart](specs/005-local-mcp-search/quickstart.md) gives the exact
-commands with the fixtures, an allowed search and the refused calls. The policy
-and the store are files the owner names on the service's command line; a client
-passes only the endpoint's path. The service restricts its socket to the owner's
-account and checks the modes before it serves anything; that another account is
-refused by the operating system is not checked automatically
-([#4](https://github.com/get2knowio/sammy/issues/4)). On Windows both commands
-report that they are unsupported.
+The [quickstart](specs/006-approvals-revocation-audit/quickstart.md) gives the
+exact commands with the fixtures: an approved read, a denial, a timeout, a
+revocation and the audit log. The policy, the store and the bodies are files the
+owner names on the service's command line; a client passes only the endpoint's
+path. `mail.read` waits for the owner (45 s unless `--approval-wait` says
+otherwise) and is denied when nobody can answer. One approval releases one body,
+once. Approval cannot be given through MCP or by any argument a client sends.
+
+The owner's commands:
+
+| Command | Effect |
+| --- | --- |
+| `list` | Show the requests that are waiting |
+| `approve a-N` | Release that one request's message body |
+| `deny a-N` | Refuse it |
+| `revoke` | Withdraw every permission at once; both tools disappear |
+| `reload` | Read the policy file again and install it |
+| `quit` | Leave; waiting requests are refused |
+
+A result that was already returned to a client is not recalled by a later
+`revoke`.
+
+**The audit log.** `--audit` is required. The service appends one JSON line per
+call and per owner action, and refuses calls it cannot record. The file is
+created readable and writable by the owner's account only, and the service
+refuses a file that others can access. It holds no message content, sender,
+subject, search term, message identifier or client name. It is **not rotated**
+and **not tamper-evident**: any process running as the owner's account can edit
+or remove it.
+
+The service restricts its sockets to the owner's account and checks the modes
+before it serves anything; that another account is refused by the operating
+system is not checked automatically
+([#4](https://github.com/get2knowio/sammy/issues/4)). The owner's socket also
+needs a key written beside it for that run, which a process running as the
+owner's account can read. On Windows all three commands report that they are
+unsupported.
 
 ## What the owner controls
 
@@ -63,8 +95,9 @@ local profile:
 | `mail.send` | Deny | Even if the mail app supports sending. |
 | Everything else | Deny by default | Includes attachments, arbitrary scripts, shell access and desktop control. |
 
-A menu bar or system tray app could let the owner review requests, see recent
-decisions and revoke access immediately.
+Today the owner reviews requests and revokes access with `sammy owner` in a
+terminal. A menu bar or system tray app could do the same later, and show recent
+decisions.
 
 ## Two ways to reach the same tools
 

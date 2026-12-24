@@ -8,7 +8,6 @@ use std::collections::BTreeSet;
 use harness::{
     default_meta, discover, json, list, matrix, request, send, service, structured, verified,
 };
-use sammy::mcp::Server;
 use sammy_core::Caller;
 use serde_json::json;
 
@@ -101,6 +100,9 @@ fn w01_discovery() {
 fn w02_the_listed_tool_and_its_schemas() {
     let service = service("example");
     let reply = json(&send(&service, &list("2")));
+    // The second tool's entry and schemas are asserted by `read_session` R01.
+    let read = reply["result"]["tools"][1].clone();
+    assert_eq!(read["name"], "mail.read");
     assert_eq!(
         reply,
         json!({
@@ -113,7 +115,7 @@ fn w02_the_listed_tool_and_its_schemas() {
                     "description": DESCRIPTION,
                     "inputSchema": support::json(INPUT_SCHEMA),
                     "outputSchema": support::json(OUTPUT_SCHEMA),
-                }],
+                }, read],
                 "ttlMs": 0,
                 "cacheScope": "private"
             }
@@ -147,7 +149,8 @@ fn i4_every_listed_code_is_produced() {
     assert_eq!(seen, codes);
 }
 
-/// D5: whatever the policy and the caller, the list is empty or exactly `mail.search`.
+/// D5: whatever the policy and the caller, the list is empty or exactly `mail.search`, with
+/// `mail.read` after it under the one policy here that has a rule for reading.
 #[test]
 fn d5_no_other_tool_can_be_listed() {
     let mut listed_once = false;
@@ -163,17 +166,19 @@ fn d5_no_other_tool_can_be_listed() {
         for caller in [verified(), Caller::Unknown] {
             let service = service(policy);
             let line = request("2", "tools/list", &default_meta());
-            let reply = json(&Server::new(&service).handle_line(&caller, line.as_bytes()));
+            let reply = json(&harness::server(&service).handle_line(&caller, line.as_bytes()));
             let names: Vec<&str> = reply["result"]["tools"]
                 .as_array()
                 .expect("a list")
                 .iter()
                 .filter_map(|tool| tool["name"].as_str())
                 .collect();
-            assert!(
-                names.is_empty() || names == ["mail.search"],
-                "{policy}: {names:?}"
-            );
+            let allowed: &[&str] = if policy == "example" {
+                &["mail.search", "mail.read"]
+            } else {
+                &["mail.search"]
+            };
+            assert!(names.is_empty() || names == allowed, "{policy}: {names:?}");
             listed_once |= !names.is_empty();
             for name in names {
                 for word in [

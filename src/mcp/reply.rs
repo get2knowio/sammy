@@ -2,7 +2,7 @@
 //! constant: the only values taken from a request are its `id` and, for another revision, the
 //! revision it asked for.
 
-use sammy_core::{MailError, MessageSummary};
+use sammy_core::{MailError, MessageSummary, ReadResult};
 use serde_json::{Value, json};
 
 use super::{CallClass, PROTOCOL_VERSION};
@@ -109,6 +109,14 @@ fn message(summary: &MessageSummary) -> Value {
     })
 }
 
+/// The four fields a search gives for the message, and its body.
+fn read_message(found: &ReadResult) -> Value {
+    let mut value = message(found.message());
+    value["body"] = Value::from(found.body().text());
+    value["body_truncated"] = Value::from(found.body().truncated());
+    value
+}
+
 fn tool_result(id: &Value, is_error: bool, structured: Value) -> String {
     let text = structured.to_string();
     result(
@@ -128,10 +136,8 @@ fn failure(error: MailError) -> (&'static str, CallClass) {
         MailError::Unsupported => ("unsupported", CallClass::Unsupported),
         MailError::PermissionRequired => ("permission_required", CallClass::PermissionRequired),
         MailError::Unavailable => ("unavailable", CallClass::Unavailable),
-        // A search takes no message identifier, so it cannot be unknown.
-        MailError::ProviderFailure | MailError::UnknownMessage => {
-            ("provider_failure", CallClass::ProviderFailure)
-        }
+        MailError::UnknownMessage => ("unknown_message", CallClass::UnknownMessage),
+        MailError::ProviderFailure => ("provider_failure", CallClass::ProviderFailure),
     }
 }
 
@@ -141,6 +147,10 @@ pub(crate) fn call(id: &Value, reply: &CallReply) -> (String, CallClass) {
         CallReply::Served(found) => {
             let messages: Vec<Value> = found.messages().iter().map(message).collect();
             let line = tool_result(id, false, json!({ "messages": messages }));
+            return (line, CallClass::Served);
+        }
+        CallReply::Read(found) => {
+            let line = tool_result(id, false, json!({ "message": read_message(found) }));
             return (line, CallClass::Served);
         }
         CallReply::NoSuchOperation => {

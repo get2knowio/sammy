@@ -205,6 +205,21 @@ impl Drop for Process {
     }
 }
 
+/// An audit file in the test's temporary directory that holds `endpoint`, which the endpoint's
+/// own directory may not yet be.
+pub fn audit_beside(endpoint: &Path) -> PathBuf {
+    let start = format!("sm{}-", std::process::id());
+    endpoint
+        .ancestors()
+        .find(|path| {
+            path.file_name()
+                .and_then(OsStr::to_str)
+                .is_some_and(|name| name.starts_with(&start))
+        })
+        .expect("the endpoint is in a temporary directory of the test")
+        .join("audit")
+}
+
 /// The arguments of `serve` on `endpoint`.
 pub fn serve_arguments(endpoint: &Path, policy: &Path, store: &Path) -> Vec<std::ffi::OsString> {
     let mut arguments: Vec<std::ffi::OsString> = vec!["serve".into(), "--endpoint".into()];
@@ -213,6 +228,8 @@ pub fn serve_arguments(endpoint: &Path, policy: &Path, store: &Path) -> Vec<std:
     arguments.push(policy.into());
     arguments.push("--store".into());
     arguments.push(store.into());
+    arguments.push("--audit".into());
+    arguments.push(audit_beside(endpoint).into());
     for word in ["--device", "demo-device", "--exit-when-stdin-closes"] {
         arguments.push(word.into());
     }

@@ -9,43 +9,76 @@ use sammy_core::DeviceId;
 
 /// The usage text, printed on a usage error.
 pub const USAGE: &str = "sammy serve --endpoint <path> --policy <file> --store <file> \
-                         --device <id> [--exit-when-stdin-closes] | sammy bridge --endpoint <path>";
+                         --device <id> --audit <file> [--bodies <file>] [--control <path>] \
+                         [--approval-wait <seconds>] [--exit-when-stdin-closes] \
+                         | sammy bridge --endpoint <path> | sammy owner --control <path>";
+
+/// How long a request waits for the owner when `--approval-wait` is not given, in seconds.
+pub const DEFAULT_APPROVAL_WAIT_S: u16 = 45;
+/// The longest `--approval-wait`, in seconds.
+pub const MAX_APPROVAL_WAIT_S: u16 = 600;
 
 /// An orderly end.
 pub const EXIT_OK: u8 = 0;
 /// A usage error.
 pub const EXIT_USAGE: u8 = 64;
-/// The policy or the store was refused.
+/// The policy, the store or the bodies document was refused.
 pub const EXIT_REFUSED: u8 = 65;
-/// The policy or the store file could not be read, or is too large.
+/// The policy, store or bodies file could not be read, or is too large.
 pub const EXIT_UNREADABLE: u8 = 66;
 /// Unsupported on this platform.
 pub const EXIT_UNSUPPORTED: u8 = 69;
-/// The endpoint could not be created, already exists or is not restricted.
+/// An endpoint, the key file or the audit file could not be created, already exists or is not
+/// restricted.
 pub const EXIT_ENDPOINT: u8 = 73;
 /// The service could not be reached, or the connection to it ended too early.
 pub const EXIT_SERVICE: u8 = 74;
+/// An owner terminal is required, or the service did not accept the key.
+pub const EXIT_OWNER: u8 = 77;
+
+/// What `serve` was given.
+#[derive(PartialEq, Eq)]
+pub struct Serve {
+    /// Where the endpoint is made.
+    pub endpoint: PathBuf,
+    /// The owner's policy document.
+    pub policy: PathBuf,
+    /// The synthetic store document.
+    pub store: PathBuf,
+    /// The deciding device's identifier.
+    pub device: DeviceId,
+    /// Where audit records are appended.
+    pub audit: PathBuf,
+    /// The synthetic bodies document.
+    pub bodies: Option<PathBuf>,
+    /// Where the owner's endpoint is made.
+    pub control: Option<PathBuf>,
+    /// How long a request waits for the owner, in seconds.
+    pub approval_wait_s: u16,
+    /// Stop in an orderly way when standard input ends.
+    pub exit_when_stdin_closes: bool,
+}
+
+impl fmt::Debug for Serve {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Serve(..)")
+    }
+}
 
 /// What the program was asked to do.
 #[derive(PartialEq, Eq)]
 pub enum Command {
     /// Run the owner's service.
-    Serve {
-        /// Where the endpoint is made.
-        endpoint: PathBuf,
-        /// The owner's policy document.
-        policy: PathBuf,
-        /// The synthetic store document.
-        store: PathBuf,
-        /// The deciding device's identifier.
-        device: DeviceId,
-        /// Stop in an orderly way when standard input ends.
-        exit_when_stdin_closes: bool,
-    },
+    Serve(Box<Serve>),
     /// Carry bytes between standard streams and the endpoint.
     Bridge {
         /// Where the service listens.
         endpoint: PathBuf,
+    },
+    /// Answer what waits, from a terminal.
+    Owner {
+        /// Where the service's owner's endpoint is.
+        control: PathBuf,
     },
 }
 
@@ -53,8 +86,9 @@ impl fmt::Debug for Command {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         // The paths are what the launcher passed, so they are not printed.
         f.write_str(match self {
-            Self::Serve { .. } => "Serve(..)",
+            Self::Serve(_) => "Serve(..)",
             Self::Bridge { .. } => "Bridge(..)",
+            Self::Owner { .. } => "Owner(..)",
         })
     }
 }
@@ -71,23 +105,40 @@ fn set(slot: &mut Option<OsString>, value: Option<OsString>) -> Result<(), Usage
     }
 }
 
+/// Decimal digits only, from 1 to [`MAX_APPROVAL_WAIT_S`].
+fn seconds(value: &OsString) -> Option<u16> {
+    let digits = value.to_str()?;
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    digits
+        .parse()
+        .ok()
+        .filter(|seconds| (1..=MAX_APPROVAL_WAIT_S).contains(seconds))
+}
+
 /// Reads the arguments that follow the program's name.
 pub fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Command, UsageError> {
     let mut arguments = arguments.into_iter();
     let command = arguments.next().ok_or(UsageError)?;
-    let serve = match command.to_str() {
-        Some("serve") => true,
-        Some("bridge") => false,
-        _ => return Err(UsageError),
-    };
+    let command = command.to_str().ok_or(UsageError)?;
+    let (serve, bridge, owner) = (command == "serve", command == "bridge", command == "owner");
+    if !(serve || bridge || owner) {
+        return Err(UsageError);
+    }
     let (mut endpoint, mut policy, mut store, mut device) = (None, None, None, None);
+    let (mut audit, mut bodies, mut control, mut wait) = (None, None, None, None);
     let mut exit_when_stdin_closes = false;
     while let Some(option) = arguments.next() {
         match option.to_str() {
-            Some("--endpoint") => set(&mut endpoint, arguments.next())?,
+            Some("--endpoint") if !owner => set(&mut endpoint, arguments.next())?,
             Some("--policy") if serve => set(&mut policy, arguments.next())?,
             Some("--store") if serve => set(&mut store, arguments.next())?,
             Some("--device") if serve => set(&mut device, arguments.next())?,
+            Some("--audit") if serve => set(&mut audit, arguments.next())?,
+            Some("--bodies") if serve => set(&mut bodies, arguments.next())?,
+            Some("--control") if serve || owner => set(&mut control, arguments.next())?,
+            Some("--approval-wait") if serve => set(&mut wait, arguments.next())?,
             Some("--exit-when-stdin-closes") if serve && !exit_when_stdin_closes => {
                 exit_when_stdin_closes = true;
             }
@@ -95,8 +146,13 @@ pub fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Command, U
         }
     }
     let path = |value: Option<OsString>| value.map(PathBuf::from).ok_or(UsageError);
+    if owner {
+        return Ok(Command::Owner {
+            control: path(control)?,
+        });
+    }
     let endpoint = path(endpoint)?;
-    if !serve {
+    if bridge {
         return Ok(Command::Bridge { endpoint });
     }
     let device = device
@@ -104,13 +160,25 @@ pub fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Command, U
         .and_then(|value| value.to_str())
         .and_then(DeviceId::parse)
         .ok_or(UsageError)?;
-    Ok(Command::Serve {
+    let approval_wait_s = match &wait {
+        Some(value) => seconds(value).ok_or(UsageError)?,
+        None => DEFAULT_APPROVAL_WAIT_S,
+    };
+    let control = control.map(PathBuf::from);
+    if control.as_ref() == Some(&endpoint) {
+        return Err(UsageError);
+    }
+    Ok(Command::Serve(Box::new(Serve {
         endpoint,
         policy: path(policy)?,
         store: path(store)?,
         device,
+        audit: path(audit)?,
+        bodies: bodies.map(PathBuf::from),
+        control,
+        approval_wait_s,
         exit_when_stdin_closes,
-    })
+    })))
 }
 
 #[cfg(test)]
@@ -118,33 +186,58 @@ mod tests {
     use std::ffi::OsString;
     use std::path::PathBuf;
 
-    use super::{Command, UsageError, parse};
+    use super::{Command, Serve, UsageError, parse};
 
     fn run(arguments: &str) -> Result<Command, UsageError> {
         parse(arguments.split_whitespace().map(OsString::from))
     }
 
-    const SERVE: &str = "serve --endpoint e --policy p --store s --device d-1";
+    const SERVE: &str = "serve --endpoint e --policy p --store s --device d-1 --audit a";
 
     #[test]
-    fn both_valid_forms() {
-        let serve = |exit| Command::Serve {
+    fn the_valid_forms() {
+        let serve = |exit| Serve {
             endpoint: PathBuf::from("e"),
             policy: PathBuf::from("p"),
             store: PathBuf::from("s"),
             device: sammy_core::DeviceId::parse("d-1").expect("an identifier"),
+            audit: PathBuf::from("a"),
+            bodies: None,
+            control: None,
+            approval_wait_s: 45,
             exit_when_stdin_closes: exit,
         };
-        assert!(run(SERVE) == Ok(serve(false)));
-        assert!(run(&format!("{SERVE} --exit-when-stdin-closes")) == Ok(serve(true)));
+        let command = |serve| Command::Serve(Box::new(serve));
+        assert!(run(SERVE) == Ok(command(serve(false))));
+        assert!(run(&format!("{SERVE} --exit-when-stdin-closes")) == Ok(command(serve(true))));
         assert!(
-            run("serve --exit-when-stdin-closes --device d-1 --store s --policy p --endpoint e")
-                == Ok(serve(true))
+            run(
+                "serve --exit-when-stdin-closes --audit a --device d-1 --store s --policy p \
+                 --endpoint e"
+            ) == Ok(command(serve(true)))
         );
+        for (wait, seconds) in [("1", 1), ("600", 600), ("0045", 45)] {
+            assert!(
+                run(&format!(
+                    "{SERVE} --bodies b --control c --approval-wait {wait}"
+                )) == Ok(command(Serve {
+                    bodies: Some(PathBuf::from("b")),
+                    control: Some(PathBuf::from("c")),
+                    approval_wait_s: seconds,
+                    ..serve(false)
+                }))
+            );
+        }
         assert!(
             run("bridge --endpoint e")
                 == Ok(Command::Bridge {
                     endpoint: PathBuf::from("e")
+                })
+        );
+        assert!(
+            run("owner --control c")
+                == Ok(Command::Owner {
+                    control: PathBuf::from("c")
                 })
         );
     }
@@ -157,6 +250,7 @@ mod tests {
             "--endpoint e",
             "serve",
             "serve --endpoint e --policy p --store s",
+            "serve --endpoint e --policy p --store s --device d",
             "serve --endpoint e --policy p --device d",
             "serve --endpoint e --store s --device d",
             "serve --policy p --store s --device d",
@@ -172,8 +266,31 @@ mod tests {
             "bridge --endpoint e --policy p",
             "bridge --endpoint e --exit-when-stdin-closes",
             "bridge --endpoint e stray",
+            "bridge --control c",
+            "owner",
+            "owner --control",
+            "owner --control c stray",
+            "owner --control c approve a-1",
+            "owner --control c --endpoint e",
+            "owner --control c --control c",
+            "owner --endpoint e",
         ] {
             assert!(run(arguments) == Err(UsageError), "{arguments:?}");
+        }
+        for extra in [
+            "--approval-wait 0",
+            "--approval-wait 601",
+            "--approval-wait abc",
+            "--approval-wait +5",
+            "--approval-wait 5 --approval-wait 5",
+            "--control e",
+            "--audit a",
+            "--bodies b --bodies b",
+        ] {
+            assert!(
+                run(&format!("{SERVE} {extra}")) == Err(UsageError),
+                "{extra:?}"
+            );
         }
     }
 }

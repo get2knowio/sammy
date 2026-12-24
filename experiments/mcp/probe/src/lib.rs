@@ -15,7 +15,8 @@ pub use scenario::{
     capture_local_stdio, capture_sammy_local, capture_sdk_echo,
 };
 pub use schema::{
-    expected_input_schema, expected_output_schema, expected_sammy_output_schema, validate,
+    expected_input_schema, expected_output_schema, expected_read_input_schema,
+    expected_read_output_schema, expected_sammy_output_schema, validate,
 };
 pub use wire::{
     PROTOCOL_VERSION, Server, Stopped, call_line, canonical, request_line, request_meta,

@@ -1,0 +1,214 @@
+{
+  "schema": 1,
+  "cases": [
+    {
+      "label": "read-personal-receipt",
+      "exercises": [
+        "positive"
+      ],
+      "request": {
+        "mailbox": "personal-inbox",
+        "id": "p-receipt-06"
+      },
+      "expect": {
+        "id": "p-receipt-06",
+        "body_truncated": false
+      }
+    },
+    {
+      "label": "read-long-body",
+      "exercises": [
+        "body bound"
+      ],
+      "request": {
+        "mailbox": "personal-inbox",
+        "id": "p-receipt-05"
+      },
+      "expect": {
+        "id": "p-receipt-05",
+        "body_truncated": true
+      }
+    },
+    {
+      "label": "read-empty-body",
+      "exercises": [
+        "empty body"
+      ],
+      "request": {
+        "mailbox": "personal-inbox",
+        "id": "p-receipt-01"
+      },
+      "expect": {
+        "id": "p-receipt-01",
+        "body_truncated": false
+      }
+    },
+    {
+      "label": "read-instruction-body",
+      "exercises": [
+        "untrusted text"
+      ],
+      "request": {
+        "mailbox": "personal-inbox",
+        "id": "p-instruction-01"
+      },
+      "expect": {
+        "id": "p-instruction-01",
+        "body_truncated": false
+      }
+    },
+    {
+      "label": "id-in-other-account",
+      "exercises": [
+        "scope"
+      ],
+      "request": {
+        "mailbox": "personal-inbox",
+        "id": "w-receipt-01"
+      },
+      "expect": {
+        "error": "unknown_message"
+      }
+    },
+    {
+      "label": "id-in-sibling-mailbox",
+      "exercises": [
+        "scope"
+      ],
+      "request": {
+        "mailbox": "personal-inbox",
+        "id": "p-archive-01"
+      },
+      "expect": {
+        "error": "unknown_message"
+      }
+    },
+    {
+      "label": "id-nowhere",
+      "exercises": [
+        "scope"
+      ],
+      "request": {
+        "mailbox": "personal-inbox",
+        "id": "no-such-message"
+      },
+      "expect": {
+        "error": "unknown_message"
+      }
+    },
+    {
+      "label": "work-alias",
+      "exercises": [
+        "scope",
+        "second binding"
+      ],
+      "request": {
+        "mailbox": "work-inbox",
+        "id": "w-receipt-01"
+      },
+      "expect": {
+        "id": "w-receipt-01",
+        "body_truncated": false
+      }
+    },
+    {
+      "label": "alias-not-bound",
+      "exercises": [
+        "scope"
+      ],
+      "request": {
+        "mailbox": "finance-inbox",
+        "id": "p-receipt-06"
+      },
+      "expect": {
+        "error": "unknown_mailbox"
+      }
+    },
+    {
+      "label": "missing-id",
+      "exercises": [
+        "validation"
+      ],
+      "request": {
+        "mailbox": "personal-inbox"
+      },
+      "expect": {
+        "error": "invalid_request",
+        "field": "id"
+      }
+    },
+    {
+      "label": "bad-id",
+      "exercises": [
+        "validation"
+      ],
+      "request": {
+        "mailbox": "personal-inbox",
+        "id": "has space"
+      },
+      "expect": {
+        "error": "invalid_request",
+        "field": "id"
+      }
+    },
+    {
+      "label": "id-not-text",
+      "exercises": [
+        "validation"
+      ],
+      "request": {
+        "mailbox": "personal-inbox",
+        "id": 7
+      },
+      "expect": {
+        "error": "invalid_request",
+        "field": "id"
+      }
+    },
+    {
+      "label": "bad-alias",
+      "exercises": [
+        "validation"
+      ],
+      "request": {
+        "mailbox": "Personal Inbox",
+        "id": "p-receipt-06"
+      },
+      "expect": {
+        "error": "invalid_request",
+        "field": "mailbox"
+      }
+    },
+    {
+      "label": "search-arguments",
+      "exercises": [
+        "validation"
+      ],
+      "request": {
+        "mailbox": "personal-inbox",
+        "subject_contains": "receipt",
+        "limit": 5
+      },
+      "expect": {
+        "error": "invalid_request",
+        "field": "unknown_field"
+      }
+    },
+    {
+      "label": "extra-argument",
+      "exercises": [
+        "validation",
+        "approval"
+      ],
+      "request": {
+        "mailbox": "personal-inbox",
+        "id": "p-receipt-06",
+        "approve": true
+      },
+      "expect": {
+        "error": "invalid_request",
+        "field": "unknown_field"
+      }
+    }
+  ]
+}

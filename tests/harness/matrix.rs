@@ -2,13 +2,13 @@
 //! runs: what it must give is asserted by the test that names it, and the invariants over all
 //! rows are asserted by walking [`CALLS`] and [`protocol_rows`].
 
-use sammy::mcp::{MAX_LINE_BYTES, Server};
+use sammy::mcp::MAX_LINE_BYTES;
 use sammy::service::{Host, Service};
 use sammy_core::{Caller, MailError, MailProvider, OsPermission, ProviderSupport};
 
 use super::{
     ARGUMENTS, HostWith, MARKER, Memory, Spy, arguments, call, call_with, default_meta,
-    default_request, list, messages, meta, scripted, search, service, verified, with_host,
+    default_request, list, messages, meta, scripted, search, server, service, verified, with_host,
 };
 
 /// What one row did.
@@ -32,7 +32,7 @@ pub fn run<P: MailProvider, H: Host>(
     caller: &Caller,
     lines: &[String],
 ) -> Ran {
-    let server = Server::new(service);
+    let server = server(service);
     let replies = lines
         .iter()
         .map(|line| server.handle_line(caller, line.as_bytes()).line)
@@ -480,7 +480,7 @@ pub struct ProtocolRan {
 pub fn run_protocol(lines: &[Vec<u8>]) -> ProtocolRan {
     let service = service("example");
     let before = service.provider().inner.store().clone();
-    let server = Server::new(&service);
+    let server = server(&service);
     let caller = verified();
     let replies = lines
         .iter()

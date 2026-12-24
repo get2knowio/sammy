@@ -133,3 +133,68 @@ fn the_bridge_names_nothing_that_could_decide() {
         }
     }
 }
+
+/// The names by which the owner's side can be reached.
+const OWNER_SIDE: [&str; 5] = [
+    "OwnerPort",
+    "owner_port",
+    "crate::control",
+    "crate::owner",
+    "crate::approvals",
+];
+
+/// D6 of spec 006: nothing that reads what a client sends can name the owner's side.
+#[test]
+fn the_mcp_layer_cannot_answer_for_the_owner() {
+    let mut read = 0;
+    for (name, text) in sources() {
+        if name.starts_with("mcp/") {
+            read += 1;
+            for forbidden in OWNER_SIDE {
+                assert!(!text.contains(forbidden), "{name} names {forbidden}");
+            }
+        }
+    }
+    assert!(read >= 4, "too few files of the MCP layer were read");
+}
+
+/// D7: nor can the bridge, which a client starts.
+#[test]
+fn the_bridge_is_not_an_owner() {
+    for (name, text) in sources() {
+        if name != "bridge.rs" {
+            continue;
+        }
+        for forbidden in OWNER_SIDE.into_iter().chain(["audit"]) {
+            assert!(!text.contains(forbidden), "bridge.rs names {forbidden}");
+        }
+    }
+}
+
+/// D8: the terminal is checked in one place, and the owner's loop, which checks nothing, is
+/// started from there alone.
+#[test]
+fn the_terminal_check_is_in_main() {
+    let naming = |what: &str| -> Vec<String> {
+        sources()
+            .into_iter()
+            .filter(|(_, text)| text.contains(what))
+            .map(|(name, _)| name)
+            .collect()
+    };
+    assert_eq!(naming("IsTerminal"), ["main.rs"]);
+    assert_eq!(naming("owner::run("), ["main.rs"]);
+}
+
+/// D9: what belongs to one operating system, and the key file's name, stay in the endpoint.
+#[test]
+fn the_platform_and_the_key_file_stay_in_the_endpoint() {
+    for (name, text) in sources() {
+        if name.starts_with("endpoint/") {
+            continue;
+        }
+        for forbidden in ["std::os", "urandom", "\".key\""] {
+            assert!(!text.contains(forbidden), "{name} names {forbidden}");
+        }
+    }
+}

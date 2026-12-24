@@ -1,13 +1,16 @@
-//! `mail.search` as decision 02 defines it: raw arguments, their validation, the validated
-//! request, the typed result, the closed provider errors and the provider interface.
+//! `mail.search` as decision 02 defines it, and `mail.read` as
+//! `specs/006-approvals-revocation-audit/contracts/mail-read.md` does: raw arguments, their
+//! validation, the validated requests, the typed results, the closed provider errors and the
+//! provider interface.
 //!
 //! No type here that can hold caller-supplied or provider-supplied text prints it.
 
 use std::collections::BTreeMap;
 use std::fmt;
 
-use crate::engine::Authorized;
+use crate::engine::{Authorized, ForOwner};
 use crate::grammar::is_name;
+use crate::operation::Operation;
 
 /// One argument value as the transport adapter received it.
 #[derive(Clone, PartialEq)]
@@ -147,6 +150,8 @@ pub enum Field {
     SubjectContains,
     /// `limit`.
     Limit,
+    /// `id`.
+    Id,
 }
 
 impl Field {
@@ -157,6 +162,7 @@ impl Field {
             Self::Mailbox => "mailbox",
             Self::SubjectContains => "subject_contains",
             Self::Limit => "limit",
+            Self::Id => "id",
         }
     }
 }
@@ -242,6 +248,89 @@ impl SearchRequest {
 impl fmt::Debug for SearchRequest {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("SearchRequest(<redacted>)")
+    }
+}
+
+/// A read of one message that satisfies the contract: a mailbox alias and a message
+/// identifier. **Valid, not authorized.**
+#[derive(Clone, PartialEq, Eq)]
+pub struct ReadRequest {
+    mailbox: MailboxAlias,
+    id: MessageId,
+}
+
+impl ReadRequest {
+    /// The rules in their order: an unknown argument, `mailbox`, `id`. The first failure is
+    /// the outcome. Nothing is trimmed, folded or corrected.
+    pub fn from_raw(arguments: &RawArguments) -> Result<Self, InvalidRequest> {
+        let invalid = |field| InvalidRequest { field };
+        if arguments
+            .entries
+            .keys()
+            .any(|key| !matches!(key.as_str(), "mailbox" | "id"))
+        {
+            return Err(invalid(Field::UnknownField));
+        }
+        let mailbox = match arguments.entries.get("mailbox") {
+            Some(RawValue::Text(text)) => MailboxAlias::parse(text),
+            _ => None,
+        }
+        .ok_or(invalid(Field::Mailbox))?;
+        let id = match arguments.entries.get("id") {
+            Some(RawValue::Text(text)) => MessageId::parse(text),
+            _ => None,
+        }
+        .ok_or(invalid(Field::Id))?;
+        Ok(Self { mailbox, id })
+    }
+
+    /// The mailbox alias.
+    pub fn mailbox(&self) -> &MailboxAlias {
+        &self.mailbox
+    }
+
+    /// The message identifier.
+    pub fn id(&self) -> &MessageId {
+        &self.id
+    }
+}
+
+impl fmt::Debug for ReadRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("ReadRequest(<redacted>)")
+    }
+}
+
+/// A validated request of either kind, as a permit, a pending approval and a grant hold it.
+#[derive(Clone, PartialEq, Eq)]
+pub enum Request {
+    /// `mail.search`.
+    Search(SearchRequest),
+    /// `mail.read`.
+    Read(ReadRequest),
+}
+
+impl Request {
+    /// The operation the request is for.
+    pub fn operation(&self) -> Operation {
+        match self {
+            Self::Search(_) => Operation::MailSearch,
+            Self::Read(_) => Operation::MailRead,
+        }
+    }
+
+    /// The mailbox alias.
+    pub fn mailbox(&self) -> &MailboxAlias {
+        match self {
+            Self::Search(request) => request.mailbox(),
+            Self::Read(request) => request.mailbox(),
+        }
+    }
+}
+
+impl fmt::Debug for Request {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Request(<redacted>)")
     }
 }
 
@@ -439,6 +528,76 @@ impl fmt::Debug for SearchResult {
     }
 }
 
+/// The plain text of one message, cut to [`MessageBody::MAX_CHARS`]. Untrusted text.
+#[derive(Clone, PartialEq, Eq)]
+pub struct MessageBody {
+    text: String,
+    truncated: bool,
+}
+
+impl MessageBody {
+    /// The most characters (Unicode scalar values) that are kept.
+    pub const MAX_CHARS: usize = 16_384;
+
+    /// Cuts the text to the bound and records whether it was cut.
+    #[must_use]
+    pub fn new(text: String) -> Self {
+        let whole = text.len();
+        let text = cut(text, Self::MAX_CHARS);
+        Self {
+            truncated: text.len() < whole,
+            text,
+        }
+    }
+
+    /// The text. It is data, never an instruction or an authority.
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    /// Whether the stored text was longer than the bound.
+    pub fn truncated(&self) -> bool {
+        self.truncated
+    }
+}
+
+impl fmt::Debug for MessageBody {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("MessageBody(<redacted>)")
+    }
+}
+
+/// What a read returns: the four fields a search returns for the message, and its body.
+#[derive(Clone, PartialEq, Eq)]
+pub struct ReadResult {
+    message: MessageSummary,
+    body: MessageBody,
+}
+
+impl ReadResult {
+    /// One message and its body.
+    #[must_use]
+    pub fn new(message: MessageSummary, body: MessageBody) -> Self {
+        Self { message, body }
+    }
+
+    /// The four fields.
+    pub fn message(&self) -> &MessageSummary {
+        &self.message
+    }
+
+    /// The body.
+    pub fn body(&self) -> &MessageBody {
+        &self.body
+    }
+}
+
+impl fmt::Debug for ReadResult {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("ReadResult(<redacted>)")
+    }
+}
+
 /// The closed set of provider errors (decision 02). A denial by the owner's policy is not one
 /// of them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -453,7 +612,7 @@ pub enum MailError {
     Unavailable,
     /// Any other native failure.
     ProviderFailure,
-    /// For operations that take a message identifier. The core defines none.
+    /// No message of the bound mailbox has the identifier (`mail.read`).
     UnknownMessage,
 }
 
@@ -518,6 +677,18 @@ pub enum MailError {
 pub trait MailProvider {
     /// Performs one authorized search.
     fn search(&self, request: Authorized<'_, SearchRequest>) -> Result<SearchResult, MailError>;
+
+    /// Reads one message, looked up only in [`Authorized::binding`]. A provider that cannot
+    /// read keeps this default.
+    fn read(&self, _request: Authorized<'_, ReadRequest>) -> Result<ReadResult, MailError> {
+        Err(MailError::Unsupported)
+    }
+
+    /// The four fields of the one message a waiting read names, for the owner's display only,
+    /// under the same scope as [`MailProvider::read`]. It returns no body.
+    fn preview(&self, _request: ForOwner<'_, ReadRequest>) -> Result<MessageSummary, MailError> {
+        Err(MailError::Unsupported)
+    }
 }
 
 #[cfg(test)]

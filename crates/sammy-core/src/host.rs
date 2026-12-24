@@ -25,20 +25,31 @@ pub enum ProviderSupport {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ProviderCapabilities {
     search: ProviderSupport,
+    read: ProviderSupport,
 }
 
 impl ProviderCapabilities {
-    /// `search` is the only operation a provider has a method for.
+    /// A provider that searches, or does not, and cannot read.
     #[must_use]
     pub fn new(search: ProviderSupport) -> Self {
-        Self { search }
+        Self {
+            search,
+            read: ProviderSupport::Unsupported,
+        }
+    }
+
+    /// The same, saying whether the provider can read a message.
+    #[must_use]
+    pub fn with_read(self, read: ProviderSupport) -> Self {
+        Self { read, ..self }
     }
 
     /// `Unsupported` for every operation no provider method exists for.
     pub fn support(&self, operation: Operation) -> ProviderSupport {
         match operation {
             Operation::MailSearch => self.search,
-            Operation::MailRead | Operation::MailSend => ProviderSupport::Unsupported,
+            Operation::MailRead => self.read,
+            Operation::MailSend => ProviderSupport::Unsupported,
         }
     }
 }
@@ -58,12 +69,17 @@ mod tests {
     use crate::operation::Operation;
 
     #[test]
-    fn reserved_operations_are_never_supported() {
-        for search in [ProviderSupport::Supported, ProviderSupport::Unsupported] {
+    fn reading_is_supported_only_when_the_host_says_so_and_sending_never() {
+        use ProviderSupport::{Supported, Unsupported};
+        for search in [Supported, Unsupported] {
             let capabilities = ProviderCapabilities::new(search);
             assert_eq!(capabilities.support(Operation::MailSearch), search);
-            for reserved in [Operation::MailRead, Operation::MailSend] {
-                assert_eq!(capabilities.support(reserved), ProviderSupport::Unsupported);
+            assert_eq!(capabilities.support(Operation::MailRead), Unsupported);
+            for read in [Supported, Unsupported] {
+                let capabilities = capabilities.with_read(read);
+                assert_eq!(capabilities.support(Operation::MailSearch), search);
+                assert_eq!(capabilities.support(Operation::MailRead), read);
+                assert_eq!(capabilities.support(Operation::MailSend), Unsupported);
             }
         }
     }

@@ -4,18 +4,25 @@
 // Each test binary uses a different part of this module.
 #![allow(dead_code)]
 
+pub mod clock;
 pub mod matrix;
+pub mod owner;
 pub mod process;
 pub mod schema;
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::io::{self, Write};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
+use sammy::audit::{AnyWriter, AuditLog};
 use sammy::mcp::{Reply, Server};
-use sammy::service::{Host, Service};
-use sammy::store_file;
+use sammy::service::{CallerTag, Host, Service, Setup};
+use sammy::{bodies_file, store_file};
 use sammy_core::{
-    Authorized, Caller, Engine, HostState, MailError, MailProvider, MessageId, MessageSummary,
-    OsPermission, ProviderSupport, ReceivedAt, SearchRequest, SearchResult, Sender, VerifiedCaller,
+    Authorized, Caller, Engine, ForOwner, HostState, MailError, MailProvider, MessageBody,
+    MessageId, MessageSummary, OsPermission, ProviderSupport, ReadRequest, ReadResult, ReceivedAt,
+    SearchRequest, SearchResult, Sender, VerifiedCaller,
 };
 use sammy_mail_memory::{MemoryProvider, MemoryStore};
 use serde_json::Value;
@@ -28,6 +35,15 @@ pub const MARKER: &str = "synthetic-marker-7f3a";
 /// The arguments of the default request.
 pub const ARGUMENTS: &str =
     r#"{"mailbox":"personal-inbox","subject_contains":"receipt","limit":5}"#;
+
+/// The arguments of the default read.
+pub const READ_ARGUMENTS: &str = r#"{"mailbox":"personal-inbox","id":"p-receipt-06"}"#;
+
+/// Only a guard against a hang.
+pub const PATIENCE: Duration = Duration::from_secs(60);
+
+/// The wait of the tests' services, in milliseconds.
+pub const WAIT_MS: u64 = 45_000;
 
 // ---------------------------------------------------------------------------------------------
 // Request lines
@@ -90,6 +106,25 @@ pub fn default_request(id: &str) -> String {
     search(id, ARGUMENTS)
 }
 
+/// A read with these arguments.
+pub fn read(id: &str, arguments: &str) -> String {
+    call(id, "mail.read", arguments)
+}
+
+/// Arguments of a read.
+pub fn read_of(mailbox: &str, message: &str) -> String {
+    format!(
+        r#"{{"mailbox":{},"id":{}}}"#,
+        Value::from(mailbox),
+        Value::from(message)
+    )
+}
+
+/// The default read `DR` with this `id`.
+pub fn default_read(id: &str) -> String {
+    read(id, READ_ARGUMENTS)
+}
+
 /// Arguments of a search of `mailbox` with `limit` as raw JSON.
 pub fn arguments(mailbox: &str, limit: &str) -> String {
     format!(
@@ -102,29 +137,52 @@ pub fn arguments(mailbox: &str, limit: &str) -> String {
 // Doubles
 // ---------------------------------------------------------------------------------------------
 
-/// Counts calls on its own, apart from the product's counter.
+/// Counts calls on its own, apart from the product's counters.
 pub struct Spy<P> {
     pub inner: P,
-    calls: AtomicU64,
+    searches: AtomicU64,
+    reads: AtomicU64,
+    previews: AtomicU64,
 }
 
 impl<P> Spy<P> {
     pub fn new(inner: P) -> Self {
         Self {
             inner,
-            calls: AtomicU64::new(0),
+            searches: AtomicU64::new(0),
+            reads: AtomicU64::new(0),
+            previews: AtomicU64::new(0),
         }
     }
 
+    /// Searches and reads.
     pub fn calls(&self) -> u64 {
-        self.calls.load(Ordering::SeqCst)
+        self.searches.load(Ordering::SeqCst) + self.reads()
+    }
+
+    pub fn reads(&self) -> u64 {
+        self.reads.load(Ordering::SeqCst)
+    }
+
+    pub fn previews(&self) -> u64 {
+        self.previews.load(Ordering::SeqCst)
     }
 }
 
 impl<P: MailProvider> MailProvider for Spy<P> {
     fn search(&self, request: Authorized<'_, SearchRequest>) -> Result<SearchResult, MailError> {
-        self.calls.fetch_add(1, Ordering::SeqCst);
+        self.searches.fetch_add(1, Ordering::SeqCst);
         self.inner.search(request)
+    }
+
+    fn read(&self, request: Authorized<'_, ReadRequest>) -> Result<ReadResult, MailError> {
+        self.reads.fetch_add(1, Ordering::SeqCst);
+        self.inner.read(request)
+    }
+
+    fn preview(&self, request: ForOwner<'_, ReadRequest>) -> Result<MessageSummary, MailError> {
+        self.previews.fetch_add(1, Ordering::SeqCst);
+        self.inner.preview(request)
     }
 }
 
@@ -134,6 +192,128 @@ pub struct Scripted(pub Result<SearchResult, MailError>);
 impl MailProvider for Scripted {
     fn search(&self, _request: Authorized<'_, SearchRequest>) -> Result<SearchResult, MailError> {
         self.0.clone()
+    }
+}
+
+/// Previews and reads as told; `None` answers with the message of the default read.
+pub struct ScriptedRead {
+    pub preview: Option<MailError>,
+    pub read: Result<ReadResult, MailError>,
+}
+
+impl ScriptedRead {
+    pub fn failing(error: MailError) -> Self {
+        Self {
+            preview: None,
+            read: Err(error),
+        }
+    }
+}
+
+impl MailProvider for ScriptedRead {
+    fn search(&self, _request: Authorized<'_, SearchRequest>) -> Result<SearchResult, MailError> {
+        Err(MailError::Unsupported)
+    }
+
+    fn read(&self, _request: Authorized<'_, ReadRequest>) -> Result<ReadResult, MailError> {
+        self.read.clone()
+    }
+
+    fn preview(&self, _request: ForOwner<'_, ReadRequest>) -> Result<MessageSummary, MailError> {
+        match self.preview {
+            Some(error) => Err(error),
+            None => Ok(summary("p-receipt-06")),
+        }
+    }
+}
+
+/// A synthetic summary with this identifier.
+pub fn summary(id: &str) -> MessageSummary {
+    MessageSummary::new(
+        MessageId::parse(id).expect("an identifier"),
+        Sender::new(Some("Scripted".to_owned()), None),
+        "Scripted receipt".to_owned(),
+        ReceivedAt::parse("2026-11-05T18:30:00Z").expect("a time"),
+    )
+}
+
+/// A synthetic read result.
+pub fn scripted_result(id: &str, body: &str) -> ReadResult {
+    ReadResult::new(summary(id), MessageBody::new(body.to_owned()))
+}
+
+/// The gate's two flags: a call is inside, and the calls may go on.
+#[derive(Default)]
+struct GateState {
+    entered: bool,
+    open: bool,
+}
+
+/// Blocks a read, a search or a preview of its provider until the test opens it. Cloning shares it.
+#[derive(Clone, Default)]
+pub struct Gate(Arc<(Mutex<GateState>, Condvar)>);
+
+impl Gate {
+    fn state(&self) -> MutexGuard<'_, GateState> {
+        self.0.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn until(&self, what: &str, done: impl Fn(&GateState) -> bool) {
+        let (state, timed_out) = self
+            .0
+            .1
+            .wait_timeout_while(self.state(), PATIENCE, |state| !done(state))
+            .unwrap_or_else(PoisonError::into_inner);
+        drop(state);
+        assert!(!timed_out.timed_out(), "the gate: {what}");
+    }
+
+    /// Waits until a call is inside the provider.
+    pub fn await_entered(&self) {
+        self.until("nothing entered", |state| state.entered);
+    }
+
+    pub fn open(&self) {
+        self.state().open = true;
+        self.0.1.notify_all();
+    }
+
+    fn pass(&self) {
+        self.state().entered = true;
+        self.0.1.notify_all();
+        self.until("never opened", |state| state.open);
+    }
+}
+
+/// The in-memory provider behind a gate, for the operation named.
+pub struct Gated {
+    pub inner: MemoryProvider,
+    pub gate: Gate,
+    pub reads: bool,
+    pub searches: bool,
+    pub previews: bool,
+}
+
+impl MailProvider for Gated {
+    fn search(&self, request: Authorized<'_, SearchRequest>) -> Result<SearchResult, MailError> {
+        if self.searches {
+            self.gate.pass();
+        }
+        self.inner.search(request)
+    }
+
+    fn read(&self, request: Authorized<'_, ReadRequest>) -> Result<ReadResult, MailError> {
+        if self.reads {
+            self.gate.pass();
+        }
+        self.inner.read(request)
+    }
+
+    fn preview(&self, request: ForOwner<'_, ReadRequest>) -> Result<MessageSummary, MailError> {
+        if self.previews {
+            self.gate.pass();
+        }
+        self.inner.preview(request)
     }
 }
 
@@ -160,8 +340,18 @@ impl HostWith {
         Self::new(OsPermission::Granted, ProviderSupport::Supported)
     }
 
+    /// The state of a search, with reading supported.
     pub fn new(os: OsPermission, search: ProviderSupport) -> Self {
-        Self(support::host(os, search))
+        let mut host = support::host(os, search);
+        host.capabilities = host.capabilities.with_read(ProviderSupport::Supported);
+        Self(host)
+    }
+
+    pub fn without_read() -> Self {
+        Self(support::host(
+            OsPermission::Granted,
+            ProviderSupport::Supported,
+        ))
     }
 }
 
@@ -176,38 +366,242 @@ impl Host for HostWith {
 // ---------------------------------------------------------------------------------------------
 
 pub fn store() -> MemoryStore {
-    store_file::load(support::STORE).expect("the fixture store loads")
+    let store = store_file::load(support::STORE).expect("the fixture store loads");
+    bodies_file::load(BODIES, &store).expect("the fixture bodies load")
 }
+
+pub const BODIES: &str = include_str!("../../fixtures/mail/bodies.json");
 
 pub fn engine(policy: &str) -> Engine {
     support::engine(policy)
 }
 
+/// An in-memory audit writer that can be told to fail. Cloning shares it.
+#[derive(Clone, Default)]
+pub struct Sink {
+    bytes: Arc<Mutex<Vec<u8>>>,
+    failing: Arc<AtomicBool>,
+}
+
+impl Sink {
+    pub fn holding(bytes: &[u8]) -> Self {
+        let sink = Self::default();
+        sink.bytes().extend_from_slice(bytes);
+        sink
+    }
+
+    fn bytes(&self) -> MutexGuard<'_, Vec<u8>> {
+        self.bytes.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Whether writes were made to fail.
+    pub fn failed(&self) -> bool {
+        self.failing.load(Ordering::SeqCst)
+    }
+
+    pub fn fail(&self) {
+        self.failing.store(true, Ordering::SeqCst);
+    }
+
+    pub fn text(&self) -> String {
+        String::from_utf8(self.bytes().clone()).expect("the log is UTF-8")
+    }
+
+    pub fn records(&self) -> Vec<Value> {
+        self.text().lines().map(support::json).collect()
+    }
+
+    /// The records of one event.
+    pub fn of(&self, event: &str) -> Vec<Value> {
+        let mut records = self.records();
+        records.retain(|record| record["event"] == event);
+        records
+    }
+}
+
+impl Write for Sink {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if self.failing.load(Ordering::SeqCst) {
+            return Err(io::Error::other("told to fail"));
+        }
+        self.bytes().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// A service with the handles a test needs.
+pub struct Rig<P: MailProvider> {
+    pub service: Arc<Service<Spy<P>, HostWith>>,
+    pub clock: Arc<clock::ManualClock>,
+    pub audit: Sink,
+    diagnostics: Arc<Mutex<Vec<String>>>,
+}
+
+impl<P: MailProvider> Rig<P> {
+    pub fn new(
+        engine: Engine,
+        provider: P,
+        host: HostWith,
+        audit: Sink,
+        approval_wait_ms: u64,
+    ) -> Self {
+        let clock = Arc::new(clock::ManualClock::new());
+        let diagnostics = Arc::new(Mutex::new(Vec::new()));
+        let said = Arc::clone(&diagnostics);
+        let service = Service::new(
+            engine,
+            Spy::new(provider),
+            host,
+            Setup {
+                clock: Arc::clone(&clock) as _,
+                audit: AuditLog::new(Box::new(audit.clone()) as AnyWriter),
+                approval_wait_ms,
+            },
+        )
+        .reporting(move |line| {
+            said.lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push(line.to_string());
+        });
+        Self {
+            service: Arc::new(service),
+            clock,
+            audit,
+            diagnostics,
+        }
+    }
+
+    pub fn diagnostics(&self) -> Vec<String> {
+        self.diagnostics
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    pub fn spy(&self) -> &Spy<P> {
+        self.service.provider()
+    }
+}
+
+/// The invariants of contracts/scenario-matrix.md §12 that hold of every rig whatever its
+/// test asserts, checked when it ends: J2, that neither the log nor a diagnostic holds the
+/// marker or forbidden text, and J5, that no more bodies were read than were approved or
+/// allowed outright. A rig whose log was made to fail has no complete count for J5.
+impl<P: MailProvider> Drop for Rig<P> {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            return;
+        }
+        let mut written = self.audit.text();
+        for line in self
+            .diagnostics
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+        {
+            written.push_str(line);
+        }
+        assert!(!written.contains(MARKER), "J2: the marker was written");
+        for value in forbidden_text() {
+            assert!(!written.contains(&value), "J2: forbidden text was written");
+        }
+        // A rule's identifier is the owner's and may contain an alias, but no value is one.
+        for alias in ["personal-inbox", "work-inbox"] {
+            let value = format!("\"{alias}\"");
+            assert!(!written.contains(&value), "J2: a mailbox alias was written");
+        }
+        if !self.audit.failed() {
+            // A log that a test seeded may hold lines that are no record.
+            let allowed = self
+                .audit
+                .text()
+                .lines()
+                .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+                .filter(|r| {
+                    (r["event"] == "approval_answered" && r["reason"] == "approved")
+                        || (r["event"] == "call"
+                            && r["tool"] == "mail.read"
+                            && r["decision"] == "allow")
+                })
+                .count();
+            let reads = self.service.provider().reads();
+            assert!(
+                reads <= allowed as u64,
+                "J5: {reads} reads for {allowed} permissions"
+            );
+        }
+    }
+}
+
+pub fn rig_of<P: MailProvider>(policy: &str, provider: P) -> Rig<P> {
+    Rig::new(
+        engine(policy),
+        provider,
+        HostWith::ready(),
+        Sink::default(),
+        WAIT_MS,
+    )
+}
+
+/// The rig over the in-memory provider with bodies.
+pub fn rig(policy: &str) -> Rig<MemoryProvider> {
+    rig_of(policy, MemoryProvider::new(store()))
+}
+
 pub type Memory = Service<Spy<MemoryProvider>, HostWith>;
+
+/// A service whose clock and log no test looks at.
+fn plain<P: MailProvider>(
+    engine: Engine,
+    provider: P,
+    host: HostWith,
+) -> Service<Spy<P>, HostWith> {
+    Service::new(
+        engine,
+        Spy::new(provider),
+        host,
+        Setup {
+            clock: Arc::new(clock::ManualClock::new()),
+            audit: AuditLog::new(Box::new(Sink::default()) as AnyWriter),
+            approval_wait_ms: WAIT_MS,
+        },
+    )
+}
 
 pub fn service(policy: &str) -> Memory {
     with_host(policy, HostWith::ready())
 }
 
 pub fn with_host(policy: &str, host: HostWith) -> Memory {
-    Service::new(engine(policy), Spy::new(MemoryProvider::new(store())), host)
+    plain(engine(policy), MemoryProvider::new(store()), host)
 }
 
 pub fn scripted(answer: Result<SearchResult, MailError>) -> Service<Spy<Scripted>, HostWith> {
-    Service::new(
-        engine("example"),
-        Spy::new(Scripted(answer)),
-        HostWith::ready(),
-    )
+    plain(engine("example"), Scripted(answer), HostWith::ready())
 }
 
 pub fn verified() -> Caller {
     Caller::Verified(VerifiedCaller::local_endpoint())
 }
 
+/// The server of the first connection to `service`.
+pub fn server<P: MailProvider, H: Host>(service: &Service<P, H>) -> Server<'_, P, H> {
+    Server::new(service.caller_port(), CallerTag::new(1))
+}
+
 /// One line to a new server over `service`, from a verified local caller.
 pub fn send<P: MailProvider, H: Host>(service: &Service<P, H>, line: &str) -> Reply {
-    Server::new(service).handle_line(&verified(), line.as_bytes())
+    server(service).handle_line(&verified(), line.as_bytes())
+}
+
+/// One line from the verified local caller of connection `tag`.
+pub fn send_as<P: MailProvider, H: Host>(service: &Service<P, H>, tag: u64, line: &str) -> Reply {
+    Server::new(service.caller_port(), CallerTag::new(tag))
+        .handle_line(&verified(), line.as_bytes())
 }
 
 // ---------------------------------------------------------------------------------------------

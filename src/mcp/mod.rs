@@ -11,19 +11,24 @@ use std::fmt;
 use sammy_core::{Caller, ClaimedMetadata, Field, MailProvider, Operation, RawArguments, RawValue};
 use serde_json::Value;
 
-use crate::service::{CallReply, Host, Service};
+use crate::service::{Arguments, CallReply, CallerPort, CallerTag, Host};
 use wire::{Node, Shape};
 
 const PROTOCOL_KEY: &str = "io.modelcontextprotocol/protocolVersion";
 const CAPABILITIES_KEY: &str = "io.modelcontextprotocol/clientCapabilities";
 const CLIENT_KEY: &str = "io.modelcontextprotocol/clientInfo";
 
-/// The argument names, in the order a repeated one is named.
-const ARGUMENTS: [(&str, Field); 3] = [
-    ("mailbox", Field::Mailbox),
-    ("subject_contains", Field::SubjectContains),
-    ("limit", Field::Limit),
-];
+/// The argument names of a tool, in the order a repeated one is named.
+fn argument_names(operation: Operation) -> &'static [(&'static str, Field)] {
+    match operation {
+        Operation::MailRead => &[("mailbox", Field::Mailbox), ("id", Field::Id)],
+        _ => &[
+            ("mailbox", Field::Mailbox),
+            ("subject_contains", Field::SubjectContains),
+            ("limit", Field::Limit),
+        ],
+    }
+}
 
 /// The three methods.
 #[derive(Clone, Copy)]
@@ -39,9 +44,11 @@ pub const PROTOCOL_VERSION: &str = "2026-07-28";
 /// The bound on a request line, in bytes, not counting its line feed.
 pub const MAX_LINE_BYTES: usize = 1 << 20;
 
-/// Answers request lines for one service. It holds no state of a connection.
+/// Answers request lines for one connection. It holds a caller's port and the connection's
+/// tag, and nothing else: it has no way to the owner's side.
 pub struct Server<'s, P, H> {
-    service: &'s Service<P, H>,
+    port: CallerPort<'s, P, H>,
+    tag: CallerTag,
 }
 
 /// What one line is answered with. The line can hold what a provider returned, so it prints
@@ -82,11 +89,13 @@ pub enum CallClass {
     Unavailable,
     /// Any other provider failure.
     ProviderFailure,
+    /// The mailbox has no message with the identifier.
+    UnknownMessage,
 }
 
 impl CallClass {
     /// Every class.
-    pub const ALL: [CallClass; 9] = [
+    pub const ALL: [CallClass; 10] = [
         Self::Served,
         Self::UnknownTool,
         Self::InvalidRequest,
@@ -96,6 +105,7 @@ impl CallClass {
         Self::UnknownMailbox,
         Self::Unavailable,
         Self::ProviderFailure,
+        Self::UnknownMessage,
     ];
 
     /// The name a diagnostic prints.
@@ -110,15 +120,16 @@ impl CallClass {
             Self::UnknownMailbox => "unknown_mailbox",
             Self::Unavailable => "unavailable",
             Self::ProviderFailure => "provider_failure",
+            Self::UnknownMessage => "unknown_message",
         }
     }
 }
 
 impl<'s, P: MailProvider, H: Host> Server<'s, P, H> {
-    /// A server for `service`.
+    /// A server for the connection `tag`, calling through `port`.
     #[must_use]
-    pub fn new(service: &'s Service<P, H>) -> Self {
-        Self { service }
+    pub fn new(port: CallerPort<'s, P, H>, tag: CallerTag) -> Self {
+        Self { port, tag }
     }
 
     /// One line in, at most one line out. `caller` is what the connection established; nothing
@@ -202,7 +213,7 @@ impl<'s, P: MailProvider, H: Host> Server<'s, P, H> {
             }
             (Method::List | Method::Call, _) => answer(reply::tool_list(
                 id,
-                schema::tools(&self.service.visible(caller)),
+                schema::tools(&self.port.visible(caller)),
             )),
         }
     }
@@ -215,24 +226,20 @@ impl<'s, P: MailProvider, H: Host> Server<'s, P, H> {
         arguments: &[(String, Node)],
     ) -> CallReply {
         let repeated = wire::repeated_keys(arguments);
+        let call = |written| self.port.call(self.tag, caller, claimed, name, written);
         if !repeated.is_empty() {
-            // Neither occurrence is used and the core is not asked to decide. A tool the
-            // caller cannot call is still answered as one that does not exist (§5: T9 comes
-            // before T2).
-            let visible = self.service.visible(caller);
-            if !Operation::parse(name).is_some_and(|operation| visible.contains(&operation)) {
-                return CallReply::NoSuchOperation;
-            }
-            let known = |key: &String| ARGUMENTS.iter().any(|(name, _)| name == key);
+            // Neither occurrence is used and the core is not asked to decide what was sent.
+            let names = argument_names(Operation::parse(name).unwrap_or(Operation::MailSearch));
+            let known = |key: &String| names.iter().any(|(name, _)| name == key);
             let field = if arguments.iter().all(|(key, _)| known(key)) {
-                ARGUMENTS
+                names
                     .iter()
                     .find(|(name, _)| repeated.contains(name))
                     .map_or(Field::UnknownField, |(_, field)| *field)
             } else {
                 Field::UnknownField
             };
-            return CallReply::Invalid(field);
+            return call(Arguments::Repeated(field));
         }
         let mut raw = RawArguments::new();
         for (key, value) in arguments {
@@ -243,7 +250,7 @@ impl<'s, P: MailProvider, H: Host> Server<'s, P, H> {
             };
             raw.insert(key.clone(), value);
         }
-        self.service.call(caller, claimed, name, &raw)
+        call(Arguments::Written(&raw))
     }
 }
 

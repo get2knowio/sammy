@@ -1,7 +1,8 @@
 //! Sammy's deterministic in-memory mail provider, over synthetic data.
 //!
-//! It is the fake provider of the first local search: it holds a [`MemoryStore`] built from
-//! typed values and answers `mail.search` as decision 02 defines it. It reads no file and no
+//! It is the fake provider of the local interface: it holds a [`MemoryStore`] built from
+//! typed values, answers `mail.search` as decision 02 defines it and `mail.read` for one
+//! message of the authorized mailbox, and looks up a waiting read's four fields for the owner. It reads no file and no
 //! text format, opens nothing, holds no policy and decides nothing. It can be reached only
 //! through `Engine::execute`, which alone builds the [`Authorized`] value that
 //! [`MailProvider::search`] takes, after an allow decision.
@@ -88,17 +89,18 @@
 //! # }
 //! ```
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::error::Error;
 use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use sammy_core::{
-    Authorized, MailError, MailProvider, MessageSummary, SearchRequest, SearchResult,
+    Authorized, Binding, ForOwner, MailError, MailProvider, MessageBody, MessageId, MessageSummary,
+    ReadRequest, ReadResult, SearchRequest, SearchResult,
 };
 
 /// One message as the store holds it: where it lies, and the four fields a search may return.
-/// It has no body and no read state: there is nothing else to leak.
+/// It has no read state. A body, if the store has one for it, is held by the [`MemoryStore`].
 #[derive(Clone, PartialEq, Eq)]
 pub struct StoredMessage {
     account: String,
@@ -144,6 +146,8 @@ impl fmt::Debug for StoredMessage {
 pub struct MemoryStore {
     mailboxes: Vec<(String, String)>,
     messages: Vec<StoredMessage>,
+    /// By message identifier. A message with no entry has an empty body.
+    bodies: HashMap<String, String>,
 }
 
 impl MemoryStore {
@@ -171,7 +175,55 @@ impl MemoryStore {
         Ok(Self {
             mailboxes,
             messages,
+            bodies: HashMap::new(),
         })
+    }
+
+    /// Attaches bodies, replacing any the store had. Refuses a body for a message the store
+    /// lacks, and two for one message.
+    pub fn with_bodies(self, bodies: Vec<(MessageId, String)>) -> Result<Self, StoreError> {
+        let ids: HashSet<&str> = self
+            .messages
+            .iter()
+            .map(|message| message.summary.id().as_str())
+            .collect();
+        let mut attached = HashMap::new();
+        for (index, (id, body)) in bodies.into_iter().enumerate() {
+            if !ids.contains(id.as_str()) {
+                return Err(StoreError::BodyWithoutMessage { index });
+            }
+            if attached.insert(id.as_str().to_owned(), body).is_some() {
+                return Err(StoreError::RepeatedBody { index });
+            }
+        }
+        Ok(Self {
+            bodies: attached,
+            ..self
+        })
+    }
+
+    /// Whether any bodies were attached.
+    pub fn has_bodies(&self) -> bool {
+        !self.bodies.is_empty()
+    }
+
+    fn has_mailbox(&self, account: &str, mailbox: &str) -> bool {
+        self.mailboxes
+            .iter()
+            .any(|(a, m)| a == account && m == mailbox)
+    }
+
+    /// The message with this identifier among those of the bound pair, and of no other.
+    fn within(&self, binding: &Binding, id: &MessageId) -> Result<&StoredMessage, MailError> {
+        let (account, mailbox) = (binding.account(), binding.mailbox());
+        if !self.has_mailbox(account, mailbox) {
+            return Err(MailError::UnknownMailbox);
+        }
+        self.messages
+            .iter()
+            .filter(|message| message.account == account && message.mailbox == mailbox)
+            .find(|message| message.summary.id() == id)
+            .ok_or(MailError::UnknownMessage)
     }
 
     /// The (account, mailbox) pairs.
@@ -214,6 +266,16 @@ pub enum StoreError {
         /// Index into `messages`.
         index: usize,
     },
+    /// The body at this index is for a message the store lacks.
+    BodyWithoutMessage {
+        /// Index into the bodies.
+        index: usize,
+    },
+    /// The body at this index is for the message of an earlier one.
+    RepeatedBody {
+        /// Index into the bodies.
+        index: usize,
+    },
 }
 
 impl fmt::Display for StoreError {
@@ -224,6 +286,8 @@ impl fmt::Display for StoreError {
                 write!(f, "message outside the mailboxes at {index}")
             }
             Self::RepeatedMessageId { index } => write!(f, "repeated message id at {index}"),
+            Self::BodyWithoutMessage { index } => write!(f, "body without a message at {index}"),
+            Self::RepeatedBody { index } => write!(f, "repeated body at {index}"),
         }
     }
 }
@@ -240,7 +304,9 @@ impl Error for StoreError {}
 /// ```
 pub struct MemoryProvider {
     store: MemoryStore,
-    calls: AtomicU64,
+    searches: AtomicU64,
+    reads: AtomicU64,
+    previews: AtomicU64,
 }
 
 impl MemoryProvider {
@@ -249,16 +315,28 @@ impl MemoryProvider {
     pub fn new(store: MemoryStore) -> Self {
         Self {
             store,
-            calls: AtomicU64::new(0),
+            searches: AtomicU64::new(0),
+            reads: AtomicU64::new(0),
+            previews: AtomicU64::new(0),
         }
     }
 
-    /// How many times `search` has been entered.
+    /// How many times `search` or `read` has been entered. A preview is not counted here.
     pub fn calls(&self) -> u64 {
-        self.calls.load(Ordering::SeqCst)
+        self.searches.load(Ordering::SeqCst) + self.reads()
     }
 
-    /// The store, which no search changes.
+    /// How many times `read` has been entered.
+    pub fn reads(&self) -> u64 {
+        self.reads.load(Ordering::SeqCst)
+    }
+
+    /// How many times `preview` has been entered.
+    pub fn previews(&self) -> u64 {
+        self.previews.load(Ordering::SeqCst)
+    }
+
+    /// The store, which nothing the provider does changes.
     pub fn store(&self) -> &MemoryStore {
         &self.store
     }
@@ -277,16 +355,11 @@ impl fmt::Debug for MemoryProvider {
 
 impl MailProvider for MemoryProvider {
     fn search(&self, request: Authorized<'_, SearchRequest>) -> Result<SearchResult, MailError> {
-        self.calls.fetch_add(1, Ordering::SeqCst);
+        self.searches.fetch_add(1, Ordering::SeqCst);
 
         // Scope: the pair the owner's policy binds, character for character.
         let (account, mailbox) = (request.binding().account(), request.binding().mailbox());
-        if !self
-            .store
-            .mailboxes
-            .iter()
-            .any(|(a, m)| a == account && m == mailbox)
-        {
+        if !self.store.has_mailbox(account, mailbox) {
             return Err(MailError::UnknownMailbox);
         }
 
@@ -319,6 +392,32 @@ impl MailProvider for MemoryProvider {
                 .cloned()
                 .collect(),
         ))
+    }
+
+    /// The identifier is looked up only among the messages of the authorized binding.
+    fn read(&self, request: Authorized<'_, ReadRequest>) -> Result<ReadResult, MailError> {
+        self.reads.fetch_add(1, Ordering::SeqCst);
+        let message = self
+            .store
+            .within(request.binding(), request.request().id())?;
+        let body = self
+            .store
+            .bodies
+            .get(message.summary.id().as_str())
+            .cloned()
+            .unwrap_or_default();
+        Ok(ReadResult::new(
+            message.summary.clone(),
+            MessageBody::new(body),
+        ))
+    }
+
+    /// The same scope as `read`, and no body.
+    fn preview(&self, request: ForOwner<'_, ReadRequest>) -> Result<MessageSummary, MailError> {
+        self.previews.fetch_add(1, Ordering::SeqCst);
+        self.store
+            .within(request.binding(), request.request().id())
+            .map(|message| message.summary.clone())
     }
 }
 

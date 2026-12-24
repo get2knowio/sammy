@@ -126,6 +126,10 @@ pub enum Reason {
     PermissionRequired,
     /// The policy changed between the decision and the dispatch.
     PolicyChanged,
+    /// A grant was presented at or after its expiry.
+    GrantExpired,
+    /// A grant was presented with a call other than the one it is bound to.
+    GrantMismatch,
 }
 
 impl Reason {
@@ -144,6 +148,8 @@ impl Reason {
             Self::Unsupported => "unsupported",
             Self::PermissionRequired => "permission_required",
             Self::PolicyChanged => "policy_changed",
+            Self::GrantExpired => "grant_expired",
+            Self::GrantMismatch => "grant_mismatch",
         }
     }
 
@@ -157,7 +163,11 @@ impl Reason {
             | Self::OperationDenied
             | Self::OperationUnavailable => Disclosure::NoSuchOperation,
             Self::InvalidRequest(field) => Disclosure::InvalidRequest(*field),
-            Self::DeniedByRule | Self::NoMatchingRule | Self::PolicyChanged => Disclosure::Denied,
+            Self::DeniedByRule
+            | Self::NoMatchingRule
+            | Self::PolicyChanged
+            | Self::GrantExpired
+            | Self::GrantMismatch => Disclosure::Denied,
             Self::Unsupported => Disclosure::Unsupported,
             Self::PermissionRequired => Disclosure::PermissionRequired,
         }
@@ -242,6 +252,8 @@ mod tests {
                 D::PermissionRequired,
             ),
             (R::PolicyChanged, "policy_changed", D::Denied),
+            (R::GrantExpired, "grant_expired", D::Denied),
+            (R::GrantMismatch, "grant_mismatch", D::Denied),
         ];
         for (reason, code, disclosure) in table {
             assert_eq!(reason.code(), code);

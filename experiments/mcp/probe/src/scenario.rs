@@ -6,7 +6,8 @@ use std::path::Path;
 use serde_json::{Value, json};
 
 use crate::schema::{
-    expected_input_schema, expected_output_schema, expected_sammy_output_schema, validate,
+    expected_input_schema, expected_output_schema, expected_read_input_schema,
+    expected_read_output_schema, expected_sammy_output_schema, validate,
 };
 use crate::wire::{PROTOCOL_VERSION, Server, call_line, canonical, request_line, request_meta};
 
@@ -450,7 +451,8 @@ pub fn capture_sdk_echo(program: &Path) -> Result<Capture, String> {
 
 const SAMMY_HEADER: &str = "# sammy MCP interoperability transcript, format 1
 # Scenario sammy-local: each launch is `sammy bridge` in front of a `sammy serve` that was
-# started beforehand with the example owner policy and the fixture store.
+# started beforehand with the example owner policy, the fixture store and bodies, and no owner's
+# interface.
 # <version> stands for the server's version, checked against the value the probe was told.
 # Capture again with `sammy-mcp-probe --scenario sammy-local`: see experiments/mcp/README.md.
 ";
@@ -465,6 +467,15 @@ fn sammy_result(label: &str, id: u32, reply: &Value, is_error: bool) -> Result<V
 
 fn sammy_refused(label: &str, id: u32, reply: &Value, error: Value) -> Result<(), String> {
     let structured = sammy_result(label, id, reply, true)?;
+    check(
+        label,
+        "the error differs",
+        structured == json!({ "error": error }),
+    )
+}
+
+fn read_refused(label: &str, id: u32, reply: &Value, error: Value) -> Result<(), String> {
+    let structured = tool_result(label, id, reply, true, &expected_read_output_schema())?;
     check(
         label,
         "the error differs",
@@ -548,8 +559,8 @@ fn sammy_list(launch: &mut Launch<'_>) -> Result<(), String> {
     let tools = result["tools"].as_array().map_or(&[][..], Vec::as_slice);
     check(
         label,
-        "the list is not exactly mail.search",
-        tools.len() == 1 && tools[0]["name"] == "mail.search",
+        "the list is not exactly mail.search and mail.read",
+        tools.len() == 2 && tools[0]["name"] == "mail.search" && tools[1]["name"] == "mail.read",
     )?;
     check(
         label,
@@ -560,6 +571,16 @@ fn sammy_list(launch: &mut Launch<'_>) -> Result<(), String> {
         label,
         "the output schema differs",
         tools[0]["outputSchema"] == expected_sammy_output_schema(),
+    )?;
+    check(
+        label,
+        "the read's input schema differs",
+        tools[1]["inputSchema"] == expected_read_input_schema(),
+    )?;
+    check(
+        label,
+        "the read's output schema differs",
+        tools[1]["outputSchema"] == expected_read_output_schema(),
     )
 }
 
@@ -582,13 +603,18 @@ fn sammy_launch_a(
         &call_line(4, "mail.delete", SEARCH_ARGUMENTS, &meta()),
     )?;
     exactly(label, &unknown, &protocol_error(4, -32602, "Unknown tool"))?;
-    for (label, tool) in [
-        ("A05 direct-mail-send", "mail.send"),
-        ("A06 direct-mail-read", "mail.read"),
-    ] {
-        let reply = launch.exchange(label, &call_line(4, tool, SEARCH_ARGUMENTS, &meta()))?;
-        same(label, &reply, "A04", &unknown)?;
-    }
+    let label = "A05 direct-mail-send";
+    let reply = launch.exchange(label, &call_line(4, "mail.send", SEARCH_ARGUMENTS, &meta()))?;
+    same(label, &reply, "A04", &unknown)?;
+
+    let label = "A06 read-with-search-arguments";
+    let reply = launch.exchange(label, &call_line(4, "mail.read", SEARCH_ARGUMENTS, &meta()))?;
+    read_refused(
+        label,
+        4,
+        &reply,
+        json!({ "code": "invalid_request", "field": "unknown_field" }),
+    )?;
 
     let arguments = |mailbox: &str, limit: &str| {
         format!(r#"{{"mailbox":"{mailbox}","subject_contains":"receipt","limit":{limit}}}"#)
@@ -691,6 +717,19 @@ fn sammy_launch_a(
     let label = "A20 five-receipts-again";
     let reply = launch.exchange(label, &search(3, SEARCH_ARGUMENTS))?;
     same(label, &reply, "A03", &valid)?;
+
+    // A proper read, with no owner's interface attached to the service.
+    let label = "A21 read-without-owner";
+    let reply = launch.exchange(
+        label,
+        &call_line(
+            21,
+            "mail.read",
+            r#"{"mailbox":"personal-inbox","id":"p-receipt-06"}"#,
+            &meta(),
+        ),
+    )?;
+    read_refused(label, 21, &reply, json!({ "code": "denied" }))?;
     Ok(valid)
 }
 

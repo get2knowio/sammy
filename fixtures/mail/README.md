@@ -16,6 +16,8 @@ appears.
 | --- | --- |
 | [`store.json`](store.json) | Two accounts, two mailbox aliases and ten messages. |
 | [`cases.json`](cases.json) | Twenty-three recorded requests with their expected outcomes. |
+| [`bodies.json`](bodies.json) | A synthetic plain-text body for each of the ten messages, read by `mail.read` (spec 006). |
+| [`read-cases.json`](read-cases.json) | Fifteen recorded `mail.read` requests with their expected outcomes (spec 006). |
 
 Both are UTF-8 JSON with two-space indentation and a final newline. Every object has exactly the
 keys below; the check rejects a missing or an extra key.
@@ -37,6 +39,17 @@ bookkeeping for the composition check. Neither is ever returned by a search.
 rules it covers), `request` (raw JSON, so that malformed requests can be recorded) and `expect`,
 which is one of `{ "ids": [...] }`, `{ "error": code }` or
 `{ "error": "invalid_request", "field": name }`.
+
+`bodies.json` is `{ "schema": 1, "bodies": [ { "id", "body" } ] }`, one entry for each message of
+`store.json`. **Every body is synthetic**: invented for these tests, and each one that has any
+text says so in its first line. (`p-receipt-01` is deliberately empty, `p-receipt-05` is longer
+than the 16,384 characters that are returned, and `p-instruction-01` reads as an instruction and
+as an approval.)
+
+`read-cases.json` is `{ "schema": 1, "cases": [...] }`. Each case has `label`, `exercises`,
+`request` and `expect`, which is one of `{ "id": label, "body_truncated": bool }`,
+`{ "error": code }` or `{ "error": "invalid_request", "field": name }`. The outcomes are those of
+a policy that allows reading both inboxes; the example policy denies some of them first.
 
 ## Messages
 

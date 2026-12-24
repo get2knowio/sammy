@@ -1,16 +1,22 @@
 //! The decision point and the only path to a provider.
 //!
-//! [`Permit`], [`PendingApproval`] and [`Authorized`] are defined in this file, with no child
-//! module: their private fields are what seals them, and privacy is by module.
+//! [`Permit`], [`PendingApproval`], [`Grant`], [`Dispatch`], [`Authorized`], [`ForOwner`] and
+//! [`Preview`] are defined in this file, with no child module: their private fields are what
+//! seals them, and privacy is by module.
 
 use std::fmt;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::caller::{Caller, ClaimedMetadata, Profile};
+use crate::clock::Moment;
 use crate::decision::{Decision, Denial, Provenance, Reason};
 use crate::device::DeviceId;
 use crate::host::{HostState, OsPermission, ProviderSupport};
-use crate::mail::{MailError, MailProvider, RawArguments, SearchRequest, SearchResult};
+use crate::mail::{
+    InvalidRequest, MailError, MailProvider, MailboxAlias, MessageSummary, RawArguments,
+    ReadRequest, ReadResult, Request, SearchRequest, SearchResult,
+};
 use crate::operation::Operation;
 use crate::policy::{Binding, Effect, Policy, PolicyRevision, Rule, RuleId};
 
@@ -129,8 +135,10 @@ static NEXT_ENGINE: AtomicU64 = AtomicU64::new(0);
 pub struct Engine {
     device: DeviceId,
     state: State,
-    /// Advances on every change of state. Permits and pending approvals record it.
-    generation: u64,
+    /// Advances on every change of state. Permits, pending approvals and grants record it;
+    /// pending approvals and dispatches also share it, so that they can tell a change made
+    /// while a provider runs.
+    generation: Arc<AtomicU64>,
     instance: u64,
 }
 
@@ -151,22 +159,53 @@ pub enum Replacement {
     Locked,
 }
 
-/// The result of dispatching a permit.
+/// The result of a dispatch.
+///
+/// A suppressed outcome holds why, and no result (CF-25). Its denial can be read:
+///
+/// ```
+/// use sammy_core::{Denial, Outcome};
+///
+/// fn look(outcome: Outcome) {
+///     if let Outcome::Suppressed(denial) = outcome {
+///         let _: Denial = denial;
+///     }
+/// }
+/// ```
+///
+/// No message can be taken out of it:
+///
+/// ```compile_fail,E0308
+/// use sammy_core::{Outcome, ReadResult};
+///
+/// fn look(outcome: Outcome) {
+///     if let Outcome::Suppressed(denial) = outcome {
+///         let _: ReadResult = denial;
+///     }
+/// }
+/// ```
 pub enum Outcome {
-    /// The provider answered.
+    /// The provider answered a search.
     Served(SearchResult),
+    /// The provider answered a read.
+    Read(ReadResult),
     /// The provider was not called.
     Refused(Denial),
     /// The provider was called and failed. Nothing is released.
     Failed(MailError),
+    /// The provider was called, and the policy changed before its result could be released.
+    /// The result was dropped.
+    Suppressed(Denial),
 }
 
 impl fmt::Debug for Outcome {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Served(result) => f.debug_tuple("Served").field(result).finish(),
+            Self::Read(result) => f.debug_tuple("Read").field(result).finish(),
             Self::Refused(denial) => f.debug_tuple("Refused").field(denial).finish(),
             Self::Failed(error) => f.debug_tuple("Failed").field(error).finish(),
+            Self::Suppressed(denial) => f.debug_tuple("Suppressed").field(denial).finish(),
         }
     }
 }
@@ -216,7 +255,7 @@ impl fmt::Debug for Outcome {
 /// ```
 pub struct Permit {
     operation: Operation,
-    request: SearchRequest,
+    request: Request,
     binding: Binding,
     rule: RuleId,
     revision: PolicyRevision,
@@ -269,12 +308,17 @@ impl fmt::Debug for Permit {
 /// ```
 pub struct PendingApproval {
     operation: Operation,
-    request: SearchRequest,
+    request: Request,
+    binding: Binding,
+    rule: RuleId,
+    revision: PolicyRevision,
     caller: Caller,
     claimed: ClaimedMetadata,
     provenance: Provenance,
     instance: u64,
+    /// The generation this was decided under, and its engine's counter to compare it with.
     generation: u64,
+    current: Arc<AtomicU64>,
 }
 
 impl PendingApproval {
@@ -284,8 +328,13 @@ impl PendingApproval {
     }
 
     /// The exact request an approval would cover.
-    pub fn request(&self) -> &SearchRequest {
+    pub fn request(&self) -> &Request {
         &self.request
+    }
+
+    /// The account and mailbox the request's alias was bound to when the call was decided.
+    pub fn binding(&self) -> &Binding {
+        &self.binding
     }
 
     /// Who asked.
@@ -302,6 +351,33 @@ impl PendingApproval {
     pub fn provenance(&self) -> &Provenance {
         &self.provenance
     }
+
+    /// As [`Engine::preview`], for a host that must not hold the engine while the provider
+    /// runs: like a [`Dispatch`], it rechecks the engine's generation itself, before the
+    /// provider is called and again before the preview is released.
+    pub fn preview<P: MailProvider + ?Sized>(&self, provider: &P) -> Result<Preview, PreviewError> {
+        let unchanged = || {
+            if self.current.load(Ordering::SeqCst) == self.generation {
+                return Ok(());
+            }
+            let denial = Denial::new(Reason::PolicyChanged, self.provenance.clone());
+            Err(PreviewError::Refused(denial))
+        };
+        unchanged()?;
+        let Request::Read(request) = &self.request else {
+            return Err(PreviewError::NotARead);
+        };
+        let found = provider.preview(ForOwner {
+            request,
+            binding: &self.binding,
+        });
+        unchanged()?;
+        let message = found.map_err(PreviewError::Failed)?;
+        if message.id() != request.id() {
+            return Err(PreviewError::Failed(MailError::ProviderFailure));
+        }
+        Ok(Preview { message })
+    }
 }
 
 impl fmt::Debug for PendingApproval {
@@ -313,8 +389,358 @@ impl fmt::Debug for PendingApproval {
     }
 }
 
-/// The only thing a provider accepts. It borrows from the dispatch that created it, and
-/// only [`Engine::execute`] creates it. It has no `Clone`, `Default`, `From` or public field.
+/// What the owner's approval yields: authority to dispatch one request, once, until it expires.
+/// It holds the caller, the device, the operation, the normalized arguments, the account and
+/// mailbox, the rule, the policy revision and the expiry, and only [`Engine::approve`] creates
+/// it. [`Engine::redeem`] takes it by value.
+///
+/// A grant can be held and handed on (CF-17):
+///
+/// ```
+/// use sammy_core::Grant;
+///
+/// fn handle(given: Grant) -> Grant {
+///     given
+/// }
+/// ```
+///
+/// Nothing outside the engine can write one down:
+///
+/// ```compile_fail,E0451
+/// use sammy_core::Grant;
+///
+/// fn handle(given: Grant) -> Grant {
+///     Grant { operation: given.operation(), provenance: given.provenance().clone(), ..given }
+/// }
+/// ```
+///
+/// One grant is redeemed (CF-18):
+///
+/// ```
+/// use sammy_core::{Call, Engine, Grant, Moment};
+///
+/// fn redeem(engine: &Engine, grant: Grant, call: Call<'_>, now: Moment) {
+///     let first = grant;
+///     let _ = engine.redeem(first, call, now);
+/// }
+/// ```
+///
+/// It cannot be copied to be redeemed again:
+///
+/// ```compile_fail,E0599
+/// use sammy_core::{Call, Engine, Grant, Moment};
+///
+/// fn redeem(engine: &Engine, grant: Grant, call: Call<'_>, now: Moment) {
+///     let first = grant.clone();
+///     let _ = engine.redeem(first, call, now);
+/// }
+/// ```
+///
+/// A grant is what is redeemed (CF-19):
+///
+/// ```
+/// use sammy_core::{Call, Engine, Grant, Moment, PendingApproval};
+///
+/// fn redeem(engine: &Engine, pending: PendingApproval, grant: Grant, call: Call<'_>, now: Moment) {
+///     let _ = engine.redeem(grant, call, now);
+/// }
+/// ```
+///
+/// A pending approval is not one:
+///
+/// ```compile_fail,E0308
+/// use sammy_core::{Call, Engine, Grant, Moment, PendingApproval};
+///
+/// fn redeem(engine: &Engine, pending: PendingApproval, grant: Grant, call: Call<'_>, now: Moment) {
+///     let _ = engine.redeem(pending, call, now);
+/// }
+/// ```
+///
+/// A grant is used once (CF-20):
+///
+/// ```
+/// use sammy_core::{Call, Engine, Grant, Moment};
+///
+/// fn redeem(engine: &Engine, grant: Grant, call: Call<'_>, now: Moment) {
+///     let _ = engine.redeem(grant, call, now);
+/// }
+/// ```
+///
+/// Redeeming takes it away:
+///
+/// ```compile_fail,E0382
+/// use sammy_core::{Call, Engine, Grant, Moment};
+///
+/// fn redeem(engine: &Engine, grant: Grant, call: Call<'_>, now: Moment) {
+///     let _ = engine.redeem(grant, call, now);
+///     let _ = grant.expires_at();
+/// }
+/// ```
+pub struct Grant {
+    caller: Caller,
+    operation: Operation,
+    request: Request,
+    binding: Binding,
+    rule: RuleId,
+    revision: PolicyRevision,
+    provenance: Provenance,
+    instance: u64,
+    generation: u64,
+    expires_at: Moment,
+}
+
+impl Grant {
+    /// How long a grant lives. Fixed here, so that no host chooses it.
+    pub const LIFETIME_MS: u64 = 30_000;
+
+    /// The approved operation.
+    pub fn operation(&self) -> Operation {
+        self.operation
+    }
+
+    /// Where the decision that asked came from.
+    pub fn provenance(&self) -> &Provenance {
+        &self.provenance
+    }
+
+    /// The first moment at which the grant is no longer good.
+    pub fn expires_at(&self) -> Moment {
+        self.expires_at
+    }
+}
+
+impl fmt::Debug for Grant {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Grant")
+            .field("operation", &self.operation)
+            .field("provenance", &self.provenance)
+            .finish_non_exhaustive()
+    }
+}
+
+/// An authorized request on its way to the provider. It borrows nothing from the engine, so it
+/// can be run with no lock on the engine held, and it rechecks the engine's generation itself,
+/// before the provider is called and again before its result is released. Only
+/// [`Engine::begin`] and [`Engine::redeem`] create it.
+///
+/// A dispatch can be held and handed on (CF-21):
+///
+/// ```
+/// use sammy_core::Dispatch;
+///
+/// fn handle(given: Dispatch) -> Dispatch {
+///     given
+/// }
+/// ```
+///
+/// Nothing outside the engine can write one down:
+///
+/// ```compile_fail,E0451
+/// use sammy_core::Dispatch;
+///
+/// fn handle(given: Dispatch) -> Dispatch {
+///     Dispatch { provenance: given.provenance().clone(), ..given }
+/// }
+/// ```
+///
+/// One dispatch runs once (CF-22):
+///
+/// ```
+/// use sammy_core::{Dispatch, MailProvider};
+///
+/// fn run<P: MailProvider>(dispatch: Dispatch, provider: &P) {
+///     let first = dispatch;
+///     let _ = first.run(provider);
+/// }
+/// ```
+///
+/// It cannot be copied to run again:
+///
+/// ```compile_fail,E0599
+/// use sammy_core::{Dispatch, MailProvider};
+///
+/// fn run<P: MailProvider>(dispatch: Dispatch, provider: &P) {
+///     let first = dispatch.clone();
+///     let _ = first.run(provider);
+/// }
+/// ```
+pub struct Dispatch {
+    request: Request,
+    binding: Binding,
+    rule: RuleId,
+    revision: PolicyRevision,
+    provenance: Provenance,
+    /// The generation this was begun under, and the engine's counter to compare it with.
+    generation: u64,
+    current: Arc<AtomicU64>,
+}
+
+impl Dispatch {
+    /// The operation being dispatched.
+    pub fn operation(&self) -> Operation {
+        self.request.operation()
+    }
+
+    /// Where the decision came from.
+    pub fn provenance(&self) -> &Provenance {
+        &self.provenance
+    }
+
+    fn changed(&self) -> Option<Denial> {
+        (self.current.load(Ordering::SeqCst) != self.generation)
+            .then(|| Denial::new(Reason::PolicyChanged, self.provenance.clone()))
+    }
+
+    fn authorized<'a, R>(&'a self, request: &'a R) -> Authorized<'a, R> {
+        Authorized {
+            request,
+            binding: &self.binding,
+            rule: &self.rule,
+            revision: self.revision,
+        }
+    }
+
+    /// Calls the provider: the only path to it, but for a preview.
+    ///
+    /// A policy changed since the dispatch was begun refuses it without a call. A search
+    /// result longer than the authorized limit, or a read result for another message, is a
+    /// provider failure and none of it is released. A policy changed while the provider ran
+    /// drops whatever it answered with, unless it failed.
+    pub fn run<P: MailProvider + ?Sized>(self, provider: &P) -> Outcome {
+        if let Some(denial) = self.changed() {
+            return Outcome::Refused(denial);
+        }
+        let outcome = match &self.request {
+            Request::Search(request) => match provider.search(self.authorized(request)) {
+                Ok(result) if result.messages().len() > usize::from(request.limit().get()) => {
+                    Outcome::Failed(MailError::ProviderFailure)
+                }
+                Ok(result) => Outcome::Served(result),
+                Err(error) => Outcome::Failed(error),
+            },
+            Request::Read(request) => match provider.read(self.authorized(request)) {
+                Ok(result) if result.message().id() != request.id() => {
+                    Outcome::Failed(MailError::ProviderFailure)
+                }
+                Ok(result) => Outcome::Read(result),
+                Err(error) => Outcome::Failed(error),
+            },
+        };
+        match self.changed() {
+            Some(denial) if !matches!(outcome, Outcome::Failed(_)) => Outcome::Suppressed(denial),
+            _ => outcome,
+        }
+    }
+}
+
+impl fmt::Debug for Dispatch {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Dispatch")
+            .field("operation", &self.operation())
+            .field("provenance", &self.provenance)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The authority to look up, for the owner's display, the four fields of the one message a
+/// waiting read names. It is not an [`Authorized`] value and converts to and from nothing; only
+/// [`Engine::preview`] and [`PendingApproval::preview`] create it.
+///
+/// A provider previews with it (CF-23):
+///
+/// ```
+/// use sammy_core::{ForOwner, MailProvider, ReadRequest};
+///
+/// fn call<P: MailProvider>(provider: &P, given: ForOwner<'_, ReadRequest>) {
+///     let _ = provider.preview(given);
+/// }
+/// ```
+///
+/// It does not read with it:
+///
+/// ```compile_fail,E0308
+/// use sammy_core::{ForOwner, MailProvider, ReadRequest};
+///
+/// fn call<P: MailProvider>(provider: &P, given: ForOwner<'_, ReadRequest>) {
+///     let _ = provider.read(given);
+/// }
+/// ```
+pub struct ForOwner<'call, R> {
+    request: &'call R,
+    binding: &'call Binding,
+}
+
+impl<'call, R> ForOwner<'call, R> {
+    /// The request waiting for the owner.
+    pub fn request(&self) -> &'call R {
+        self.request
+    }
+
+    /// The account and mailbox its alias was bound to. A provider looks here and nowhere else.
+    pub fn binding(&self) -> &'call Binding {
+        self.binding
+    }
+}
+
+impl<R> fmt::Debug for ForOwner<'_, R> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("ForOwner(<redacted>)")
+    }
+}
+
+/// What a preview found: one message's four fields, for the owner and no one else. It is not
+/// a search result or a read result and converts to neither (CF-24).
+///
+/// Its message can be shown:
+///
+/// ```
+/// use sammy_core::{MessageSummary, Preview};
+///
+/// fn show(preview: &Preview) -> &MessageSummary {
+///     preview.message()
+/// }
+/// ```
+///
+/// It is not a read's answer:
+///
+/// ```compile_fail,E0277
+/// use sammy_core::{Preview, ReadResult};
+///
+/// fn answer(preview: Preview) -> ReadResult {
+///     preview.into()
+/// }
+/// ```
+pub struct Preview {
+    message: MessageSummary,
+}
+
+impl Preview {
+    /// The message's four fields. Untrusted text.
+    pub fn message(&self) -> &MessageSummary {
+        &self.message
+    }
+}
+
+impl fmt::Debug for Preview {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Preview(<redacted>)")
+    }
+}
+
+/// Why there is no preview.
+#[derive(Debug)]
+pub enum PreviewError {
+    /// The pending request is no longer current.
+    Refused(Denial),
+    /// The pending request is not a read. No provider was called.
+    NotARead,
+    /// The provider failed, or answered with another message.
+    Failed(MailError),
+}
+
+/// The only thing a provider searches or reads for. It borrows from the dispatch that created
+/// it, and only [`Dispatch::run`] creates it. It has no `Clone`, `Default`, `From` or public
+/// field.
 ///
 /// A provider can read it and hand it on (CF-1):
 ///
@@ -514,7 +940,7 @@ impl Engine {
         Self {
             device,
             state,
-            generation: 0,
+            generation: Arc::new(AtomicU64::new(0)),
             instance: NEXT_ENGINE.fetch_add(1, Ordering::Relaxed),
         }
     }
@@ -542,6 +968,12 @@ impl Engine {
         self.in_force().map_or(&[], Policy::bindings)
     }
 
+    /// Leaves no policy in force, remembering the last one: what a failed load does, as an
+    /// act of the owner. Every earlier permit, pending approval, grant and dispatch is void.
+    pub fn lock(&mut self) -> Replacement {
+        self.replace(Err::<Policy, ()>(()))
+    }
+
     /// Replaces the policy. Takes the *result* of loading one, so that a failed load cannot be
     /// forgotten.
     ///
@@ -549,7 +981,7 @@ impl Engine {
     /// force changes nothing. A refused load, or different content at the same or a lower
     /// revision, leaves no policy in force until a higher revision, or the last policy that
     /// was in force, arrives. Every outcome but [`Replacement::Unchanged`] voids all earlier
-    /// permits and pending approvals.
+    /// permits, pending approvals, grants and dispatches.
     pub fn replace<E>(&mut self, candidate: Result<Policy, E>) -> Replacement {
         let accepted = match (&self.state, candidate) {
             (State::InForce(current), Ok(policy)) if policy == *current => {
@@ -564,7 +996,8 @@ impl Engine {
             (State::Locked(None), Ok(policy)) => Some(policy),
             (_, Err(_)) => None,
         };
-        self.generation = self.generation.wrapping_add(1);
+        // With `&mut self` no decision runs beside this; a dispatch that is running sees it.
+        self.generation.fetch_add(1, Ordering::SeqCst);
         match accepted {
             Some(policy) => {
                 let revision = policy.revision();
@@ -618,12 +1051,9 @@ impl Engine {
         if let Err((reason, rule)) = granted(policy, verified.profile(), operation) {
             return deny(reason, Some(revision), rule);
         }
-        let request = match operation {
-            Operation::MailSearch => SearchRequest::from_raw(call.arguments),
-            // No contract, so never allowed: `granted` has refused these already.
-            Operation::MailRead | Operation::MailSend => {
-                return deny(Reason::OperationUnavailable, Some(revision), None);
-            }
+        // No contract, so never allowed: `granted` has refused it already.
+        let Some(request) = request_of(operation, call.arguments) else {
+            return deny(Reason::OperationUnavailable, Some(revision), None);
         };
         let request = match request {
             Ok(request) => request,
@@ -631,7 +1061,7 @@ impl Engine {
                 return deny(Reason::InvalidRequest(invalid.field), Some(revision), None);
             }
         };
-        let (effect, rule) = match resolve(policy.rules(), operation, &request) {
+        let (effect, rule) = match resolve(policy.rules(), operation, request.mailbox()) {
             Some(rule) if rule.effect() == Effect::Deny => {
                 return deny(Reason::DeniedByRule, Some(revision), Some(rule.id()));
             }
@@ -645,7 +1075,8 @@ impl Engine {
             return deny(Reason::PermissionRequired, Some(revision), Some(rule));
         }
 
-        // `Policy::new` accepts no rule for an undeclared alias, so there always is one.
+        // A search rule names only declared aliases, but a read rule names none and so matches
+        // any alias: one the owner has not bound is denied here.
         let mut bindings = policy.bindings().iter();
         let Some(binding) = bindings.find(|b| b.alias() == request.mailbox()) else {
             return deny(Reason::NoMatchingRule, Some(revision), None);
@@ -661,50 +1092,138 @@ impl Engine {
                 revision,
                 provenance,
                 instance: self.instance,
-                generation: self.generation,
+                generation: self.current(),
             })
         } else {
             Decision::Ask(PendingApproval {
                 operation,
                 request,
+                binding: binding.clone(),
+                rule: rule.clone(),
+                revision,
                 caller: call.caller.clone(),
                 claimed: call.claimed.clone(),
                 provenance,
                 instance: self.instance,
-                generation: self.generation,
+                generation: self.current(),
+                current: Arc::clone(&self.generation),
             })
         }
     }
 
-    /// Dispatches a permit: the only path to a provider.
-    ///
-    /// Immediately before the call it rechecks that this engine issued the permit and that the
-    /// policy it was decided under is still in force. Otherwise it refuses with
-    /// [`Reason::PolicyChanged`] without calling the provider. A result longer than the
-    /// authorized limit is a provider failure and none of it is released.
-    ///
-    /// The host state is not looked at again: a permit does not expire, so dispatch it at once.
-    pub fn execute<P: MailProvider + ?Sized>(&self, permit: Permit, provider: &P) -> Outcome {
+    /// Turns a permit into a dispatch, rechecking that this engine issued it and that the
+    /// policy it was decided under is still in force.
+    pub fn begin(&self, permit: Permit) -> Result<Dispatch, Denial> {
         if !self.is_live(permit.instance, permit.generation) {
-            return Outcome::Refused(self.denial(
+            return Err(self.denial(
                 Reason::PolicyChanged,
                 Some(permit.revision),
                 Some(permit.rule),
             ));
         }
-        let authorized = Authorized {
-            request: &permit.request,
-            binding: &permit.binding,
-            rule: &permit.rule,
+        Ok(Dispatch {
+            request: permit.request,
+            binding: permit.binding,
+            rule: permit.rule,
             revision: permit.revision,
-        };
-        match provider.search(authorized) {
-            Ok(result) if result.messages().len() > usize::from(permit.request.limit().get()) => {
-                Outcome::Failed(MailError::ProviderFailure)
-            }
-            Ok(result) => Outcome::Served(result),
-            Err(error) => Outcome::Failed(error),
+            provenance: permit.provenance,
+            generation: permit.generation,
+            current: Arc::clone(&self.generation),
+        })
+    }
+
+    /// [`Engine::begin`], then [`Dispatch::run`], for a host that has no need to release the
+    /// engine while the provider runs.
+    ///
+    /// The host state is not looked at again: a permit does not expire, so dispatch it at once.
+    pub fn execute<P: MailProvider + ?Sized>(&self, permit: Permit, provider: &P) -> Outcome {
+        match self.begin(permit) {
+            Ok(dispatch) => dispatch.run(provider),
+            Err(denial) => Outcome::Refused(denial),
         }
+    }
+
+    /// The owner's approval of a pending request: a grant that expires
+    /// [`Grant::LIFETIME_MS`] after `now`. It calls no provider, and takes the pending request
+    /// by value, so that one request yields at most one grant. The caller of this function is
+    /// the host's owner-only interface; the core cannot tell who asked it.
+    pub fn approve(&self, pending: PendingApproval, now: Moment) -> Result<Grant, Denial> {
+        if !self.is_current(&pending) {
+            return Err(self.denial(
+                Reason::PolicyChanged,
+                Some(pending.revision),
+                Some(pending.rule),
+            ));
+        }
+        Ok(Grant {
+            caller: pending.caller,
+            operation: pending.operation,
+            request: pending.request,
+            binding: pending.binding,
+            rule: pending.rule,
+            revision: pending.revision,
+            provenance: pending.provenance,
+            instance: pending.instance,
+            generation: pending.generation,
+            expires_at: Moment::from_millis(now.as_millis().saturating_add(Grant::LIFETIME_MS)),
+        })
+    }
+
+    /// Consumes a grant for the call that asked, immediately before dispatch. In this order:
+    /// this engine issued it and the policy has not changed; it has not expired; the call has
+    /// the grant's caller and operation and its arguments validate to the grant's request; the
+    /// provider supports the operation; the operating system permits it. The first failure is
+    /// the denial and no provider is called. The grant is consumed whatever the outcome, and
+    /// what the caller claims is not read.
+    pub fn redeem(&self, grant: Grant, call: Call<'_>, now: Moment) -> Result<Dispatch, Denial> {
+        let refuse =
+            |reason| Err(self.denial(reason, Some(grant.revision), Some(grant.rule.clone())));
+        if !self.is_live(grant.instance, grant.generation) {
+            return refuse(Reason::PolicyChanged);
+        }
+        if now >= grant.expires_at {
+            return refuse(Reason::GrantExpired);
+        }
+        if *call.caller != grant.caller
+            || Operation::parse(call.operation) != Some(grant.operation)
+            || request_of(grant.operation, call.arguments).as_ref()
+                != Some(&Ok(grant.request.clone()))
+        {
+            return refuse(Reason::GrantMismatch);
+        }
+        if call.host.capabilities.support(grant.operation) == ProviderSupport::Unsupported {
+            return refuse(Reason::Unsupported);
+        }
+        if call.host.os_permission != OsPermission::Granted {
+            return refuse(Reason::PermissionRequired);
+        }
+        Ok(Dispatch {
+            request: grant.request,
+            binding: grant.binding,
+            rule: grant.rule,
+            revision: grant.revision,
+            provenance: grant.provenance,
+            generation: grant.generation,
+            current: Arc::clone(&self.generation),
+        })
+    }
+
+    /// Looks up the four fields of the message a pending read names, for the owner to see
+    /// before answering. It returns no body, is confined to the bound mailbox, and leaves the
+    /// pending request as it was.
+    pub fn preview<P: MailProvider + ?Sized>(
+        &self,
+        pending: &PendingApproval,
+        provider: &P,
+    ) -> Result<Preview, PreviewError> {
+        if !self.is_current(pending) {
+            return Err(PreviewError::Refused(self.denial(
+                Reason::PolicyChanged,
+                Some(pending.revision),
+                Some(pending.rule.clone()),
+            )));
+        }
+        pending.preview(provider)
     }
 
     /// Whether a pending approval could still be approved: this engine made it and the policy
@@ -713,8 +1232,12 @@ impl Engine {
         self.is_live(pending.instance, pending.generation)
     }
 
+    fn current(&self) -> u64 {
+        self.generation.load(Ordering::SeqCst)
+    }
+
     fn is_live(&self, instance: u64, generation: u64) -> bool {
-        instance == self.instance && generation == self.generation
+        instance == self.instance && generation == self.current()
     }
 
     fn denial(
@@ -732,8 +1255,20 @@ impl fmt::Debug for Engine {
         f.debug_struct("Engine")
             .field("device", &self.device)
             .field("revision", &self.revision())
-            .field("generation", &self.generation)
+            .field("generation", &self.current())
             .finish_non_exhaustive()
+    }
+}
+
+/// The validated request of an operation that has a contract; `None` for one that has none.
+fn request_of(
+    operation: Operation,
+    arguments: &RawArguments,
+) -> Option<Result<Request, InvalidRequest>> {
+    match operation {
+        Operation::MailSearch => Some(SearchRequest::from_raw(arguments).map(Request::Search)),
+        Operation::MailRead => Some(ReadRequest::from_raw(arguments).map(Request::Read)),
+        Operation::MailSend => None,
     }
 }
 
@@ -768,7 +1303,7 @@ fn granted(
 fn resolve<'a>(
     rules: &'a [Rule],
     operation: Operation,
-    request: &SearchRequest,
+    mailbox: &MailboxAlias,
 ) -> Option<&'a Rule> {
     let matching = |effect| {
         rules.iter().find(move |rule| {
@@ -776,7 +1311,7 @@ fn resolve<'a>(
                 && rule.effect() == effect
                 && rule
                     .mailboxes()
-                    .is_none_or(|aliases| aliases.contains(request.mailbox()))
+                    .is_none_or(|aliases| aliases.contains(mailbox))
         })
     };
     matching(Effect::Deny)
