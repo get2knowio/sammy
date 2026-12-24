@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/get2knowio/sammy/compare/v0.2.0...v0.3.0) (2026-12-24)
+
+
+### Features
+
+* **mail:** add an Apple Mail search provider, native support unverified (spec 007) ([#73](https://github.com/get2knowio/sammy/issues/73)) ([55dbf72](https://github.com/get2knowio/sammy/commit/55dbf726c44b43294a7879eec9081f79267099eb))
+
 ## [0.2.0](https://github.com/get2knowio/sammy/compare/v0.1.0...v0.2.0) (2026-12-24)
 
 
