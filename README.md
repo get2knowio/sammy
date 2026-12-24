@@ -7,8 +7,10 @@
 <!-- /Badges -->
 
 > **Status:** project brief. The architecture is agreed; validation is pending.
-> Nothing below has been built or tested yet. The repository currently holds
-> the Rust scaffold and the spec-driven workflow that will build it.
+> None of the product described below has been built or tested yet. The
+> repository holds the Rust scaffold, the spec-driven workflow that will build
+> it, the first design decisions (`docs/decisions/`, awaiting the maintainer's
+> acceptance), and synthetic mail fixtures with a contract test.
 
 Sammy is a local [MCP](https://modelcontextprotocol.io/specification/) server
 written in Rust. It lets you choose which actions an AI agent can take on your
@@ -24,7 +26,8 @@ while native adapters handle the work on each machine.
 
 ## What the owner controls
 
-An example policy for one assistant:
+An example policy. Local clients cannot be told apart, so they all share one
+local profile:
 
 | Tool | Decision | Scope |
 | --- | --- | --- |
@@ -34,7 +37,7 @@ An example policy for one assistant:
 | Everything else | Deny by default | Includes attachments, arbitrary scripts, shell access and desktop control. |
 
 A menu bar or system tray app could let the owner review requests, see recent
-decisions and revoke an agent's access immediately.
+decisions and revoke access immediately.
 
 ## Two ways to reach the same tools
 
@@ -47,17 +50,20 @@ call.
 | Local | MCP client → Sammy on the same device → native adapter | Can the owner protect policy and approval controls from the calling process? |
 | Federated | Remote MCP client → gateway → paired Sammy device → native adapter | Can the device verify the caller, reject stale requests and revoke access while connected? |
 
-**Proposed connections.** Start with stdio for local clients. If the client
-controls the server process, place sensitive decisions in an owner-managed
-service. For federation, test Streamable HTTP at the gateway and a separate
-authenticated outbound connection initiated by the device. The laptop needs no
-public listening port, and local work should continue when the gateway is down.
+**Proposed connections.** Local clients launch a stdio relay that decides
+nothing. It forwards each request to an owner-managed service, which the client
+does not start and which makes every decision
+([decision 01](docs/decisions/01-trust.md)). For federation, test Streamable
+HTTP at the gateway and a separate authenticated outbound connection initiated
+by the device. The laptop needs no public listening port, and local work should
+continue when the gateway is down.
 
 **Four separate checks** determine what a caller can do:
 
 1. The adapter must support the operation.
 2. The OS must permit it.
-3. The owner's policy must cover the verified caller and arguments.
+3. The owner's policy must cover the arguments and the profile the call arrives
+   under: the shared local one, or that of a paired gateway.
 4. Any required approval must still be valid.
 
 A gateway may restrict access further. Discovering a tool grants no authority
@@ -67,8 +73,8 @@ to run it.
 
 1. **MCP server.** Uses the identity verified by the local service or paired
    connection, and ignores agent names supplied as tool arguments. It
-   advertises the tools available to that client and validates every call,
-   including direct calls to hidden tools.
+   advertises the tools that connection's profile allows and validates every
+   call, including direct calls to hidden tools.
 2. **Policy engine.** Checks the tool, account, resource and arguments, and
    denies unknown requests. If approval is required, Sammy binds it to the
    exact request and checks for revocation before execution.
@@ -101,9 +107,10 @@ independent shell access or desktop control could bypass those rules. Run
 adapters with the minimum OS privileges available and isolate agents from
 alternate access paths.
 
-**First design question.** If two agents share one MCP client, can that client
-reliably distinguish them? Until it can, permissions apply to the verified
-client connection and both agents are treated as sharing its privileges.
+**First design question.** Can Sammy tell two agents, or two local clients,
+apart? [Decision 01](docs/decisions/01-trust.md) says no. All local clients
+share one local profile, and all callers through one paired gateway share one
+remote profile.
 
 ## Roadmap
 
@@ -188,7 +195,7 @@ no `plan.md` yet; its repo profile is `.claude/speckit-next.json`.
 | Precedent | Lesson for Sammy |
 | --- | --- |
 | [Grok Bot local execution](https://docs.grok.com/grok-bot/security/approvals-and-auto-review#local-execution) and [mobile capabilities](https://docs.grok.com/grok-bot/mobile) | A cloud bot can delegate work to a desktop with separate approvals. The public docs describe behavior without specifying the desktop wire protocol. |
-| [OpenClaw handshake](https://docs.openclaw.ai/gateway/protocol/handshake) and [node hosts](https://docs.openclaw.ai/nodes/node-host) | Device pairing, and the distinction between supported categories, commands and current permissions. Keep the local decision independent of gateway policy. |
+| [OpenClaw handshake](https://docs.openclaw.ai/gateway/protocol/handshake) and [node hosts](https://docs.openclaw.ai/nodes/node-host) | Device pairing, and the distinction between supported categories, commands and current permissions. Its docs treat a gateway and its nodes as one trust domain, so it is not a precedent for a local decision the gateway cannot override; that is Sammy's own requirement. |
 | [Claude Code Remote Control](https://code.claude.com/docs/en/remote-control) | A local session can receive work through outbound connections. |
 | [MCP specification](https://modelcontextprotocol.io/specification/) | Reuse `tools/list` and `tools/call`; verify SDK compatibility. |
 | [Windows On-device Agent Registry](https://learn.microsoft.com/en-us/windows/ai/mcp/overview) and [Apple App Intents](https://developer.apple.com/documentation/appintents) | OS discovery, consent and structured actions. Verify actual mail access separately on each platform. |

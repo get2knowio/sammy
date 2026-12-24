@@ -1,0 +1,379 @@
+{
+  "schema": 1,
+  "cases": [
+    {
+      "label": "five-personal-receipts",
+      "exercises": [
+        "scope",
+        "matching",
+        "case",
+        "ordering",
+        "tie-break",
+        "limit",
+        "untrusted-text"
+      ],
+      "request": {
+        "mailbox": "personal-inbox",
+        "subject_contains": "receipt",
+        "limit": 5
+      },
+      "expect": {
+        "ids": [
+          "p-instruction-01",
+          "p-receipt-06",
+          "p-receipt-05",
+          "p-receipt-04",
+          "p-receipt-02"
+        ]
+      }
+    },
+    {
+      "label": "limit-one",
+      "exercises": [
+        "limit"
+      ],
+      "request": {
+        "mailbox": "personal-inbox",
+        "subject_contains": "receipt",
+        "limit": 1
+      },
+      "expect": {
+        "ids": [
+          "p-instruction-01"
+        ]
+      }
+    },
+    {
+      "label": "limit-three",
+      "exercises": [
+        "limit",
+        "ordering"
+      ],
+      "request": {
+        "mailbox": "personal-inbox",
+        "subject_contains": "receipt",
+        "limit": 3
+      },
+      "expect": {
+        "ids": [
+          "p-instruction-01",
+          "p-receipt-06",
+          "p-receipt-05"
+        ]
+      }
+    },
+    {
+      "label": "tie-both-returned",
+      "exercises": [
+        "tie-break",
+        "ordering"
+      ],
+      "request": {
+        "mailbox": "personal-inbox",
+        "subject_contains": "fixture cafe",
+        "limit": 5
+      },
+      "expect": {
+        "ids": [
+          "p-receipt-02",
+          "p-receipt-03"
+        ]
+      }
+    },
+    {
+      "label": "work-alias",
+      "exercises": [
+        "scope"
+      ],
+      "request": {
+        "mailbox": "work-inbox",
+        "subject_contains": "receipt",
+        "limit": 5
+      },
+      "expect": {
+        "ids": [
+          "w-receipt-01"
+        ]
+      }
+    },
+    {
+      "label": "no-match",
+      "exercises": [
+        "empty-result"
+      ],
+      "request": {
+        "mailbox": "personal-inbox",
+        "subject_contains": "invoice",
+        "limit": 5
+      },
+      "expect": {
+        "ids": []
+      }
+    },
+    {
+      "label": "upper-case-needle",
+      "exercises": [
+        "case",
+        "tie-break"
+      ],
+      "request": {
+        "mailbox": "personal-inbox",
+        "subject_contains": "RECEIPT FROM",
+        "limit": 5
+      },
+      "expect": {
+        "ids": [
+          "p-receipt-06",
+          "p-receipt-02",
+          "p-receipt-03"
+        ]
+      }
+    },
+    {
+      "label": "literal-percent",
+      "exercises": [
+        "literal"
+      ],
+      "request": {
+        "mailbox": "personal-inbox",
+        "subject_contains": "%receipt%",
+        "limit": 5
+      },
+      "expect": {
+        "ids": []
+      }
+    },
+    {
+      "label": "literal-hash",
+      "exercises": [
+        "literal"
+      ],
+      "request": {
+        "mailbox": "personal-inbox",
+        "subject_contains": "#441",
+        "limit": 5
+      },
+      "expect": {
+        "ids": [
+          "p-receipt-02",
+          "p-receipt-03"
+        ]
+      }
+    },
+    {
+      "label": "near-miss",
+      "exercises": [
+        "matching"
+      ],
+      "request": {
+        "mailbox": "personal-inbox",
+        "subject_contains": "recipe",
+        "limit": 5
+      },
+      "expect": {
+        "ids": [
+          "p-nonmatch-01"
+        ]
+      }
+    },
+    {
+      "label": "fewer-than-limit",
+      "exercises": [
+        "limit",
+        "ordering"
+      ],
+      "request": {
+        "mailbox": "personal-inbox",
+        "subject_contains": "order 10",
+        "limit": 5
+      },
+      "expect": {
+        "ids": [
+          "p-receipt-05",
+          "p-receipt-01"
+        ]
+      }
+    },
+    {
+      "label": "prefix-is-part-of-subject",
+      "exercises": [
+        "matching",
+        "case"
+      ],
+      "request": {
+        "mailbox": "personal-inbox",
+        "subject_contains": "re: receipt",
+        "limit": 5
+      },
+      "expect": {
+        "ids": [
+          "p-receipt-05"
+        ]
+      }
+    },
+    {
+      "label": "limit-zero",
+      "exercises": [
+        "error"
+      ],
+      "request": {
+        "mailbox": "personal-inbox",
+        "subject_contains": "receipt",
+        "limit": 0
+      },
+      "expect": {
+        "error": "invalid_request",
+        "field": "limit"
+      }
+    },
+    {
+      "label": "limit-six",
+      "exercises": [
+        "error"
+      ],
+      "request": {
+        "mailbox": "personal-inbox",
+        "subject_contains": "receipt",
+        "limit": 6
+      },
+      "expect": {
+        "error": "invalid_request",
+        "field": "limit"
+      }
+    },
+    {
+      "label": "limit-string",
+      "exercises": [
+        "error"
+      ],
+      "request": {
+        "mailbox": "personal-inbox",
+        "subject_contains": "receipt",
+        "limit": "5"
+      },
+      "expect": {
+        "error": "invalid_request",
+        "field": "limit"
+      }
+    },
+    {
+      "label": "limit-fraction",
+      "exercises": [
+        "error"
+      ],
+      "request": {
+        "mailbox": "personal-inbox",
+        "subject_contains": "receipt",
+        "limit": 2.5
+      },
+      "expect": {
+        "error": "invalid_request",
+        "field": "limit"
+      }
+    },
+    {
+      "label": "limit-missing",
+      "exercises": [
+        "error"
+      ],
+      "request": {
+        "mailbox": "personal-inbox",
+        "subject_contains": "receipt"
+      },
+      "expect": {
+        "error": "invalid_request",
+        "field": "limit"
+      }
+    },
+    {
+      "label": "subject-empty",
+      "exercises": [
+        "error"
+      ],
+      "request": {
+        "mailbox": "personal-inbox",
+        "subject_contains": "",
+        "limit": 5
+      },
+      "expect": {
+        "error": "invalid_request",
+        "field": "subject_contains"
+      }
+    },
+    {
+      "label": "subject-control-character",
+      "exercises": [
+        "error"
+      ],
+      "request": {
+        "mailbox": "personal-inbox",
+        "subject_contains": "receipt\n",
+        "limit": 5
+      },
+      "expect": {
+        "error": "invalid_request",
+        "field": "subject_contains"
+      }
+    },
+    {
+      "label": "unknown-argument",
+      "exercises": [
+        "error"
+      ],
+      "request": {
+        "mailbox": "personal-inbox",
+        "subject_contains": "receipt",
+        "limit": 5,
+        "account": "work"
+      },
+      "expect": {
+        "error": "invalid_request",
+        "field": "unknown_field"
+      }
+    },
+    {
+      "label": "alias-bad-syntax",
+      "exercises": [
+        "error"
+      ],
+      "request": {
+        "mailbox": "INBOX",
+        "subject_contains": "receipt",
+        "limit": 5
+      },
+      "expect": {
+        "error": "invalid_request",
+        "field": "mailbox"
+      }
+    },
+    {
+      "label": "alias-not-bound",
+      "exercises": [
+        "error"
+      ],
+      "request": {
+        "mailbox": "finance-inbox",
+        "subject_contains": "receipt",
+        "limit": 5
+      },
+      "expect": {
+        "error": "unknown_mailbox"
+      }
+    },
+    {
+      "label": "alias-for-unbound-mailbox",
+      "exercises": [
+        "error",
+        "scope"
+      ],
+      "request": {
+        "mailbox": "archive",
+        "subject_contains": "receipt",
+        "limit": 5
+      },
+      "expect": {
+        "error": "unknown_mailbox"
+      }
+    }
+  ]
+}

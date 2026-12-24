@@ -2,7 +2,8 @@
 
 The queue `/speckit-next` reads when it is run without an argument. Each file is
 one prompt, migrated from the Notion page "Sammy · Validation and implementation
-prompts"; the prompt text is unchanged apart from the added headings.
+prompts"; the prompt text is unchanged apart from the added headings and one
+dated correction in SP-003.
 
 The next prompt is the lowest-numbered one whose target spec directory has no
 `plan.md` yet. Prompt numbers and spec directory numbers are the same on
