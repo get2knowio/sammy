@@ -26,8 +26,8 @@ outside `sammy-core` that uses the engine the host built; see [Limits](#limits).
 | Prerequisite | State | Gap |
 | --- | --- | --- |
 | A viable local design from 01 | Documented: decision 01, `pass` at design level. PR #11 open (observed through the GitHub API) | Not accepted; the IPC it relies on is untested (#4). The engine does not depend on it |
-| The fixture contract from 02 | Documented: decision 02, `pass` as a synthetic contract. PR #22 open | Not accepted; `macos-aarch64` not observed (#38) |
-| A passing local probe from 03 | Documented: decision 03, local interoperability `pass`. PR #37 open. CR-1 to CR-6 are proposed, not accepted | `macos-aarch64` not observed (#38); `denied` provisional (#29) |
+| The fixture contract from 02 | Documented: decision 02, `pass` as a synthetic contract. PR #22 open | Not accepted |
+| A passing local probe from 03 | Documented: decision 03, local interoperability `pass`. PR #37 open. CR-1 to CR-6 are proposed, not accepted | `denied` provisional (#29) |
 
 No prerequisite failed. This work is stacked on the three unmerged branches, on the assumption
 that decisions 01 to 03 stand.
