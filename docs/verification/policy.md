@@ -5,7 +5,7 @@ owner policy and their tests. Nothing is served and no mail application is invol
 
 ## Outcome
 
-**Pass, observed on Linux x86_64 only; the other five CI platforms are not observed.** Against the
+**Pass, observed on five of the six CI platforms; `macos-aarch64` is not observed (#38).** Against the
 prompt's pass condition: the tests demonstrate the decision matrix (observed:
 [policy-matrix.md](./policy-matrix.md), 47 rows, 13 revision scenarios), and unauthorized input
 cannot reach a provider through a public dispatch path (observed: 42 disallowed rows with zero
@@ -73,14 +73,14 @@ All observed, with `RUSTFLAGS="-D warnings"`, at the repository root.
 
 | CI leg | State |
 | --- | --- |
-| Linux x86_64 | Observed **locally only**, by the commands above. No CI run yet |
-| Linux aarch64 | Not observed |
-| macOS x86_64 | Not observed |
-| macOS aarch64 | Not observed (see #38) |
-| Windows x86_64 | Not observed |
-| Windows aarch64 | Not observed |
+| Linux x86_64 | Observed locally by the commands above. Observed in CI run [51480227012](https://github.com/get2knowio/sammy/actions/runs/51480227012) on commit `49a0048`, 2026-12-24: 97 workspace tests and 28 prototype tests pass |
+| Linux aarch64 | Observed in CI run [51480227012](https://github.com/get2knowio/sammy/actions/runs/51480227012) on commit `49a0048`, 2026-12-24: 97 workspace tests and 28 prototype tests pass |
+| macOS x86_64 | Observed in CI run [51480227012](https://github.com/get2knowio/sammy/actions/runs/51480227012) on commit `49a0048`, 2026-12-24: 97 workspace tests and 28 prototype tests pass |
+| macOS aarch64 | Not observed. In the same run the job was cancelled because no hosted runner picked it up; it did not fail, it did not run (#38) |
+| Windows x86_64 | Observed in CI run [51480227012](https://github.com/get2knowio/sammy/actions/runs/51480227012) on commit `49a0048`, 2026-12-24: 97 workspace tests and 28 prototype tests pass |
+| Windows aarch64 | Observed in CI run [51480227012](https://github.com/get2knowio/sammy/actions/runs/51480227012) on commit `49a0048`, 2026-12-24: 97 workspace tests and 28 prototype tests pass |
 
-The `lint` and `msrv` jobs are also not observed. Task T057 stays open until CI has run on the pull request.
+The `lint` job and the `msrv` job (Rust 1.85) passed in the same run.
 
 ## Minimum toolchain
 
@@ -275,7 +275,7 @@ Error precedence implemented: no such operation, then `invalid_request`, then `d
 
 | Check | Reason |
 | --- | --- |
-| The five platforms other than Linux x86_64, and the CI `lint` job (T057) | They need the pull request's CI run; no macOS, Windows or aarch64 host was available |
+| `macos-aarch64` | The CI job got no hosted runner (#38). The other five platforms, `lint` and `msrv` were read from the pull request's run |
 | The added `msrv` job in CI | It needs the pull request's CI run; its command was run locally |
 | Clippy on 1.85 | Not installed |
 | Error codes of `compile_fail` blocks on nightly rustdoc | Not run; each was checked once by building the block instead |
