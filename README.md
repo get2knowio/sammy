@@ -7,10 +7,15 @@
 <!-- /Badges -->
 
 > **Status:** project brief. The architecture is agreed; validation is pending.
-> None of the product described below has been built or tested yet. The
-> repository holds the Rust scaffold, the spec-driven workflow that will build
-> it, the first design decisions (`docs/decisions/`, awaiting the maintainer's
-> acceptance), and synthetic mail fixtures with a contract test.
+> Nothing is served yet: there is no MCP server, mail provider or approval
+> prompt. The repository holds the first design decisions (`docs/decisions/`,
+> awaiting the maintainer's acceptance), synthetic mail fixtures with a
+> contract test, and the policy core (`crates/sammy-core`), which decides
+> whether a call is allowed, denied or must ask, with an
+> [example owner policy](fixtures/policy/README.md) and its tests
+> ([evidence](docs/verification/policy.md)). The core allows `mail.search`
+> only: `mail.read` has no request contract yet, so it cannot yet be held for
+> approval, and is refused.
 
 Sammy is a local [MCP](https://modelcontextprotocol.io/specification/) server
 written in Rust. It lets you choose which actions an AI agent can take on your
@@ -167,7 +172,8 @@ cargo clippy --all-targets -- -D warnings
 `unsafe` code is forbidden crate-wide.
 
 CI (`.github/workflows/ci.yml`) runs fmt and clippy, then clippy, tests and a
-release build on Linux, macOS and Windows, each on x86_64 and aarch64.
+release build on Linux, macOS and Windows, each on x86_64 and aarch64. One more
+job checks that the root workspace compiles on its minimum Rust, 1.85.
 
 ### Spec-driven workflow
 

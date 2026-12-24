@@ -24,3 +24,9 @@ uses [Semantic Versioning](https://semver.org/).
   With it, a prototype under `experiments/mcp/` (a mock server, an independent client probe and
   a repeatable transcript over synthetic fixtures), checked in CI. The shipped program is
   unchanged and no MCP server is shipped.
+- The policy core (`crates/sammy-core`, a library with no dependency): deny by default; allow,
+  deny and ask per operation and mailbox; a changed policy voids earlier decisions; a provider
+  can be reached only with a request the engine authorized. With it, a loader for the owner
+  policy document that rejects unknown and repeated keys, an example policy
+  (`fixtures/policy/`), and the evidence in `docs/verification/`. Nothing is served and the
+  shipped program behaves as before.

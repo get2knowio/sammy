@@ -8,8 +8,20 @@ this file; edit this one.
 A local MCP server in Rust that lets the device owner choose which actions an
 AI agent can take on their computer. A Rust core makes the final decision on
 every call; native adapters (Apple Mail, classic Outlook) do the work. See
-[README.md](README.md) for the design. **Almost nothing is built yet**:
-`src/main.rs` is a placeholder and the design is still being validated.
+[README.md](README.md) for the design. **Little is built yet**: the policy core
+exists and is tested, nothing is served, `src/main.rs` is a placeholder and the
+design is still being validated.
+
+## Layout
+
+The repository is a Cargo workspace whose root is also the `sammy` package.
+
+- `crates/sammy-core/`: the policy core. It has no dependency and does no input
+  or output.
+- `src/`: the program, and what may use libraries (the policy document loader).
+- `fixtures/mail/`, `fixtures/policy/`: synthetic data.
+- `docs/decisions/`, `docs/verification/`: decisions and evidence.
+- `experiments/`: prototypes, each with its own workspace.
 
 ## Commands
 
@@ -20,10 +32,12 @@ cargo fmt --all -- --check
 cargo clippy --all-targets --all-features --locked -- -D warnings
 ```
 
-Run fmt and clippy after every change. CI runs clippy, tests and a release
+Run from the root, these commands cover both packages (`default-members` in
+`Cargo.toml`). Run fmt and clippy after every change. CI runs clippy, tests and a release
 build on Linux, macOS and Windows (x86_64 and aarch64), so code gated to one
 OS is only checked there: keep it behind `#[cfg(target_os = ...)]` attributes
-and keep every platform building.
+and keep every platform building. One Linux job also runs `cargo check` on the
+declared minimum Rust (`rust-version`), which rejects syntax that stable accepts.
 
 ## Hard rules
 

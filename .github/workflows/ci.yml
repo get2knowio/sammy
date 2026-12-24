@@ -34,6 +34,16 @@ jobs:
       - run: cargo fmt --all --manifest-path experiments/mcp/Cargo.toml -- --check
       - run: cargo clippy --manifest-path experiments/mcp/Cargo.toml --all-targets --all-features --locked -- -D warnings
 
+  msrv:
+    name: Minimum Rust (1.85)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The `rust-version` of Cargo.toml; the other jobs run stable, which accepts newer syntax.
+      # experiments/mcp needs a newer Rust and is outside this workspace, so it is not checked.
+      - run: rustup toolchain install 1.85 --profile minimal
+      - run: cargo +1.85 check --workspace --all-targets --locked
+
   test:
     name: Test (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
