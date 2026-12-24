@@ -6,8 +6,7 @@ No mail application was installed, run or signed in to, and no native probe was 
 ## 1. Decision
 
 **The mail contract passes as a synthetic contract: with the committed fixtures it is
-deterministic and scoped.** The automated check was observed to pass on five of the six CI platforms. On
-`macos-aarch64` it is `not-observed`: the job never got a runner. The result says nothing about how Apple Mail or
+deterministic and scoped.** The automated check was observed to pass on all six CI platforms. The result says nothing about how Apple Mail or
 Outlook behave.
 
 | Application | Verification | Coverage | Reason |
@@ -677,7 +676,7 @@ application's data files is likewise not a route.
 | --- | --- | --- |
 | `linux-x86_64` | `observed-pass` | Locally (section 17) and CI run [51455857593](https://github.com/get2knowio/sammy/actions/runs/51455857593) on commit `276259e`, 2026-12-23: 13 of 13 |
 | `linux-aarch64` | `observed-pass` | CI run [51455857593](https://github.com/get2knowio/sammy/actions/runs/51455857593) on commit `276259e`, 2026-12-23: 13 of 13 |
-| `macos-aarch64` | `not-observed` | Same run: the job was cancelled because no hosted runner picked it up, and it was still queued after one re-run. It did not fail; it did not run. |
+| `macos-aarch64` | `observed-pass` | CI run [51460653929](https://github.com/get2knowio/sammy/actions/runs/51460653929) on commit `877cda3`, 2026-12-24: 13 of 13. In the earlier run on `276259e` the job got no hosted runner. |
 | `macos-x86_64` | `observed-pass` | CI run [51455857593](https://github.com/get2knowio/sammy/actions/runs/51455857593) on commit `276259e`, 2026-12-23: 13 of 13 |
 | `windows-x86_64` | `observed-pass` | CI run [51455857593](https://github.com/get2knowio/sammy/actions/runs/51455857593) on commit `276259e`, 2026-12-23: 13 of 13 |
 | `windows-aarch64` | `observed-pass` | CI run [51455857593](https://github.com/get2knowio/sammy/actions/runs/51455857593) on commit `276259e`, 2026-12-23: 13 of 13 |
@@ -780,8 +779,8 @@ of its table has a result.
 - Able to fail: C10, and the perturbations recorded in section 17.
 
 **The result concerns the synthetic contract. No native behaviour was tested**, and both native
-applications and new Outlook are `unverified`. It was observed on five of the six CI
-platforms and is not yet observed on `macos-aarch64`; a failure there would withdraw it.
+applications and new Outlook are `unverified`. It was observed on all six CI
+platforms.
 
 ## 16. Open questions
 
@@ -843,7 +842,7 @@ the pull request.
 | 2, the check passes and can fail | Passed, as above. |
 | 3, five-result answer by hand | Passed (section 7). |
 | 4, structure | Passed: seventeen sections, one Rust block. |
-| 5, labels, sources and status | Passed: no platform is `verified`; five CI platforms are `observed-pass` and `macos-aarch64` is `not-observed` (section 13). |
+| 5, labels, sources and status | Passed: no platform is `verified`; all six CI platforms are `observed-pass` (section 13). |
 | 6, blanks, deferrals, addresses | Passed: no empty cell, no deferral marker, only reserved domains. |
 | 7, read-through | Done by the author, then by a separate review pass that fetched every retrieved source again (contents identical wherever `research.md` records a hash) and checked the quotations and main claims against them. Both were AI agents, not a human reader. |
 | 8, whole gate | Passed on Linux x86_64. |
@@ -854,7 +853,6 @@ the pull request.
 | --- | --- |
 | Apple Mail, classic Outlook and new Outlook probes | No macOS or Windows host, no authorized test profile. [#13](https://github.com/get2knowio/sammy/issues/13), [#14](https://github.com/get2knowio/sammy/issues/14), [#15](https://github.com/get2knowio/sammy/issues/15). |
 | Sources N1, N2, N4 to N7 | Hosts refused, or only on a Mac. [#16](https://github.com/get2knowio/sammy/issues/16). |
-| The check on `macos-aarch64` | The CI job got no hosted runner, twice. The other five platforms were read from the pull request's run (section 13). |
 | Advisory scan of the new packages | No scanner run locally. |
 
 | Pass criterion of SP-002 | Shown in |
