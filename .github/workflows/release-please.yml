@@ -1,7 +1,8 @@
 name: release-please
 
 # Keeps a "release PR" up to date from Conventional Commits on main. The PR
-# bumps the version in Cargo.toml and Cargo.lock and writes CHANGELOG.md.
+# bumps the workspace version in Cargo.toml and Cargo.lock (the `extra-files` in
+# release-please-config.json) and writes CHANGELOG.md.
 # Merging it creates the `vX.Y.Z` tag and a DRAFT GitHub release
 # (release-please-config.json: `draft` and `force-tag-creation`). Nothing is
 # built or published from the tag yet: Sammy has no release workflow, and a

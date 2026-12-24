@@ -9,7 +9,8 @@ default-members = [".", "crates/sammy-core", "crates/sammy-mail-memory"]
 exclude = ["experiments/mcp"]
 
 [workspace.package]
-version = "0.1.0"
+# release-please rewrites the next line; keep its trailing marker.
+version = "0.1.0" # x-release-please-version
 edition = "2024"
 rust-version = "1.85"
 license = "AGPL-3.0-only"
