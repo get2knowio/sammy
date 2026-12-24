@@ -46,7 +46,7 @@ written. Deferred work becomes a tracked issue, not an inline TODO.
   `chore` or `revert`, with an optional scope, e.g. `feat(policy): deny unknown operations`.
   PRs are squash-merged, so the title becomes the commit.
 - GitHub Actions are pinned to full commit SHAs with the tag in a comment.
-- Note user-visible changes in [CHANGELOG.md](CHANGELOG.md) under "Unreleased".
+- Do not edit [CHANGELOG.md](CHANGELOG.md): release-please writes it from pull request titles, so make the title say what changed for a user.
 
 ## Security
 
