@@ -218,7 +218,7 @@ All phases land in one pull request, because a decision document with missing se
 - The expected outcomes in fixtures.md were derived at planning time with a throwaway script and by hand. T013 derives them again from the committed file; a disagreement is a finding to resolve, not something to paper over.
 - Issue tasks T032 to T036 need an authenticated `gh`. In the planning environment it was not authenticated. If that is still so, the issue text is written out in full in section 16 and the step is reported as skipped, for the maintainer or the coordinating session to file.
 - T044 happens after the pull request is opened and may fall to whoever owns the pull request. Until it is done, five of six platforms are `not-observed`, and the document says so.
-- T044 is done for the five platforms whose jobs ran; `macos-aarch64` got no runner and stays `not-observed`.
+- T044 is done for all six platforms; `macos-aarch64` was read from a later run of the same pull request.
 
 ### Implementation record (2026-12-23)
 
