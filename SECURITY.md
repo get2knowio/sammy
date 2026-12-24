@@ -24,8 +24,9 @@ Include what you observed, the steps to reproduce it, the platform and mail
 app involved, and what an attacker gains. Use synthetic data in the report;
 never include real message contents or credentials.
 
-You can expect an acknowledgement within seven days. Please allow time for a
-fix before disclosing publicly.
+The maintainer, [@pofallon](https://github.com/pofallon), acknowledges every
+report within 7 days. Once a report is confirmed, we share a plan for the fix;
+we do not promise a fix date. We follow a 90-day coordinated-disclosure window.
 
 ## Scope
 
