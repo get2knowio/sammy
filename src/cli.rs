@@ -8,9 +8,9 @@ use std::path::PathBuf;
 use sammy_core::DeviceId;
 
 /// The usage text, printed on a usage error.
-pub const USAGE: &str = "sammy serve --endpoint <path> --policy <file> --store <file> \
-                         --device <id> --audit <file> [--bodies <file>] [--control <path>] \
-                         [--approval-wait <seconds>] [--exit-when-stdin-closes] \
+pub const USAGE: &str = "sammy serve --endpoint <path> --policy <file> (--store <file> \
+                         [--bodies <file>] | --apple-mail) --device <id> --audit <file> \
+                         [--control <path>] [--approval-wait <seconds>] [--exit-when-stdin-closes] \
                          | sammy bridge --endpoint <path> | sammy owner --control <path>";
 
 /// How long a request waits for the owner when `--approval-wait` is not given, in seconds.
@@ -36,6 +36,30 @@ pub const EXIT_SERVICE: u8 = 74;
 /// An owner terminal is required, or the service did not accept the key.
 pub const EXIT_OWNER: u8 = 77;
 
+/// Where the service gets mail from. The owner chooses it on the command line.
+#[derive(PartialEq, Eq)]
+pub enum Source {
+    /// A synthetic store.
+    Synthetic {
+        /// The synthetic store document.
+        store: PathBuf,
+        /// The synthetic bodies document.
+        bodies: Option<PathBuf>,
+    },
+    /// Apple Mail, searched read only.
+    AppleMail,
+}
+
+impl fmt::Debug for Source {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // The paths are what the launcher passed, so they are not printed.
+        f.write_str(match self {
+            Self::Synthetic { .. } => "Synthetic(..)",
+            Self::AppleMail => "AppleMail",
+        })
+    }
+}
+
 /// What `serve` was given.
 #[derive(PartialEq, Eq)]
 pub struct Serve {
@@ -43,14 +67,12 @@ pub struct Serve {
     pub endpoint: PathBuf,
     /// The owner's policy document.
     pub policy: PathBuf,
-    /// The synthetic store document.
-    pub store: PathBuf,
+    /// Where mail comes from.
+    pub source: Source,
     /// The deciding device's identifier.
     pub device: DeviceId,
     /// Where audit records are appended.
     pub audit: PathBuf,
-    /// The synthetic bodies document.
-    pub bodies: Option<PathBuf>,
     /// Where the owner's endpoint is made.
     pub control: Option<PathBuf>,
     /// How long a request waits for the owner, in seconds.
@@ -128,7 +150,7 @@ pub fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Command, U
     }
     let (mut endpoint, mut policy, mut store, mut device) = (None, None, None, None);
     let (mut audit, mut bodies, mut control, mut wait) = (None, None, None, None);
-    let mut exit_when_stdin_closes = false;
+    let (mut exit_when_stdin_closes, mut apple_mail) = (false, false);
     while let Some(option) = arguments.next() {
         match option.to_str() {
             Some("--endpoint") if !owner => set(&mut endpoint, arguments.next())?,
@@ -139,6 +161,7 @@ pub fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Command, U
             Some("--bodies") if serve => set(&mut bodies, arguments.next())?,
             Some("--control") if serve || owner => set(&mut control, arguments.next())?,
             Some("--approval-wait") if serve => set(&mut wait, arguments.next())?,
+            Some("--apple-mail") if serve && !apple_mail => apple_mail = true,
             Some("--exit-when-stdin-closes") if serve && !exit_when_stdin_closes => {
                 exit_when_stdin_closes = true;
             }
@@ -168,13 +191,21 @@ pub fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Command, U
     if control.as_ref() == Some(&endpoint) {
         return Err(UsageError);
     }
+    // One source: a store, with or without bodies, or Apple Mail with neither.
+    let source = match (apple_mail, store, bodies) {
+        (true, None, None) => Source::AppleMail,
+        (false, store, bodies) => Source::Synthetic {
+            store: path(store)?,
+            bodies: bodies.map(PathBuf::from),
+        },
+        (true, _, _) => return Err(UsageError),
+    };
     Ok(Command::Serve(Box::new(Serve {
         endpoint,
         policy: path(policy)?,
-        store: path(store)?,
+        source,
         device,
         audit: path(audit)?,
-        bodies: bodies.map(PathBuf::from),
         control,
         approval_wait_s,
         exit_when_stdin_closes,
@@ -186,7 +217,7 @@ mod tests {
     use std::ffi::OsString;
     use std::path::PathBuf;
 
-    use super::{Command, Serve, UsageError, parse};
+    use super::{Command, Serve, Source, USAGE, UsageError, parse};
 
     fn run(arguments: &str) -> Result<Command, UsageError> {
         parse(arguments.split_whitespace().map(OsString::from))
@@ -199,10 +230,12 @@ mod tests {
         let serve = |exit| Serve {
             endpoint: PathBuf::from("e"),
             policy: PathBuf::from("p"),
-            store: PathBuf::from("s"),
+            source: Source::Synthetic {
+                store: PathBuf::from("s"),
+                bodies: None,
+            },
             device: sammy_core::DeviceId::parse("d-1").expect("an identifier"),
             audit: PathBuf::from("a"),
-            bodies: None,
             control: None,
             approval_wait_s: 45,
             exit_when_stdin_closes: exit,
@@ -221,13 +254,25 @@ mod tests {
                 run(&format!(
                     "{SERVE} --bodies b --control c --approval-wait {wait}"
                 )) == Ok(command(Serve {
-                    bodies: Some(PathBuf::from("b")),
+                    source: Source::Synthetic {
+                        store: PathBuf::from("s"),
+                        bodies: Some(PathBuf::from("b")),
+                    },
                     control: Some(PathBuf::from("c")),
                     approval_wait_s: seconds,
                     ..serve(false)
                 }))
             );
         }
+        // CL01: Apple Mail takes no value and needs no store, in any order.
+        let apple = Serve {
+            source: Source::AppleMail,
+            ..serve(false)
+        };
+        assert!(
+            run("serve --endpoint e --apple-mail --policy p --device d-1 --audit a")
+                == Ok(command(apple))
+        );
         assert!(
             run("bridge --endpoint e")
                 == Ok(Command::Bridge {
@@ -274,6 +319,16 @@ mod tests {
             "owner --control c --endpoint e",
             "owner --control c --control c",
             "owner --endpoint e",
+            // CL03: one source, named once, on `serve` alone.
+            "serve --endpoint e --policy p --device d --audit a",
+            "serve --endpoint e --policy p --device d --audit a --bodies b",
+            "serve --endpoint e --policy p --device d --audit a --apple-mail --store s",
+            "serve --endpoint e --policy p --device d --audit a --apple-mail --bodies b",
+            "serve --endpoint e --policy p --device d --audit a --apple-mail --store s --bodies b",
+            "serve --endpoint e --policy p --device d --audit a --apple-mail --apple-mail",
+            "serve --endpoint e --policy p --device d --audit a --apple-mail yes",
+            "bridge --endpoint e --apple-mail",
+            "owner --control c --apple-mail",
         ] {
             assert!(run(arguments) == Err(UsageError), "{arguments:?}");
         }
@@ -292,5 +347,12 @@ mod tests {
                 "{extra:?}"
             );
         }
+    }
+
+    /// CL04.
+    #[test]
+    fn the_usage_text_is_one_line_and_names_the_alternative() {
+        assert!(!USAGE.contains('\n'));
+        assert!(USAGE.contains("(--store <file> [--bodies <file>] | --apple-mail)"));
     }
 }

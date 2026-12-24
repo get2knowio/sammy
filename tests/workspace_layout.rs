@@ -39,6 +39,7 @@ fn every_member_is_a_default_member() -> Result<(), String> {
     assert!(members.iter().any(|m| m == "."));
     assert!(members.iter().any(|m| m == "crates/sammy-core"));
     assert!(members.iter().any(|m| m == "crates/sammy-mail-memory"));
+    assert!(members.iter().any(|m| m == "crates/sammy-mail-apple"));
     Ok(())
 }
 

@@ -22,6 +22,12 @@ appears.
 Both are UTF-8 JSON with two-space indentation and a final newline. Every object has exactly the
 keys below; the check rejects a missing or an extra key.
 
+[`eml/`](eml/) holds the same ten messages as message files, one per label, for loading a
+synthetic mail profile by hand (spec 007). They are generated from `store.json` by
+`tests/mail_eml.rs`, which fails if they differ, and whose ignored test writes them again:
+`cargo test --test mail_eml -- --ignored`. **Every byte of them is synthetic.** How to load them
+into Mail is not settled and no method has been tried (issue #19).
+
 ## Format
 
 `store.json` is `{ "schema": 1, "accounts": [...], "aliases": [...], "messages": [...] }`.

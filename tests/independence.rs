@@ -38,7 +38,7 @@ fn sources() -> Vec<(String, String)> {
 }
 
 #[test]
-fn the_root_package_has_four_dependencies_and_no_other_table() {
+fn the_root_package_has_five_dependencies_and_no_other_table() {
     let manifest = read(&root().join("Cargo.toml"));
     let lines: Vec<&str> = manifest
         .lines()
@@ -57,7 +57,13 @@ fn the_root_package_has_four_dependencies_and_no_other_table() {
         .collect();
     assert_eq!(
         names,
-        ["sammy-core", "sammy-mail-memory", "serde", "serde_json"]
+        [
+            "sammy-core",
+            "sammy-mail-memory",
+            "sammy-mail-apple",
+            "serde",
+            "serde_json"
+        ]
     );
     for line in &lines {
         for table in ["[dependencies.", "dev-dependencies", "build-dependencies"] {
@@ -196,5 +202,23 @@ fn the_platform_and_the_key_file_stay_in_the_endpoint() {
         for forbidden in ["std::os", "urandom", "\".key\""] {
             assert!(!text.contains(forbidden), "{name} names {forbidden}");
         }
+    }
+}
+
+/// D13 of spec 007: the Apple Mail crate is named where the provider is chosen and nowhere
+/// else under `src/`.
+#[test]
+fn the_apple_provider_is_named_where_it_is_chosen() {
+    let naming: Vec<String> = sources()
+        .into_iter()
+        .filter(|(_, text)| text.contains("sammy_mail_apple"))
+        .map(|(name, _)| name)
+        .collect();
+    assert!(!naming.is_empty(), "nothing names the provider");
+    for name in naming {
+        assert!(
+            name == "provider.rs" || name == "main.rs",
+            "{name} names sammy_mail_apple"
+        );
     }
 }

@@ -75,6 +75,8 @@ pub enum Line {
     ControlNotRestricted,
     /// The owner's endpoint or its key file could not be created.
     ControlNotCreated,
+    /// `--apple-mail` was given to a build that cannot reach Mail. The service still serves.
+    AppleMailUnsupported,
     /// A record could not be written. Calls are refused from here on.
     AuditWriteFailed,
     /// The owner's command was not given a terminal.
@@ -125,6 +127,7 @@ impl fmt::Display for Line {
             Self::ControlExists => f.write_str("control endpoint path exists"),
             Self::ControlNotRestricted => f.write_str("control endpoint not restricted"),
             Self::ControlNotCreated => f.write_str("control endpoint cannot be created"),
+            Self::AppleMailUnsupported => f.write_str("apple mail unsupported on this platform"),
             Self::AuditWriteFailed => f.write_str("audit write failed"),
             Self::OwnerTerminalRequired => f.write_str("owner terminal required"),
             Self::OwnerKeyRefused => f.write_str("owner key refused"),
@@ -154,10 +157,10 @@ mod tests {
         let table: Vec<(Line, &str)> = vec![
             (
                 Line::Usage,
-                "sammy: usage: sammy serve --endpoint <path> --policy <file> --store <file> \
-                 --device <id> --audit <file> [--bodies <file>] [--control <path>] \
-                 [--approval-wait <seconds>] [--exit-when-stdin-closes] | sammy bridge \
-                 --endpoint <path> | sammy owner --control <path>",
+                "sammy: usage: sammy serve --endpoint <path> --policy <file> (--store <file> \
+                 [--bodies <file>] | --apple-mail) --device <id> --audit <file> \
+                 [--control <path>] [--approval-wait <seconds>] [--exit-when-stdin-closes] \
+                 | sammy bridge --endpoint <path> | sammy owner --control <path>",
             ),
             (Line::PolicyUnreadable, "sammy: policy file cannot be read"),
             (Line::StoreUnreadable, "sammy: store file cannot be read"),
@@ -194,6 +197,10 @@ mod tests {
             (
                 Line::ControlNotCreated,
                 "sammy: control endpoint cannot be created",
+            ),
+            (
+                Line::AppleMailUnsupported,
+                "sammy: apple mail unsupported on this platform",
             ),
             (Line::AuditWriteFailed, "sammy: audit write failed"),
             (

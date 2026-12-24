@@ -10,8 +10,11 @@
 > `mail.read`, over **synthetic mail** held in memory, on Linux and macOS
 > ([try it](#try-it)). The owner can approve or deny each read at a terminal,
 > revoke access, and read a local audit log
-> ([evidence](docs/verification/approvals.md)). There is no native mail adapter
-> and no Windows support for the served path, and no real MCP client has been run
+> ([evidence](docs/verification/approvals.md)). An Apple Mail adapter for
+> `mail.search` (`serve --apple-mail`, macOS) is built and tested against a
+> stand-in, and is **unverified**: it has never been run against Apple Mail
+> ([evidence](docs/verification/macos.md)). There is no Windows mail adapter and
+> no Windows support for the served path, and no real MCP client has been run
 > against it, only the repository's own probe. The design decisions
 > (`docs/decisions/`) await the maintainer's acceptance. An
 > [example owner policy](fixtures/policy/README.md) and its tests
@@ -35,8 +38,8 @@ On Linux or macOS, from a checkout, with nothing but the Rust toolchain:
 
 ```bash
 # the owner starts the service, which makes every decision
-sammy serve --endpoint <path> --policy <file> --store <file> --device <id> \
-            --audit <file> [--bodies <file>] [--control <path>] [--approval-wait <seconds>]
+sammy serve --endpoint <path> --policy <file> (--store <file> [--bodies <file>] | --apple-mail) \
+            --device <id> --audit <file> [--control <path>] [--approval-wait <seconds>]
 
 # what an MCP client launches over stdio: it copies bytes and decides nothing
 sammy bridge --endpoint <path>
@@ -66,6 +69,14 @@ The owner's commands:
 
 A result that was already returned to a client is not recalled by a later
 `revoke`.
+
+**Apple Mail (unverified).** With `--apple-mail` in place of `--store`,
+`mail.search` asks Apple Mail through `/usr/bin/osascript` and one fixed,
+read-only script, over the account and mailbox your policy binds to the alias.
+`mail.read` is unsupported. It has never been run against Apple Mail; try it
+only with a test profile that holds synthetic mail, following
+[the checklist](docs/verification/macos.md). On Linux the service starts and
+answers `unsupported`.
 
 **The audit log.** `--audit` is required. The service appends one JSON line per
 call and per owner action, and refuses calls it cannot record. The file is
