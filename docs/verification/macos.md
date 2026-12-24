@@ -16,7 +16,10 @@ the macOS-only code has been executed.
 - **Passed**: on Linux x86_64, format, clippy and 497 tests (1 ignored by design: it writes the
   message files) in the root workspace; 29 tests in `experiments/mcp`; clippy, which only
   type-checks, for `aarch64-apple-darwin` and `x86_64-pc-windows-msvc`.
-- **Not yet run**: every CI leg. The macOS-only tests (H01 to H07, T09, X34) have never run.
+- **Passed in CI** ([run 51617557306](https://github.com/get2knowio/sammy/actions/runs/51617557306), commit `c0a06de`): all six platform legs, lint and
+  the 1.85 check. The macOS-only tests (H01 to H07, T09, X34) ran for the first time there and
+  passed on both macOS legs. They drive the system `osascript` against a stand-in that addresses no
+  application, so they say nothing about Mail.
 - **Missing for the prompt's pass criterion**: every native observation. No search of a real
   Mail mailbox, no consent prompt, no refusal, no proof that reading headers leaves messages
   unread, no check that any Mail scripting term the script uses exists.
@@ -41,7 +44,7 @@ A result on Linux says nothing about macOS; a result on a macOS CI leg says noth
 | Host | What it is | Used for |
 | --- | --- | --- |
 | Linux container | Linux 6.18.44, x86_64; rustc 1.97.0, and 1.85.1 for the minimum | everything observed here |
-| CI runners | the `lint`, `msrv`, six `test` and experiments jobs | not yet run for this branch |
+| CI runners | the `lint`, `msrv`, six `test` and experiments jobs | observed, run 51617557306 (see Per platform) |
 | macOS host with Apple Mail | none | nothing |
 
 ## Prerequisites
@@ -224,11 +227,11 @@ about `osascript`, macOS or Mail.
 | A22, A24, A25, A26, A35 | unit tests in `answer.rs`, `normalize.rs`, `transport/mod.rs` | observed, Linux |
 | S01 to S11, and every forbidden addition is found | `tests/script.rs`, `answer.rs` (S07), documentation tests (S08) | observed, Linux |
 | T01 to T08, T10 to T15 | `transport/runner.rs`, `transport/mod.rs` | observed, Linux |
-| T09 | `transport/mod.rs` | not run: macOS only |
-| H01 to H07 | `transport/system.rs` | **not run**: macOS only (see the Node check above) |
+| T09 | `transport/mod.rs` | observed in CI on macOS x86_64 and aarch64 |
+| H01 to H07 | `transport/system.rs` | observed in CI on macOS x86_64 and aarch64 (stand-in only, not Mail) |
 | CL01 to CL04 | `src/cli.rs` | observed, Linux |
 | X31, X32, X33 | `tests/apple_mail_executable.rs` | observed, Linux |
-| X34, X35 | same | not run: macOS, and not Unix |
+| X34, X35 | same | observed in CI: X34 on both macOS legs, X35 on both Windows legs |
 | F01, F02 | `tests/mail_eml.rs` | observed, Linux |
 | E01, E02 | the example | observed, Linux |
 | D10 to D14 | the structure tests | observed, Linux |
@@ -276,17 +279,31 @@ under Node without it).
 
 ## Per platform
 
-To be filled from one named CI run after the pull request exists (task T065).
+Read from each job's log in [run 51617557306](https://github.com/get2knowio/sammy/actions/runs/51617557306) on commit `c0a06de`, 2026-12-24
+(task T065). Each test leg runs clippy, the root tests, the release build, and the
+`experiments/mcp` clippy and tests; counts are root plus prototype. One test is ignored by design
+on every leg (it writes the message files).
 
-| | lint | msrv | test ubuntu | test ubuntu arm | test macOS (Apple silicon) | test macOS (Intel) | test Windows | test Windows arm | experiments |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| clippy | not yet run | not yet run | not yet run | not yet run | not yet run | not yet run | not yet run | not yet run | not yet run |
-| tests and count | not yet run | not yet run | not yet run | not yet run | not yet run | not yet run | not yet run | not yet run | not yet run |
-| release build | not yet run | not yet run | not yet run | not yet run | not yet run | not yet run | not yet run | not yet run | not yet run |
-| T01 to T15, H01 to H07, X31 to X35 | not yet run | not yet run | not yet run | not yet run | not yet run | not yet run | not yet run | not yet run | not yet run |
+| Job | Result | Tests | Notes |
+| --- | --- | --- | --- |
+| Lint (fmt + clippy) | passed | | |
+| Minimum Rust (1.85) | passed | | check only |
+| Test, Linux x86_64 | passed | 526 passed, 0 failed | |
+| Test, Linux aarch64 | passed | 526 passed, 0 failed | |
+| Test, macOS aarch64 | passed | 533 passed, 0 failed | H01 to H07, T09 and X34 passed |
+| Test, macOS x86_64 | passed | 533 passed, 0 failed | H01 to H07, T09 and X34 passed |
+| Test, Windows x86_64 | passed | 486 passed, 0 failed | X35 passed: the served path reports unsupported |
+| Test, Windows aarch64 | passed | 486 passed, 0 failed | X35 passed: the served path reports unsupported |
 
-The six `test` columns stand for the six legs of `.github/workflows/ci.yml` as it is when the
-run happens; correct the headings from the run if they differ.
+What the macOS legs show: with an empty environment, the system `osascript` accepted
+`-l JavaScript -e <script>` with two arguments, passed non-ASCII arguments intact, and printed the
+result with a line feed (H02, H07), on the hosted runners' macOS version only. What they do not
+show: anything about Mail. No leg starts or addresses Mail, and every native row stays "not
+observed".
+
+The first run on this branch (commit `81bf6f8`) failed to compile on every leg: clippy in Rust
+1.101 reported three needless `format!` calls in a test that the local 1.97 toolchain did not.
+Commit `c0a06de` removed them.
 
 ## What the macOS legs will and will not show
 
@@ -441,7 +458,7 @@ and N06, N08, N09, N11 and N12 gave their expected results; otherwise it says wh
 
 ## Requirements
 
-"Passing row" means observed on Linux; the macOS parts of those rows have not run.
+"Passing row" means observed on Linux; the macOS-only tests were observed in CI only (run 51617557306).
 
 | Requirement | Shown by | State |
 | --- | --- | --- |
@@ -486,7 +503,7 @@ and N06, N08, N09, N11 and N12 gave their expected results; otherwise it says wh
 | FR-044 | E01, E02; N11 | passing rows E01, E02; N11 not observed |
 | FR-045 | N10, N12 (the helper is checked by reading; it is never run by a test) | checked by reading and parsed by Node; **never run**; N10, N12 not observed |
 | FR-046 | B1 to B12 | passing rows |
-| FR-047 | tasks.md T065 | **not done**: needs a pull request (T065) |
+| FR-047 | tasks.md T065 | done: see Per platform |
 | FR-048 | tasks.md T050, T052 to T062 | done, in this record and the issues below |
 | FR-049 | §12 | passing rows |
 
@@ -521,7 +538,6 @@ unchanged; `experiments/mcp/` is unchanged.
 ## Skipped checks
 
 - Every native row, N01 to N22: no Mac, no Apple Mail, no profile.
-- Every macOS and Windows test run, and the release builds there: no CI run yet.
 - The snapshot script: never run (only parsed by Node for syntax).
 - Loading the `.eml` files into any mail program: never tried (#19).
 - The gate that task T005 asks for right after the crate was set up was not run as a separate
