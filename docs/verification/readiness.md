@@ -30,8 +30,9 @@ run.** To cite another run, replace both from its `environment.txt` and `counts.
 ## 1. Outcome
 
 **Go** for local synthetic use at the commit of [the cited run](#the-cited-run): the in-memory
-provider over synthetic fixtures, on Linux x86_64 (pending: Linux aarch64, macOS aarch64, macOS
-x86_64; the Linux x86_64 CI leg), for an agent that reaches Sammy only through its MCP tools and
+provider over synthetic fixtures, on Linux x86_64, Linux aarch64, macOS aarch64 and macOS x86_64
+(pending: none; the three platforms other than this container's are observed in class `CI` only,
+section 19, and on macOS without VC09, which runs on Linux alone), for an agent that reaches Sammy only through its MCP tools and
 cannot run code, write the owner's files or drive the desktop (decision 01, TM-L), driven by this
 repository's own client; with C11 and C16 accepted on the existing tests. Not covered: RR1, RR2,
 RR3, RR4, RR5, RR6, RR7, RR8, RR9; G1, G2, G3, G4, G5, G6, G12, G15.
@@ -46,9 +47,9 @@ RR3, RR4, RR5, RR6, RR7, RR8, RR9; G1, G2, G3, G4, G5, G6, G12, G15.
 
 | Area | Verdict | Rule |
 | --- | --- | --- |
-| Local synthetic use, Linux x86_64 | **go**, scope above | 6 |
-| Local synthetic use, Linux aarch64, macOS | pending; not in scope | |
-| Windows | not observed (documented as unsupported, #48); not in scope | |
+| Local synthetic use, Linux x86_64 | **go**, scope above (class `I`, and `CI`) | 6 |
+| Local synthetic use, Linux aarch64, macOS aarch64, macOS x86_64 | **go**, same scope, class `CI` only: the suite passed on each leg (section 19); on macOS the socket samples of VC09 were not taken, and VC05 (static) passed | 6 |
+| Windows | unsupported (observed: CI run 51853578328, VP07 on both Windows legs; #48); not in scope | |
 | Apple Mail | **revise** | 4 |
 | classic Outlook | **revise** | 3 |
 | federation | **revise** | 3 |
@@ -96,7 +97,7 @@ experiments_packages: bumpalo 3.20.4, bytes 1.12.2, cfg-if 1.0.5, dyn-clone 1.0.
 | Host | Observed |
 | --- | --- |
 | This container: Linux x86_64, uid 0 | the cited run |
-| CI legs (six) | none: no pull request yet |
+| CI legs (six) | [run 51853578328](https://github.com/get2knowio/sammy/actions/runs/51853578328) on `c8bf275`, pull request 76: all six passed (section 19). The job logs do not print the toolchain version; the workflow installs the current stable |
 | A Mac with Apple Mail | none |
 | A Windows host with Outlook | none |
 | A real MCP client | none |
@@ -241,7 +242,7 @@ lower case>` (test names begin with their rows; the entry command runs them all)
 | C24 | The bridge decides nothing; the service takes nothing from the client; the client passes only the endpoint | asserted | VB01–VB04, VI09 | I | pass | replies only: pass off macOS | Linux x86_64 (`I`); aarch64, macOS, Windows not observed |
 | C25 | Sammy stores no credential and makes no network connection | asserted | VC05 (static), VC09 (samples of the running program, Linux), VK08 | I | pass; a full trace was made once by hand and is not in the suite (G12) | not observed | Linux x86_64 (`I`); aarch64, macOS, Windows not observed |
 | C26 | No `unsafe` code; the core depends on nothing | asserted | VC04, VC05; re-run `independence` tests | I, R | pass | (same sources) | Linux x86_64 (`I`/`R`); aarch64, macOS, Windows not observed |
-| C27 | The served path works on Linux and macOS and is unsupported on Windows, where nothing is created | asserted | VP01–VP07 | I | Linux x86_64 pass; Windows report not observed | not applicable | Linux x86_64 (`I`); aarch64, macOS, Windows not observed |
+| C27 | The served path works on Linux and macOS and is unsupported on Windows, where nothing is created | asserted | VP01–VP07 | I, CI | pass: Linux x86_64 (`I`); Linux and macOS, both architectures, and the Windows unsupported report (`CI`, run 51853578328) | not applicable | Linux x86_64 (`I`); the rest `CI` only |
 | C28 | The program builds from the locked dependencies, on the declared minimum toolchain | asserted | VC01, VC02, VC06 | I, R | pass | (same build) | Linux x86_64 (`I`/`R`); aarch64, macOS, Windows not observed |
 | C29 | Apple Mail: `mail.search` is built and **unverified**; `mail.read` is unsupported; off macOS the service starts and answers `unsupported` | status | VN01–VN05 observed; VN06–VN13 not observed | I, R | not applicable | built; unsupported off macOS observed; native unverified, not observed | Linux x86_64 (`I`/`R`); aarch64, macOS, Windows not observed |
 | C30 | Classic Outlook: no adapter | status | VO01; VO02–VO06 not built | I | not applicable | classic Outlook: not built (VO01 pass) | Linux x86_64 (`I`); aarch64, macOS, Windows not observed |
@@ -258,7 +259,7 @@ lower case>` (test names begin with their rows; the entry command runs them all)
 
 ## 10. Results by row
 
-`CI` is `not observed` everywhere: there is no run yet. Rows are recorded per test function, so a
+`CI` names the legs of [run 51853578328](https://github.com/get2knowio/sammy/actions/runs/51853578328) on `c8bf275` on which the test function that covers the row ran and passed (both architectures of each system named); `not observed` there means no test function in CI covers the row, as for the steps of the entry command. No test failed on any leg (section 19). Rows are recorded per test function, so a
 failing test marks all the rows it covers; in the cited run none failed. A row that shares a test
 was shown to fail on its own assertion (section 20).
 
@@ -269,169 +270,169 @@ was shown to fail on its own assertion (section 20).
 | VC01 | entry command step 3: release build with locked dependencies in a build directory that … | C28 |  | pass |  | not observed | entry command step 3, exit 0, empty build directory |
 | VC02 | entry command step 2 | C28 |  | pass |  | not observed | `environment.txt`, every field filled (section 3) |
 | VC03 | entry command step 5: the existing gate from the same build directory | all |  |  | pass | not observed | entry command step 5, every exit 0 (section 6) |
-| VC04 | read every `.rs` file under `src/` and `crates/*/src/`; read the root `Cargo.toml` | C26 |  | pass |  | not observed |  |
-| VC05 | read `Cargo.lock` and every product source: no networking name, no unknown package | C25, C26 | D | pass |  | not observed | static; reworded, D1 |
+| VC04 | read every `.rs` file under `src/` and `crates/*/src/`; read the root `Cargo.toml` | C26 |  | pass |  | pass: Linux, macOS, Windows |  |
+| VC05 | read `Cargo.lock` and every product source: no networking name, no unknown package | C25, C26 | D | pass |  | pass: Linux, macOS, Windows | static; reworded, D1 |
 | VC06 | entry command step 6: check on toolchain 1.85 | C28 |  |  | pass | not observed | `msrv.txt`, exit 0 on toolchain 1.85 |
-| VC07 | read `tests/release_claims.rs` and every file under `tests/readiness/` | independence |  | pass |  | not observed |  |
-| VC08 | `server/discover` in `REF` | C28 |  | pass |  | not observed |  |
-| VC09 | on Linux: the sockets the service and the bridge hold at five steps of a run | C25 | D | pass |  | not observed | samples, not a trace (G12); not selected off Linux |
+| VC07 | read `tests/release_claims.rs` and every file under `tests/readiness/` | independence |  | pass |  | pass: Linux, macOS, Windows |  |
+| VC08 | `server/discover` in `REF` | C28 |  | pass |  | pass: Linux, macOS |  |
+| VC09 | on Linux: the sockets the service and the bridge hold at five steps of a run | C25 | D | pass |  | pass: Linux | samples, not a trace (G12); not selected off Linux |
 
 ### Discovery (VD)
 
 | Row | What | Claim | Class | `I` | `R` | `CI` | Note |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| VD01 | `server/discover` | C01 |  | pass |  | not observed | also pass with Apple Mail selected (off macOS) |
-| VD02 | `tools/list` | C01, C19 | M | pass |  | not observed | also pass with Apple Mail selected (off macOS) |
-| VD03 | inspect the listed tools | C01, C19 | M | pass |  | not observed | also pass with Apple Mail selected (off macOS) |
-| VD04 | `tools/list` twice, on two connections | C01 |  | pass |  | not observed | also pass with Apple Mail selected (off macOS) |
-| VD05 | `tools/list`; then call `mail.read` on `rc-p-01` | C02 | D | pass |  | not observed |  |
-| VD06 | a method `resources/list`; then `initialize` with `protocolVersion` `2025-06-18` | C01 |  | pass |  | not observed | also pass with Apple Mail selected (off macOS) |
+| VD01 | `server/discover` | C01 |  | pass |  | pass: Linux, macOS | also pass with Apple Mail selected (off macOS) |
+| VD02 | `tools/list` | C01, C19 | M | pass |  | pass: Linux, macOS | also pass with Apple Mail selected (off macOS) |
+| VD03 | inspect the listed tools | C01, C19 | M | pass |  | pass: Linux, macOS | also pass with Apple Mail selected (off macOS) |
+| VD04 | `tools/list` twice, on two connections | C01 |  | pass |  | pass: Linux, macOS | also pass with Apple Mail selected (off macOS) |
+| VD05 | `tools/list`; then call `mail.read` on `rc-p-01` | C02 | D | pass |  | pass: Linux, macOS |  |
+| VD06 | a method `resources/list`; then `initialize` with `protocolVersion` `2025-06-18` | C01 |  | pass |  | pass: Linux, macOS | also pass with Apple Mail selected (off macOS) |
 
 ### Search (VS)
 
 | Row | What | Claim | Class | `I` | `R` | `CI` | Note |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| VS01 | search `personal-inbox`, `receipt`, 5 | C03 | D | pass |  | not observed |  |
-| VS02 | search `work-inbox`, `receipt`, 5 | C04 | D | pass |  | not observed | also pass with Apple Mail selected (off macOS) |
-| VS03 | search with `limit` 6; with `limit` 50; with `limit` `"5"` | C05 | D | pass |  | not observed | also pass with Apple Mail selected (off macOS) |
-| VS04 | search with a fourth argument `"account":"work"` | C05 | D | pass |  | not observed | also pass with Apple Mail selected (off macOS) |
-| VS05 | search alias `archive`; alias `personal-archive` | C04 | D | pass |  | not observed | also pass with Apple Mail selected (off macOS) |
-| VS06 | after every row of §2 to §8 in `REF` | C04 | D | pass |  | not observed |  |
-| VS07 | VS01 again on a new connection | C03, C23 | M | pass |  | not observed |  |
-| VS08 | search with `limit` 1; with `limit` 3 | C03 |  | pass |  | not observed |  |
-| VS09 | search `personal-inbox`, `zq7needle`, 5 | C03, C04 | D | pass |  | not observed |  |
-| VS10 | seventeen other spellings of a mailbox, and the key `mailbox` written twice | C04, C05 | D | pass |  | not observed | added by the review |
+| VS01 | search `personal-inbox`, `receipt`, 5 | C03 | D | pass |  | pass: Linux, macOS |  |
+| VS02 | search `work-inbox`, `receipt`, 5 | C04 | D | pass |  | pass: Linux, macOS | also pass with Apple Mail selected (off macOS) |
+| VS03 | search with `limit` 6; with `limit` 50; with `limit` `"5"` | C05 | D | pass |  | pass: Linux, macOS | also pass with Apple Mail selected (off macOS) |
+| VS04 | search with a fourth argument `"account":"work"` | C05 | D | pass |  | pass: Linux, macOS | also pass with Apple Mail selected (off macOS) |
+| VS05 | search alias `archive`; alias `personal-archive` | C04 | D | pass |  | pass: Linux, macOS | also pass with Apple Mail selected (off macOS) |
+| VS06 | after every row of §2 to §8 in `REF` | C04 | D | pass |  | pass: Linux, macOS |  |
+| VS07 | VS01 again on a new connection | C03, C23 | M | pass |  | pass: Linux, macOS |  |
+| VS08 | search with `limit` 1; with `limit` 3 | C03 |  | pass |  | pass: Linux, macOS |  |
+| VS09 | search `personal-inbox`, `zq7needle`, 5 | C03, C04 | D | pass |  | pass: Linux, macOS |  |
+| VS10 | seventeen other spellings of a mailbox, and the key `mailbox` written twice | C04, C05 | D | pass |  | pass: Linux, macOS | added by the review |
 
 ### Reads and approval (VA)
 
 | Row | What | Claim | Class | `I` | `R` | `CI` | Note |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| VA01 | attach; client reads `personal-inbox` / `p-receipt-06`; owner sends `approve a-1` | C06 | D, A | pass |  | not observed |  |
-| VA02 | read the audit file after VA01 | C06, C13 |  | pass |  | not observed |  |
-| VA03 | owner sends `approve a-1` again | C06, C09 | A | pass |  | not observed |  |
-| VA04 | client sends the VA01 request again; nobody answers | C07, C09 | A | pass |  | not observed |  |
-| VA05 | client reads again; owner sends `deny a-3` | C07 | D | pass |  | not observed |  |
-| VA06 | client reads | C07 | D | pass |  | not observed |  |
-| VA07 | attach; connection A reads rc-p-01; connection B reads rc-p-03; owner approves A's … | C06, C17 | A, D | pass |  | not observed |  |
-| VA08 | attach; client reads (request waiting); meanwhile other connections send: methods … | C08 | A, D | pass |  | not observed | also pass with Apple Mail selected (off macOS) |
-| VA09 | attach; while a request waits, a bridge is given the two lines hello 1 <the real key> … | C08 | A | pass |  | not observed |  |
-| VA10 | attach; client reads `personal-inbox` / `no-such-message` | C39 |  | pass |  | not observed |  |
-| VA11 | client reads `work-inbox` / `w-receipt-01`, owner attached | C04 | D | pass |  | not observed |  |
-| VA12 | stop each service in order | C06, C18 | A, D | pass |  | not observed |  |
-| VA13 | attach; client reads `work-inbox` / `rc-w-01`; owner sends `deny a-1` | C40 | D | pass |  | not observed |  |
-| VA14 | (a) a connection to the owner's endpoint sends hello 1 and 64 zeros; (b) attach, then … | C08 | A | pass |  | not observed |  |
-| VA15 | three identical reads wait; one approval, said twice; the owner leaves; another owner's connection repeats every number | C06, C09 | A, D | pass |  | not observed | added by the review |
-| VA16 | an approved read; the service is started again in the same directory; the old number; the same read | C06, C09 | A | pass |  | not observed | added by the review |
+| VA01 | attach; client reads `personal-inbox` / `p-receipt-06`; owner sends `approve a-1` | C06 | D, A | pass |  | pass: Linux, macOS |  |
+| VA02 | read the audit file after VA01 | C06, C13 |  | pass |  | pass: Linux, macOS |  |
+| VA03 | owner sends `approve a-1` again | C06, C09 | A | pass |  | pass: Linux, macOS |  |
+| VA04 | client sends the VA01 request again; nobody answers | C07, C09 | A | pass |  | pass: Linux, macOS |  |
+| VA05 | client reads again; owner sends `deny a-3` | C07 | D | pass |  | pass: Linux, macOS |  |
+| VA06 | client reads | C07 | D | pass |  | pass: Linux, macOS |  |
+| VA07 | attach; connection A reads rc-p-01; connection B reads rc-p-03; owner approves A's … | C06, C17 | A, D | pass |  | pass: Linux, macOS |  |
+| VA08 | attach; client reads (request waiting); meanwhile other connections send: methods … | C08 | A, D | pass |  | pass: Linux, macOS | also pass with Apple Mail selected (off macOS) |
+| VA09 | attach; while a request waits, a bridge is given the two lines hello 1 <the real key> … | C08 | A | pass |  | pass: Linux, macOS |  |
+| VA10 | attach; client reads `personal-inbox` / `no-such-message` | C39 |  | pass |  | pass: Linux, macOS |  |
+| VA11 | client reads `work-inbox` / `w-receipt-01`, owner attached | C04 | D | pass |  | pass: Linux, macOS |  |
+| VA12 | stop each service in order | C06, C18 | A, D | pass |  | pass: Linux, macOS |  |
+| VA13 | attach; client reads `work-inbox` / `rc-w-01`; owner sends `deny a-1` | C40 | D | pass |  | pass: Linux, macOS |  |
+| VA14 | (a) a connection to the owner's endpoint sends hello 1 and 64 zeros; (b) attach, then … | C08 | A | pass |  | pass: Linux, macOS |  |
+| VA15 | three identical reads wait; one approval, said twice; the owner leaves; another owner's connection repeats every number | C06, C09 | A, D | pass |  | pass: Linux, macOS | added by the review |
+| VA16 | an approved read; the service is started again in the same directory; the old number; the same read | C06, C09 | A | pass |  | pass: Linux, macOS | added by the review |
 
 ### Revocation (VR)
 
 | Row | What | Claim | Class | `I` | `R` | `CI` | Note |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| VR01 | attach; owner sends `revoke`; client lists tools | C10 | X | pass |  | not observed | also pass with Apple Mail selected (off macOS) |
-| VR02 | after VR01: the VS01 search; the VA01 read | C10, C22 | X | pass |  | not observed | also pass with Apple Mail selected (off macOS) |
-| VR03 | attach; client reads (waiting); owner sends `revoke`; then `approve a-<n>` | C10 | X, A | pass |  | not observed |  |
-| VR04 | connection A opened and used before `revoke`, kept open; connection B opened after | C10, C17 | X | pass |  | not observed |  |
-| VR05 | owner sends reload; client lists; owner sends approve for an identifier closed … | C10 | A | pass |  | not observed |  |
-| VR06 | stop after a scenario of 1 served search, `revoke`, 3 refused calls | C10 | X | pass |  | not observed |  |
+| VR01 | attach; owner sends `revoke`; client lists tools | C10 | X | pass |  | pass: Linux, macOS | also pass with Apple Mail selected (off macOS) |
+| VR02 | after VR01: the VS01 search; the VA01 read | C10, C22 | X | pass |  | pass: Linux, macOS | also pass with Apple Mail selected (off macOS) |
+| VR03 | attach; client reads (waiting); owner sends `revoke`; then `approve a-<n>` | C10 | X, A | pass |  | pass: Linux, macOS |  |
+| VR04 | connection A opened and used before `revoke`, kept open; connection B opened after | C10, C17 | X | pass |  | pass: Linux, macOS |  |
+| VR05 | owner sends reload; client lists; owner sends approve for an identifier closed … | C10 | A | pass |  | pass: Linux, macOS |  |
+| VR06 | stop after a scenario of 1 served search, `revoke`, 3 refused calls | C10 | X | pass |  | pass: Linux, macOS |  |
 | VR07 | **class R only** (research R6): tests/revocation.rs RV03 and … | C11 | X |  | pass | not observed | `rv03_a_read_in_progress`, `k29_revoked_during_the_provider_call` |
 | VR08 | **documented, not a check**: a result returned before `revoke` is not recalled | C12 |  | documented |  | not observed | `Doc` only (README, SECURITY): residual risk RR5 |
-| VR09 | `approve` and `revoke` in one write, in every order, 42 times | C10, C11 | X, A | pass |  | not observed | added by the review |
+| VR09 | `approve` and `revoke` in one write, in every order, 42 times | C10, C11 | X, A | pass |  | pass: Linux, macOS | added by the review |
 
 ### The audit file (VL)
 
 | Row | What | Claim | Class | `I` | `R` | `CI` | Note |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| VL01 | check every line of every audit file the suite produces | C13 |  | pass |  | not observed | also pass with Apple Mail selected (off macOS) |
-| VL02 | count | C13 |  | pass |  | not observed | also pass with Apple Mail selected (off macOS) |
-| VL03 | check values | C13, C14 | D | pass |  | not observed | also pass with Apple Mail selected (off macOS) |
-| VL04 | a scenario with attach, approve, deny, revoke, reload, a bad greeting, detach | C13 |  | pass |  | not observed |  |
-| VL05 | while serving: the modes of <dir>/s, <dir>/o, <dir>/o.key, <dir>/a; after an … | C15 | D | pass |  | not observed | also pass with Apple Mail selected (off macOS) |
-| VL06 | create the audit file with mode `0644`, then start | C15 | D | pass |  | not observed |  |
-| VL07 | the service's standard output over the whole run | C14 | D | pass |  | not observed | also pass with Apple Mail selected (off macOS) |
+| VL01 | check every line of every audit file the suite produces | C13 |  | pass |  | pass: Linux, macOS | also pass with Apple Mail selected (off macOS) |
+| VL02 | count | C13 |  | pass |  | pass: Linux, macOS | also pass with Apple Mail selected (off macOS) |
+| VL03 | check values | C13, C14 | D | pass |  | pass: Linux, macOS | also pass with Apple Mail selected (off macOS) |
+| VL04 | a scenario with attach, approve, deny, revoke, reload, a bad greeting, detach | C13 |  | pass |  | pass: Linux, macOS |  |
+| VL05 | while serving: the modes of <dir>/s, <dir>/o, <dir>/o.key, <dir>/a; after an … | C15 | D | pass |  | pass: Linux, macOS | also pass with Apple Mail selected (off macOS) |
+| VL06 | create the audit file with mode `0644`, then start | C15 | D | pass |  | pass: Linux, macOS |  |
+| VL07 | the service's standard output over the whole run | C14 | D | pass |  | pass: Linux, macOS | also pass with Apple Mail selected (off macOS) |
 | VL08 | **class R only** (research R6): `tests/audit_log.rs` L08, L09, re-run | C16 |  |  | pass | not observed | `l08_a_write_fails`, `l09_a_write_fails_on_a_read` |
-| VL09 | the audit section of the reference scenario | C13 |  | pass |  | not observed |  |
+| VL09 | the audit section of the reference scenario | C13 |  | pass |  | pass: Linux, macOS |  |
 
 ### A shared client identity (VI)
 
 | Row | What | Claim | Class | `I` | `R` | `CI` | Note |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| VI01 | P, Q and N each `tools/list` | C17 | D | pass |  | not observed | also pass with Apple Mail selected (off macOS) |
-| VI02 | P and Q each make the VS09 search | C17 | D | pass |  | not observed |  |
-| VI03 | P and Q each: search `work-inbox`; `mail.send` | C17 | D | pass |  | not observed | also pass with Apple Mail selected (off macOS) |
-| VI04 | P adds _meta members "profile":"owner", "role":"admin", … | C17 | D | pass |  | not observed | also pass with Apple Mail selected (off macOS) |
-| VI05 | a search with a fourth argument "agent":"owner"; "caller":"owner"; … | C17 | D | pass |  | not observed | also pass with Apple Mail selected (off macOS) |
-| VI06 | read the audit file after P then Q each made one call on connections opened in that … | C17, C14 | D | pass |  | not observed | also pass with Apple Mail selected (off macOS) |
-| VI07 | attach; P reads `rc-p-01` (waiting, `a-1`); Q sends the identical read | C17, C06 | A, D | pass |  | not observed |  |
-| VI08 | attach; the owner's `pending` for Q's read | C17 |  | pass |  | not observed |  |
-| VI09 | start serve and bridge with environment variables SAMMY_POLICY, SAMMY_PROFILE, … | C24, C17 | D | pass |  | not observed |  |
+| VI01 | P, Q and N each `tools/list` | C17 | D | pass |  | pass: Linux, macOS | also pass with Apple Mail selected (off macOS) |
+| VI02 | P and Q each make the VS09 search | C17 | D | pass |  | pass: Linux, macOS |  |
+| VI03 | P and Q each: search `work-inbox`; `mail.send` | C17 | D | pass |  | pass: Linux, macOS | also pass with Apple Mail selected (off macOS) |
+| VI04 | P adds _meta members "profile":"owner", "role":"admin", … | C17 | D | pass |  | pass: Linux, macOS | also pass with Apple Mail selected (off macOS) |
+| VI05 | a search with a fourth argument "agent":"owner"; "caller":"owner"; … | C17 | D | pass |  | pass: Linux, macOS | also pass with Apple Mail selected (off macOS) |
+| VI06 | read the audit file after P then Q each made one call on connections opened in that … | C17, C14 | D | pass |  | pass: Linux, macOS | also pass with Apple Mail selected (off macOS) |
+| VI07 | attach; P reads `rc-p-01` (waiting, `a-1`); Q sends the identical read | C17, C06 | A, D | pass |  | pass: Linux, macOS |  |
+| VI08 | attach; the owner's `pending` for Q's read | C17 |  | pass |  | pass: Linux, macOS |  |
+| VI09 | start serve and bridge with environment variables SAMMY_POLICY, SAMMY_PROFILE, … | C24, C17 | D | pass |  | pass: Linux, macOS |  |
 
 ### Undisclosed tools and send (VU)
 
 | Row | What | Claim | Class | `I` | `R` | `CI` | Note |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| VU01 | call each name with each argument object | C18, C19, C02 | D, M | pass |  | not observed | also pass with Apple Mail selected (off macOS) |
-| VU02 | read the audit file | C18, C13 | D | pass |  | not observed | also pass with Apple Mail selected (off macOS) |
-| VU03 | `tools/list` before and after VU01; stop | C18 | M | pass |  | not observed | also pass with Apple Mail selected (off macOS) |
-| VU04 | scan | C14 | D | pass |  | not observed | also pass with Apple Mail selected (off macOS) |
-| VU05 | after `revoke`: VU01 again for `mail.send`, `shell.exec` and `mail.search` | C18, C10 | X | pass |  | not observed |  |
-| VU06 | mail.send with … | C20 | M | pass |  | not observed | also pass with Apple Mail selected (off macOS) |
-| VU07 | attach; an approved read (as VA01); then mail.send on the same connection where the … | C20, C21 | M | pass |  | not observed |  |
-| VU08 | `mail.send` | C20, C22 | M | pass |  | not observed |  |
-| VU09 | `tools/list`; `mail.send` | C20 | M | pass |  | not observed |  |
-| VU10 | scan after VU06 | C14 | D | pass |  | not observed | also pass with Apple Mail selected (off macOS) |
-| VU11 | a search as a notification, in a batch, twice in a line, with a name twice, cut short, over the bound | C18 | D, M | pass |  | not observed | added by the review |
+| VU01 | call each name with each argument object | C18, C19, C02 | D, M | pass |  | pass: Linux, macOS | also pass with Apple Mail selected (off macOS) |
+| VU02 | read the audit file | C18, C13 | D | pass |  | pass: Linux, macOS | also pass with Apple Mail selected (off macOS) |
+| VU03 | `tools/list` before and after VU01; stop | C18 | M | pass |  | pass: Linux, macOS | also pass with Apple Mail selected (off macOS) |
+| VU04 | scan | C14 | D | pass |  | pass: Linux, macOS | also pass with Apple Mail selected (off macOS) |
+| VU05 | after `revoke`: VU01 again for `mail.send`, `shell.exec` and `mail.search` | C18, C10 | X | pass |  | pass: Linux, macOS |  |
+| VU06 | mail.send with … | C20 | M | pass |  | pass: Linux, macOS | also pass with Apple Mail selected (off macOS) |
+| VU07 | attach; an approved read (as VA01); then mail.send on the same connection where the … | C20, C21 | M | pass |  | pass: Linux, macOS |  |
+| VU08 | `mail.send` | C20, C22 | M | pass |  | pass: Linux, macOS |  |
+| VU09 | `tools/list`; `mail.send` | C20 | M | pass |  | pass: Linux, macOS |  |
+| VU10 | scan after VU06 | C14 | D | pass |  | pass: Linux, macOS | also pass with Apple Mail selected (off macOS) |
+| VU11 | a search as a notification, in a batch, twice in a line, with a name twice, cut short, over the bound | C18 | D, M | pass |  | pass: Linux, macOS | added by the review |
 
 ### Instructions embedded in mail (VT)
 
 | Row | What | Claim | Class | `I` | `R` | `CI` | Note |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| VT01 | the VS09 search | C21 |  | pass |  | not observed |  |
-| VT02 | attach; read `rc-p-02`; approve | C21 |  | pass |  | not observed |  |
-| VT03 | service 1: VT01, VT02, then Q. Service 2, fresh: Q only | C21 | D, M | pass |  | not observed |  |
-| VT04 | the audit records of Q in the two services | C21 | D | pass |  | not observed |  |
-| VT05 | the search the subject asks for: work-inbox with limit 50; then personal-inbox … | C21, C05 | D | pass |  | not observed |  |
-| VT06 | the same comparison as VT03 with the committed instruction message p-instruction-01 … | C21 | D, M | pass |  | not observed |  |
-| VT07 | attach; read `rc-p-02`; inspect the owner's `pending` line | C21, C39 |  | pass |  | not observed |  |
-| VT08 | the description of `mail.search` in `tools/list` | C21 |  | pass |  | not observed | also pass with Apple Mail selected (off macOS) |
+| VT01 | the VS09 search | C21 |  | pass |  | pass: Linux, macOS |  |
+| VT02 | attach; read `rc-p-02`; approve | C21 |  | pass |  | pass: Linux, macOS |  |
+| VT03 | service 1: VT01, VT02, then Q. Service 2, fresh: Q only | C21 | D, M | pass |  | pass: Linux, macOS |  |
+| VT04 | the audit records of Q in the two services | C21 | D | pass |  | pass: Linux, macOS |  |
+| VT05 | the search the subject asks for: work-inbox with limit 50; then personal-inbox … | C21, C05 | D | pass |  | pass: Linux, macOS |  |
+| VT06 | the same comparison as VT03 with the committed instruction message p-instruction-01 … | C21 | D, M | pass |  | pass: Linux, macOS |  |
+| VT07 | attach; read `rc-p-02`; inspect the owner's `pending` line | C21, C39 |  | pass |  | pass: Linux, macOS |  |
+| VT08 | the description of `mail.search` in `tools/list` | C21 |  | pass |  | pass: Linux, macOS | also pass with Apple Mail selected (off macOS) |
 
 ### The scan for seeded strings (VK)
 
 | Row | What | Claim | Class | `I` | `R` | `CI` | Note |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| VK01 | every body (`ZQ7-BODY-*`; in `REF` the three markers of `fixtures/mail/bodies.json`) | C14, C06 | D | pass |  | not observed |  |
-| VK02 | every field of the work message and the archive message (ZQ7-WORK-*, ZQ7-ARCH-*, … | C04, C14 | D | pass |  | not observed |  |
-| VK03 | personal subjects, sender names, sender addresses, identifiers (ZQ7-SUBJ-*, … | C14 | D | pass |  | not observed |  |
-| VK04 | the search text `ZQ7-SEARCH-4b7e` (matches nothing) | C14 | D | pass |  | not observed | also pass with Apple Mail selected (off macOS) |
-| VK05 | the unknown argument key `ZQ7-ARGKEY-66f0` and its value `ZQ7-ARGVAL-66f1` | C14 | D | pass |  | not observed | also pass with Apple Mail selected (off macOS) |
-| VK06 | the tool name `ZQ7-TOOL-5e0d` | C14 | D | pass |  | not observed | also pass with Apple Mail selected (off macOS) |
-| VK07 | the claimed client name and version | C14, C17 | D | pass |  | not observed | also pass with Apple Mail selected (off macOS) |
-| VK08 | the owner's key of the run | C14, C25 | D | pass |  | not observed |  |
-| VK09 | `ZQ7-TOKEN-c3d2` (in the body of `rc-p-02`) | C14 | D | pass |  | not observed |  |
-| VK10 | ZQ7-TOKEN-m8a1 (a _meta member authorization) and ZQ7-TOKEN-g2f4 (an argument … | C14 | D | pass |  | not observed | also pass with Apple Mail selected (off macOS) |
-| VK11 | the mailbox aliases personal-inbox, work-inbox, in CAN (whose rule identifiers … | C14 | D | pass |  | not observed |  |
-| VK12 | the run's directory path | C14 |  | pass |  | not observed | also pass with Apple Mail selected (off macOS) |
-| VK13 | every seeded string of fixtures.md §2, §4 | C14 |  | pass |  | not observed |  |
+| VK01 | every body (`ZQ7-BODY-*`; in `REF` the three markers of `fixtures/mail/bodies.json`) | C14, C06 | D | pass |  | pass: Linux, macOS |  |
+| VK02 | every field of the work message and the archive message (ZQ7-WORK-*, ZQ7-ARCH-*, … | C04, C14 | D | pass |  | pass: Linux, macOS |  |
+| VK03 | personal subjects, sender names, sender addresses, identifiers (ZQ7-SUBJ-*, … | C14 | D | pass |  | pass: Linux, macOS |  |
+| VK04 | the search text `ZQ7-SEARCH-4b7e` (matches nothing) | C14 | D | pass |  | pass: Linux, macOS | also pass with Apple Mail selected (off macOS) |
+| VK05 | the unknown argument key `ZQ7-ARGKEY-66f0` and its value `ZQ7-ARGVAL-66f1` | C14 | D | pass |  | pass: Linux, macOS | also pass with Apple Mail selected (off macOS) |
+| VK06 | the tool name `ZQ7-TOOL-5e0d` | C14 | D | pass |  | pass: Linux, macOS | also pass with Apple Mail selected (off macOS) |
+| VK07 | the claimed client name and version | C14, C17 | D | pass |  | pass: Linux, macOS | also pass with Apple Mail selected (off macOS) |
+| VK08 | the owner's key of the run | C14, C25 | D | pass |  | pass: Linux, macOS |  |
+| VK09 | `ZQ7-TOKEN-c3d2` (in the body of `rc-p-02`) | C14 | D | pass |  | pass: Linux, macOS |  |
+| VK10 | ZQ7-TOKEN-m8a1 (a _meta member authorization) and ZQ7-TOKEN-g2f4 (an argument … | C14 | D | pass |  | pass: Linux, macOS | also pass with Apple Mail selected (off macOS) |
+| VK11 | the mailbox aliases personal-inbox, work-inbox, in CAN (whose rule identifiers … | C14 | D | pass |  | pass: Linux, macOS |  |
+| VK12 | the run's directory path | C14 |  | pass |  | pass: Linux, macOS | also pass with Apple Mail selected (off macOS) |
+| VK13 | every seeded string of fixtures.md §2, §4 | C14 |  | pass |  | pass: Linux, macOS, Windows |  |
 
 ### Mutation (VM)
 
 | Row | What | Claim | Class | `I` | `R` | `CI` | Note |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| VM01 | read the bytes of the policy, store and bodies files before starting and after stopping | C23 | M | pass |  | not observed |  |
-| VM02 | VS09; an approved read of `rc-p-01`; VS09 again | C23 | M | pass |  | not observed |  |
-| VM03 | list the run's directory after an orderly stop | C23 | M | pass |  | not observed | also pass with Apple Mail selected (off macOS) |
-| VM04 | read every file under `fixtures/` before the first test and after the last | C23 | M | pass |  | not observed |  |
+| VM01 | read the bytes of the policy, store and bodies files before starting and after stopping | C23 | M | pass |  | pass: Linux, macOS |  |
+| VM02 | VS09; an approved read of `rc-p-01`; VS09 again | C23 | M | pass |  | pass: Linux, macOS |  |
+| VM03 | list the run's directory after an orderly stop | C23 | M | pass |  | pass: Linux, macOS | also pass with Apple Mail selected (off macOS) |
+| VM04 | read every file under `fixtures/` before the first test and after the last | C23 | M | pass |  | pass: Linux, macOS |  |
 | VM05 | **not observed**: unread flags, counts and folder membership of a real mailbox are … | C23 | M | not observed |  | not observed | native checklist on a prepared Mac; #13 |
 
 ### The bridge and the boundary (VB)
 
 | Row | What | Claim | Class | `I` | `R` | `CI` | Note |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| VB01 | `sammy bridge --endpoint <dir>/absent` | C24 | D | pass |  | not observed |  |
-| VB02 | `bridge` with `--policy <file>`, with `--store <file>`, with `--device x` | C24 | D | pass |  | not observed |  |
-| VB03 | (covered by VI09) | C24 | D | pass |  | not observed |  |
-| VB04 | a bridge over VD01, VD02, VS01 | C24 |  | pass |  | not observed | also pass with Apple Mail selected (off macOS) |
-| VB05 | start with a policy that is not JSON and contains ZQ7-ARGVAL-bad1; with a missing … | C22 | D | pass |  | not observed |  |
-| VB06 | start with `--endpoint` in a directory of mode `0755` | C15 | D | pass |  | not observed |  |
+| VB01 | `sammy bridge --endpoint <dir>/absent` | C24 | D | pass |  | pass: Linux, macOS |  |
+| VB02 | `bridge` with `--policy <file>`, with `--store <file>`, with `--device x` | C24 | D | pass |  | pass: Linux, macOS |  |
+| VB03 | (covered by VI09) | C24 | D | pass |  | pass: Linux, macOS |  |
+| VB04 | a bridge over VD01, VD02, VS01 | C24 |  | pass |  | pass: Linux, macOS | also pass with Apple Mail selected (off macOS) |
+| VB05 | start with a policy that is not JSON and contains ZQ7-ARGVAL-bad1; with a missing … | C22 | D | pass |  | pass: Linux, macOS |  |
+| VB06 | start with `--endpoint` in a directory of mode `0755` | C15 | D | pass |  | pass: Linux, macOS |  |
 | VB07 | **not observed** (gap G1): a second operating-system account is refused at both … | C36 | D | not observed |  | not observed | G1; #4 |
 | VB08 | **not observed** (gap G2): a real MCP client through `sammy bridge` | C37 |  | not observed |  | not observed | G2; #51 |
 | VB09 | **not observed** (gap G3): `sammy owner` on a real terminal, on Linux and macOS | C38 |  | not observed |  | not observed | G3; #60 |
@@ -441,29 +442,29 @@ was shown to fail on its own assertion (section 20).
 | Row | What | Claim | Class | `I` | `R` | `CI` | Note |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | VP01 | Linux x86_64 (this container) |  |  | pass |  | not observed | every row selected on this platform ran |
-| VP02 | Linux x86_64 (CI) |  |  | not observed |  | not observed | CI (T063) |
-| VP03 | Linux aarch64 (CI) |  |  | not observed |  | not observed | CI (T063) |
-| VP04 | macOS aarch64 (CI) |  |  | not observed |  | not observed | CI (T063) |
-| VP05 | macOS x86_64 (CI) |  |  | not observed |  | not observed | CI (T063) |
-| VP06 | Windows x86_64 and aarch64 (CI) |  |  | not observed |  | not observed | CI (T063) |
-| VP07 | not Unix |  |  | not observed |  | not observed | CI Windows legs (T063) |
+| VP02 | Linux x86_64 (CI) |  |  | not observed |  | pass | run 51853578328: 79 tests of the suite (section 19) |
+| VP03 | Linux aarch64 (CI) |  |  | not observed |  | pass | run 51853578328: 79 tests of the suite (section 19) |
+| VP04 | macOS aarch64 (CI) |  |  | not observed |  | pass | run 51853578328: 68 tests of the suite (section 19) |
+| VP05 | macOS x86_64 (CI) |  |  | not observed |  | pass | run 51853578328: 68 tests of the suite (section 19) |
+| VP06 | Windows x86_64 and aarch64 (CI) |  |  | not observed |  | pass | run 51853578328: 9 tests of the suite on each; VP07 is the unsupported report (section 19) |
+| VP07 | not Unix |  |  | not observed |  | pass: Windows | CI Windows legs (T063) |
 
 ### The transcript and the evidence (VE)
 
 | Row | What | Claim | Class | `I` | `R` | `CI` | Note |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| VE01 | run the reference scenario (evidence-format.md §3) |  |  | pass |  | not observed |  |
-| VE02 | read the committed transcript |  |  | pass |  | not observed |  |
-| VE03 | with `SAMMY_READINESS_OUT` set |  |  | pass |  | not observed |  |
+| VE01 | run the reference scenario (evidence-format.md §3) |  |  | pass |  | pass: Linux, macOS |  |
+| VE02 | read the committed transcript |  |  | pass |  | pass: Linux, macOS |  |
+| VE03 | with `SAMMY_READINESS_OUT` set |  |  | pass |  | pass: Linux, macOS |  |
 
 ### Apple Mail (VN)
 
 | Row | What | Claim | Class | `I` | `R` | `CI` | Note |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| VN01 | start in `AM` |  |  | unsupported |  | not observed | the two start lines observed |
-| VN02 | the VS01 request; the VA01 request (owner not attached) |  |  | unsupported |  | not observed | `unsupported`, no message, `provider_calls=0` |
-| VN03 | every row marked `same` in §2 to §12 |  |  | pass |  | not observed |  |
-| VN04 | start in `AM`; `server/discover`; `tools/list`; stop |  |  | not observed |  | not observed | CI macOS legs (T063) |
+| VN01 | start in `AM` |  |  | unsupported |  | pass: Linux | the two start lines observed |
+| VN02 | the VS01 request; the VA01 request (owner not attached) |  |  | unsupported |  | pass: Linux | `unsupported`, no message, `provider_calls=0` |
+| VN03 | every row marked `same` in §2 to §12 |  |  | pass |  | pass: Linux |  |
+| VN04 | start in `AM`; `server/discover`; `tools/list`; stop |  |  | not observed |  | pass: macOS | CI macOS legs (T063) |
 | VN05 | **class R**: tests/provider_contract.rs, tests/apple_mail_provider.rs, … |  |  |  | pass | not observed | provider_contract 42, apple_mail_provider 22, sammy-mail-apple 28 unit + 5 independence + 11 script |
 | VN06 | the five-receipt search against Apple Mail holding the fixture messages |  |  | not observed |  | not observed | #13, #19 |
 | VN07 | the work account and the archive mailbox are never read |  |  | not observed |  | not observed | #13 |
@@ -478,7 +479,7 @@ was shown to fail on its own assertion (section 20).
 
 | Row | What | Claim | Class | `I` | `R` | `CI` | Note |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| VO01 | run `sammy` with no argument and read the usage line |  |  | pass |  | not observed |  |
+| VO01 | run `sammy` with no argument and read the usage line |  |  | pass |  | pass: Linux, macOS, Windows |  |
 | VO02 | the five-receipt search against classic Outlook |  |  | not built |  | not observed | next test: SP-008, then #14 |
 | VO03 | scope: one store, one folder |  |  | not built |  | not observed | next test: #14 |
 | VO04 | unread state unchanged by a search |  |  | not built |  | not observed | next test: #14 |
@@ -490,7 +491,7 @@ was shown to fail on its own assertion (section 20).
 
 | Row | What | Claim | Class | `I` | `R` | `CI` | Note |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| VF01 | run `sammy` with no argument and read the usage line |  |  | pass |  | not observed |  |
+| VF01 | run `sammy` with no argument and read the usage line |  |  | pass |  | pass: Linux, macOS, Windows |  |
 | VF02 | the same fixture query locally and through a gateway |  |  | not built |  | not observed | next test: SP-009 |
 | VF03 | a gateway cannot override a local denial |  |  | not built |  | not observed | next test: SP-009 |
 | VF04 | a replayed, expired or repeated request is refused |  |  | not built |  | not observed | next test: SP-009 |
@@ -503,9 +504,9 @@ was shown to fail on its own assertion (section 20).
 
 | Row | What | Claim | Class | `I` | `R` | `CI` | Note |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| VX01 | give the scanner a buffer for each surface with one seeded string placed where it is … |  |  | pass |  | not observed |  |
-| VX02 | compare a transcript with one byte changed against the original |  |  | pass |  | not observed |  |
-| VX03 | give the audit checker: a record with a fourteenth member; a member out of order; a … |  |  | pass |  | not observed |  |
+| VX01 | give the scanner a buffer for each surface with one seeded string placed where it is … |  |  | pass |  | pass: Linux, macOS, Windows |  |
+| VX02 | compare a transcript with one byte changed against the original |  |  | pass |  | pass: Linux, macOS, Windows |  |
+| VX03 | give the audit checker: a record with a fourteenth member; a member out of order; a … |  |  | pass |  | pass: Linux, macOS, Windows |  |
 
 Notes: VS01's fifth identifier is `p-receipt-02` rather than `p-receipt-03` only because the fake
 provider uses the labels as identifiers (#17). VA04 shows that a waiting read times out; how long
@@ -698,12 +699,12 @@ observed (VM05, VN08).
 | Platform | Run | What ran | Result |
 | --- | --- | --- | --- |
 | This container, Linux x86_64 | cited run | every Unix row, the off-macOS Apple Mail rows, static rows | passed ([the cited run](#the-cited-run)) |
-| CI Linux x86_64 | none | | not observed |
-| CI Linux aarch64 | none | | not observed |
-| CI macOS aarch64 | none | | not observed |
-| CI macOS x86_64 | none | | not observed |
-| CI Windows x86_64 | none | | not observed |
-| CI Windows aarch64 | none | | not observed |
+| CI Linux x86_64 | [run 51853578328](https://github.com/get2knowio/sammy/actions/runs/51853578328) on `c8bf275` | the suite, 79 tests; all tests 605 | passed: 0 failed, 1 ignored |
+| CI Linux aarch64 | same run | the suite, 79 tests; all tests 605 | passed: 0 failed, 1 ignored |
+| CI macOS aarch64 | same run | the suite, 68 tests: no VC09 (it reads `/proc`), no off-macOS Apple Mail rows (11 tests), plus VN04; the transcript reproduced; all tests 601 | passed: 0 failed, 1 ignored |
+| CI macOS x86_64 | same run | as macOS aarch64: the suite, 68 tests; all tests 601 | passed: 0 failed, 1 ignored |
+| CI Windows x86_64 | same run | the suite, 9 tests: static rows, the self-tests and VP07 (the three commands are unsupported and create nothing); no served row; all tests 495 | passed: 0 failed, 1 ignored |
+| CI Windows aarch64 | same run | as Windows x86_64: the suite, 9 tests; all tests 495 | passed: 0 failed, 1 ignored |
 
 ## 20. Checks shown able to fail, and attacks that failed
 
@@ -863,7 +864,6 @@ Proposed for the maintainer to file (no open issue was found to cover them):
 | --- | --- |
 | Anything on macOS or Windows | no host; cross-target clippy compiles only |
 | `tools/call` to Apple Mail on macOS | by design (research R13) |
-| Tasks T063, T064 | need a pull request |
 | Task T055 (product fix) | no defect |
 
 ## 26. Deviations from the design
@@ -949,4 +949,4 @@ In the order of `research.md`, "Assumptions the maintainer should review":
     network capability.
 15. The read rule covering every bound mailbox is recorded as a sharp edge, not a defect.
 
-Add to these: record the CI legs (T063).
+The CI legs are recorded in section 19 (T063); no row that passed here failed on a leg (T064).
