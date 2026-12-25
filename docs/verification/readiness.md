@@ -17,8 +17,8 @@ run.** To cite another run, replace both from its `environment.txt` and `counts.
 
 | Fact | Value |
 | --- | --- |
-| Commit | `d0dc1ef2dd7f502f4507a74a8dc3e295f51d0689` |
-| What that commit is | a scratch commit in a throwaway clone, made only so that the tree was clean: `4f6779b` plus this feature's files (this record still without the run's numbers). It is not in the repository's history; the product files are those of `4f6779b` (G13) |
+| Commit | `2bc9cba663660e9ee3fc52267c44083a94231fb1` |
+| What that commit is | the first commit of branch `010-release-verification`: `4f6779b` plus this feature's files, with no change to product code. Later commits on the branch change only this record and its task list. If the branch is squash-merged, the merge commit has the same tree but another id |
 | Working tree | clean, before and after |
 | Every step of `commands.tsv` | exit 0 |
 | Suite, class `I` (`suite`) | 1 test binary, 79 passed, 0 failed, 0 ignored |
@@ -34,7 +34,7 @@ provider over synthetic fixtures, on Linux x86_64 (pending: Linux aarch64, macOS
 x86_64; the Linux x86_64 CI leg), for an agent that reaches Sammy only through its MCP tools and
 cannot run code, write the owner's files or drive the desktop (decision 01, TM-L), driven by this
 repository's own client; with C11 and C16 accepted on the existing tests. Not covered: RR1, RR2,
-RR3, RR4, RR5, RR6, RR7, RR8, RR9; G1, G2, G3, G4, G5, G6, G12, G13, G15.
+RR3, RR4, RR5, RR6, RR7, RR8, RR9; G1, G2, G3, G4, G5, G6, G12, G15.
 
 **Two limits matter more than the word "go":**
 
@@ -79,7 +79,7 @@ the same clean build: a result of those tests, not independent); `Doc` (a named 
 [the table above](#the-cited-run):
 
 ```text
-date_utc: 2026-12-25T21:47:10Z
+date_utc: 2026-12-25T21:51:13Z
 os: Linux 6.18.44-fc-v5705 x86_64
 uid: 0
 rustc: rustc 1.101.0 (4fe83d837 2026-12-22); binary: rustc; commit-hash: 4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25; commit-date: 2026-12-22; host: x86_64-unknown-linux-gnu; release: 1.101.0; LLVM version: 23.1.8
@@ -853,7 +853,7 @@ Proposed for the maintainer to file (no open issue was found to cover them):
 | G10 | federation: not built | SP-009 on synthetic data and a private test network | #5, #8, #35 |
 | G11 | a read rule cannot be scoped to a mailbox | maintainer's decision | #40, #39, NI-2 |
 | G12 | no network connection, beyond the sources (VC05), samples (VC09) and one trace by hand | the suite under a system-call trace in CI | NI-5 |
-| G13 | whether the cited commit is the one released | run the entry command on the commit to be released and replace the table "The cited run" and the block of section 3; closed when that commit is in the branch's history | this pull request |
+| G13 | closed: the cited run is on commit `2bc9cba`, which is in this branch's history. A squash merge gives the same tree another id; rerun the entry command on the commit to be released if the id must match | | |
 | G14 | closed: `shellcheck` 0.12.0 has no finding on the entry script (section 6) | | |
 | G15 | a leak in an encoded form, or in pieces | seed the encoded forms too | NI-7 |
 
@@ -884,7 +884,7 @@ differ from the design as follows.
 | D9 | no order is assumed between the owner's `ok` and `closed` lines | before the first run | OWN section 5 promises none |
 | D10 | VM04 compares `fixtures/` around each test, not once around the whole run | before the first run | tests run in parallel with no first or last |
 | D11 | `environment.txt` has one more key, `experiments_packages` | before the first run | research R8 asks for those packages |
-| D12 | the cited run used a scratch commit | | the tree had to be clean and this work does not commit |
+| D12 | the first clean-build runs used scratch commits in a throwaway clone; the cited run replaced them and is on the branch's own commit | before the branch was committed | the tree had to be clean and the implementation step does not commit |
 | D13 | the entry script's version capture was fixed (it kept a trailing comment) and the clean run made again | after the first clean run | the first run's `environment.txt` was wrong; it is not cited |
 | D14 | the record holds two 64-character hexadecimal strings, the lock file hashes, although task T059's `grep` expects none | | the record must quote `environment.txt` in full; neither is a key |
 | D15 | six rows were added: VC09, VS10, VA15, VA16, VR09, VU11 | by the review | the strongest attacks the matrix did not try. Three of them catch a defect that no other row caught (section 20) |
@@ -949,5 +949,4 @@ In the order of `research.md`, "Assumptions the maintainer should review":
     network capability.
 15. The read rule covering every bound mailbox is recorded as a sharp edge, not a defect.
 
-Add to these: rerun the entry command on the committed branch (G13), then record the CI legs
-(T063).
+Add to these: record the CI legs (T063).
