@@ -5,12 +5,13 @@ flaw in it can expose exactly what it is meant to protect. Reports are welcome.
 
 ## Supported versions
 
-Sammy has no releases yet. Until the first release, only the `main` branch is
-supported.
+**Status: pre-release.** There are no releases yet, so only `main` is supported.
 
-| Version | Supported |
-| --- | --- |
-| `main` | Yes |
+Security fixes ship in a new release on the latest supported line. We do not
+backport them unless a table here says so.
+
+Version tags exist in the repository, but no release has been published and no
+binaries are built or distributed.
 
 ## Reporting a vulnerability
 
@@ -27,6 +28,75 @@ never include real message contents or credentials.
 The maintainer, [@pofallon](https://github.com/pofallon), acknowledges every
 report within 7 days. Once a report is confirmed, we share a plan for the fix;
 we do not promise a fix date. We follow a 90-day coordinated-disclosure window.
+
+## Security model
+
+This is the short form. [Decision 01](docs/decisions/01-trust.md) is the full
+trust analysis. Most of it is design-level reasoning, not observed test
+evidence, and it says which is which.
+
+### What Sammy trusts
+
+- **The owner.** Whoever starts `sammy serve`, writes the policy file and
+  operates the owner console is the owner. Sammy relies on the operating
+  system's account ownership and file permissions to keep it that way.
+- **The host.** The operating system, its file permissions and, for Apple
+  Mail, the system's own `osascript` and macOS Automation consent.
+- **The owner's files.** The policy, audit log and fixture store are files the
+  owner names on the service's command line.
+
+Sammy does not trust the MCP client, the agent or model behind it, any
+argument a client sends, or text returned by a mail provider. Mail subjects
+and senders are data, never instructions or authority.
+
+### What it protects, and from whom
+
+Sammy protects the owner's mail from an AI agent that reaches it only through
+Sammy's MCP tools.
+
+- Every call is checked against the owner's policy before a provider is asked
+  anything. The service the owner started makes that decision; the bridge a
+  client launches only copies bytes.
+- Search returns normalized headers from the one account and mailbox the owner
+  bound. Reading a message body needs the owner's approval, given at the owner
+  console and never through MCP; one approval releases one body, once.
+- Revoking leaves no policy in force and voids waiting requests and grants.
+- Sammy exposes no shell, generic script, send, delete or attachment tool.
+- The audit log records decisions without message contents or search text. If
+  a record cannot be written, calls are denied.
+
+### What it does not protect against
+
+- **An agent with its own access.** Sammy governs only actions that pass
+  through it. An agent with shell, file or desktop access under the owner's
+  account can read mail directly, rewrite the policy or audit log, or imitate
+  the owner console. Do not give an agent that access, or run it as another
+  user or in a sandbox.
+- **Telling clients or agents apart.** Any process of the owner's account can
+  connect to the service, and all of them share one policy.
+- **Other users of the machine and root.** The service's socket is owner-only
+  in an owner-only directory; nothing beyond OS permissions stands behind it.
+- **Tampering with the audit log.** It is append-only by convention, not
+  tamper-evident.
+- **What a result reveals once returned.** A returned header or approved body
+  cannot be recalled.
+
+Apple Mail support is built but has not been verified against Apple Mail
+(see [docs/verification/macos.md](docs/verification/macos.md)); the claims
+above are unproven for it. On Windows the served path is unsupported.
+
+### Where secrets and credentials live
+
+Sammy stores no credentials. It holds no mail password, token or key, and
+makes no network connection.
+
+- With Apple Mail, the accounts and their credentials stay in Mail and the
+  macOS keychain. Access rests on the Automation consent macOS grants, which
+  may attach to the program that launched Sammy and not to Sammy itself
+  (unverified, [#66](https://github.com/get2knowio/sammy/issues/66)).
+- The policy and audit log are plain files protected only by file permissions.
+  The audit log holds decisions, not message data.
+- Approvals and grants live in the service's memory and end with the process.
 
 ## Scope
 
