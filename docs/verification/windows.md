@@ -45,7 +45,7 @@ on a Windows CI leg says nothing about Outlook.
 | Host | What it is | Used for |
 | --- | --- | --- |
 | Linux container | Linux 6.18.44, x86_64; rustc 1.101.0, and 1.85.1 for the minimum | everything observed here |
-| CI runners | `Lint (fmt + clippy)`, `Minimum Rust (1.85)`, six `Test (...)` jobs | not yet run for this branch |
+| CI runners | `Lint (fmt + clippy)`, `Minimum Rust (1.85)`, six `Test (...)` jobs | "Per platform": all passed in run 52000955560 |
 | Windows host with classic Outlook | **no Windows host with Outlook** | nothing |
 
 ## Prerequisites
@@ -332,16 +332,16 @@ platform".
 | O21, O22 (answer grammar, duplicates) | unit tests of the crate | observed |
 | PS01 to PS17 (the script's text) | `crates/sammy-mail-outlook/tests/script.rs` and unit tests | observed |
 | TR01 to TR08, TR13 (the bounded runner; off Windows) | unit tests of the crate | observed |
-| TR09 to TR12, TR14 (Windows) | unit tests of the crate | not yet run |
-| HW01 to HW08 (the script under the system's PowerShell against a stand-in) | `transport/system.rs`, Windows only | not yet run |
+| TR09 to TR12, TR14 (Windows) | unit tests of the crate | passed on both Windows CI legs ("Per platform") |
+| HW01 to HW08 (the script under the system's PowerShell against a stand-in) | `transport/system.rs`, Windows only | passed on both Windows CI legs; a stand-in, not Outlook |
 | CL05 to CL08 (command line) | `src/cli.rs` | observed |
 | X41 to X44 (executable) | `tests/outlook_executable.rs` | observed |
-| X45 (not Unix) | same | not yet run |
+| X45 (not Unix) | same | passed on both Windows CI legs |
 | E03 (the comparison tool builds and lints) | `examples/outlook_native_check.rs` | observed |
 | E04 (the tool off Windows, by hand) | same | observed: `cases` with synthetic values printed 23 case lines, "11 of 23 match" and status 69 (the 12 cases that reach the provider answered `unsupported`; 9 `invalid_request` and 2 `denied` cases matched); `once` and `ids` printed `unsupported`, status 69; wrong arguments, the usage line, status 64 |
 | E05 (the helper scripts' text) | `tests/outlook_tools.rs` | observed |
 | D15 to D21 (structure) | `tests/independence.rs`, `tests/workspace_layout.rs`, the crate's `tests/independence.rs` | observed |
-| VO01, VO08, VO09, VO13 (release claims) | `tests/release_claims.rs` | observed. VO10 not yet run (not Unix); VO11 is a re-run of other tests; VO12 is a decision |
+| VO01, VO08, VO09, VO13 (release claims) | `tests/release_claims.rs` | observed. VO10 passed on both Windows CI legs; VO11 is a re-run of other tests; VO12 is a decision |
 
 ## Breakages
 
@@ -370,14 +370,16 @@ Each was made, the named tests were seen to fail on Linux, and the change was re
 
 ## Per platform
 
-To be filled from one named CI run after the pull request exists (tasks.md T082, T083).
+From [run 52000955560](https://github.com/get2knowio/sammy/actions/runs/52000955560) on `48dd483` (pull request 87); `48dd483` is the cited commit plus two test-only changes: the list of variables Windows adds in TR11, and the wording of two assertion messages. macOS aarch64 is from the run's second attempt: the first was cancelled before any step ran. Every job passed. Test counts are root tests + `experiments/mcp`; each leg has 1 ignored test, the fixture writer.
+
+The first run of the branch, on `073586f`, failed on Windows aarch64 alone: TR11 found `PROCESSOR_ARCHITECTURE` in the child's environment, which Windows on ARM64 adds itself. The runner had passed only the two variables given; the test's list of variables the system adds was extended. No product code changed.
 
 | | Lint | 1.85 | Linux x86_64 | Linux aarch64 | macOS aarch64 | macOS x86_64 | Windows x86_64 | Windows aarch64 | experiments |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| clippy | not yet run | not yet run | not yet run | not yet run | not yet run | not yet run | not yet run | not yet run | not yet run |
-| tests (count) | not yet run | not yet run | not yet run | not yet run | not yet run | not yet run | not yet run | not yet run | not yet run |
-| release build | not yet run | not yet run | not yet run | not yet run | not yet run | not yet run | not yet run | not yet run | not yet run |
-| TR01 to TR14, HW01 to HW08, X41 to X45 that ran | not yet run | not yet run | not yet run | not yet run | not yet run | not yet run | not yet run | not yet run | not yet run |
+| clippy | pass | not run there | pass | pass | pass | pass | pass | pass | pass (in each leg) |
+| tests (count) | not run there | not run there | 708 + 29 | 708 + 29 | 704 + 29 | 704 + 29 | 591 + 29 | 591 + 29 | 29 on each leg |
+| release build | not run there | `cargo check` passes | pass | pass | pass | pass | pass | pass | not built there |
+| TR01 to TR14, HW01 to HW08, X41 to X45 that ran | | | TR01 to TR08, TR13; X41 to X44 | TR01 to TR08, TR13; X41 to X44 | TR01 to TR08, TR13; X41 to X44 | TR01 to TR08, TR13; X41 to X44 | TR04, TR09 to TR12, TR14; HW01 to HW08; X45 | TR04, TR09 to TR12, TR14; HW01 to HW08; X45 | |
 
 ## What the Windows legs will and will not show
 
@@ -585,21 +587,21 @@ deadline remain unobserved.
 | FR-001 | the deliverables check of tasks.md (Phase 9) | by the record or tasks named |
 | FR-002 | D15, D16, D21; O01; quickstart.md §1 (`git diff` of the core is empty) | passing rows on Linux |
 | FR-003 | O05, O06, PS11, PS12, X42 | passing rows on Linux |
-| FR-004 | P05, P07, O14, PS12, PS13, HW02; NW09, NW11 | passing rows on Linux; Windows-only rows not yet run; NW rows not observed |
-| FR-005 | O11 to O15, HW05; NW08 to NW10 | passing rows on Linux; Windows-only rows not yet run; NW rows not observed |
-| FR-006 | O11, O15, HW05 | passing rows on Linux; Windows-only rows not yet run |
+| FR-004 | P05, P07, O14, PS12, PS13, HW02; NW09, NW11 | passing rows on Linux; Windows-only rows pass on both Windows CI legs; NW rows not observed |
+| FR-005 | O11 to O15, HW05; NW08 to NW10 | passing rows on Linux; Windows-only rows pass on both Windows CI legs; NW rows not observed |
+| FR-006 | O11, O15, HW05 | passing rows on Linux; Windows-only rows pass on both Windows CI legs |
 | FR-007 | P01, P03, P06, P08, P10, P14; PS11, PS13 | passing rows on Linux |
 | FR-008 | P11, O23 to O26; NW14 to NW17 | passing rows on Linux; NW rows not observed |
 | FR-009 | P04, P12, O27, O28; NW19 | passing rows on Linux; NW rows not observed |
 | FR-010 | PS01, PS14, PS15, D17 | passing rows on Linux |
-| FR-011 | O02, O03, O04, O07, HW03 | passing rows on Linux; Windows-only rows not yet run |
+| FR-011 | O02, O03, O04, O07, HW03 | passing rows on Linux; Windows-only rows pass on both Windows CI legs |
 | FR-012 | PS01 to PS17 | passing rows on Linux |
-| FR-013 | TR01 to TR12, HW01, HW08, D17; NW21 | passing rows on Linux; Windows-only rows not yet run; NW rows not observed |
-| FR-014 | O08, O09, PS11, HW05; NW06, NW07 | passing rows on Linux; Windows-only rows not yet run; NW rows not observed |
+| FR-013 | TR01 to TR12, HW01, HW08, D17; NW21 | passing rows on Linux; Windows-only rows pass on both Windows CI legs; NW rows not observed |
+| FR-014 | O08, O09, PS11, HW05; NW06, NW07 | passing rows on Linux; Windows-only rows pass on both Windows CI legs; NW rows not observed |
 | FR-015 | PS11, O16, O18; NW04, NW05 | passing rows on Linux; NW rows not observed |
 | FR-016 | D17, D20 | passing rows on Linux |
-| FR-017 | O19, HW05 | passing rows on Linux; Windows-only rows not yet run |
-| FR-018 | O31, TR02, TR03, TR10, TR12; NW22 | passing rows on Linux; Windows-only rows not yet run; NW rows not observed |
+| FR-017 | O19, HW05 | passing rows on Linux; Windows-only rows pass on both Windows CI legs |
+| FR-018 | O31, TR02, TR03, TR10, TR12; NW22 | passing rows on Linux; Windows-only rows pass on both Windows CI legs; NW rows not observed |
 | FR-019 | the record, section "The script host" (verification-record.md §2); NW21, NW24 | by the record or tasks named; NW rows not observed |
 | FR-020 | J6, J7; O08 to O20 | passing rows on Linux |
 | FR-021 | O16; NW05 | passing rows on Linux; NW rows not observed |
@@ -607,22 +609,22 @@ deadline remain unobserved.
 | FR-023 | O12, O13, O15; NW08, NW09 | passing rows on Linux; NW rows not observed |
 | FR-024 | O20, O21, O22 | passing rows on Linux |
 | FR-025 | O09, O33, TR13, X41 | passing rows on Linux |
-| FR-026 | O35, HW06; outlook-provider.md §6 | passing rows on Linux; Windows-only rows not yet run |
+| FR-026 | O35, HW06; outlook-provider.md §6 | passing rows on Linux; Windows-only rows pass on both Windows CI legs |
 | FR-027 | O29, J10, X44 | passing rows on Linux |
-| FR-028 | O18, TR02, TR10 | passing rows on Linux; Windows-only rows not yet run |
+| FR-028 | O18, TR02, TR10 | passing rows on Linux; Windows-only rows pass on both Windows CI legs |
 | FR-029 | O21 | passing rows on Linux |
 | FR-030 | CL05 to CL08, X43 | passing rows on Linux |
 | FR-031 | CL06; §12; the unchanged tests of specs 005 to 007 | passing rows on Linux |
 | FR-032 | O02; D18 | passing rows on Linux |
 | FR-033 | X44, O29 | passing rows on Linux |
 | FR-034 | X41, X42; VO08, VO09 | passing rows on Linux |
-| FR-035 | X45; VO10 | not yet run (Windows) |
+| FR-035 | X45; VO10 | passing rows on both Windows CI legs |
 | FR-036 | D17, D18 | passing rows on Linux |
 | FR-037 | O30 | passing rows on Linux |
 | FR-038 | the record (verification-record.md §2, "What the host reports", "The served path") | by the record or tasks named |
 | FR-040 | P00, P01 to P14 | passing rows on Linux |
 | FR-041 | O01 to O35 | passing rows on Linux |
-| FR-042 | HW01 to HW08, TR09 to TR12, J8 | not yet run (Windows) |
+| FR-042 | HW01 to HW08, TR09 to TR12, J8 | passing rows on both Windows CI legs |
 | FR-043 | §12 | by the record or tasks named |
 | FR-050 | the record (verification-record.md); native-checklist.md | by the record or tasks named |
 | FR-051 | the record (verification-record.md); native-checklist.md | by the record or tasks named |
@@ -633,7 +635,7 @@ deadline remain unobserved.
 | FR-056 | BW1 to BW17 | each breakage seen to fail, then reverted |
 | FR-057 | tasks.md, final phase | by the record or tasks named |
 | FR-058 | tasks.md, the issues phase | by the record or tasks named |
-| FR-059 | VO01, VO08 to VO13; §12 | passing rows on Linux for VO01, VO08, VO09, VO11 and VO13; VO10 not yet run (Windows); VO12 is a decision |
+| FR-059 | VO01, VO08 to VO13; §12 | passing rows on Linux for VO01, VO08, VO09, VO11 and VO13; VO10 passes on both Windows CI legs; VO12 is a decision |
 
 ## Tests and contracts of earlier specs that changed
 
@@ -663,7 +665,7 @@ No test was weakened, skipped or removed. `crates/sammy-core`, `crates/sammy-mai
 | VO06 | unsupported on Windows (#48); not observed here |
 | VO07 | documented (#15) |
 | VO08, VO09 | pass on Linux x86_64 |
-| VO10 | not yet run (Windows legs) |
+| VO10 | pass on both Windows CI legs (run 52000955560) |
 | VO11 | the contract and stand-in tests pass; a re-run, not a native observation |
 | VO12 | the maintainer's open decision (#79); no test records it |
 | VO13 | `mail.read` is seen to answer `unsupported`; a real body read is not built (#84) |
@@ -686,7 +688,7 @@ records, none other than `pass`. (VO11 and VO12 are no longer recorded by a test
 ## Skipped checks
 
 - Every native row, NW01 to NW27: no Windows host, no Outlook, no prepared profile.
-- HW01 to HW08, TR09 to TR12, TR14, X45: need a Windows leg; not yet run.
+- HW01 to HW08, TR09 to TR12, TR14, X45: passed on both Windows CI legs ("Per platform").
 - Windows PowerShell 5.1: never run. The helper scripts and the harness were only run under
   PowerShell 7 on Linux.
 - Loading the fixture messages into Outlook data files: never tried (#19).

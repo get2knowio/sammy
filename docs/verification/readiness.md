@@ -19,7 +19,7 @@ run.** To cite another run, replace both from its `environment.txt` and `counts.
 
 | Fact | Value |
 | --- | --- |
-| Commit | `78c6150f60f2d7295db0e69b726e91f465873197`, the first commit of the branch; later commits change only records and task lists. A squash merge gives the same tree another id |
+| Commit | `78c6150f60f2d7295db0e69b726e91f465873197`, the first commit of the branch; later commits change records, task lists and two tests (section 19), and no product code. A squash merge gives the same tree another id |
 | Working tree | clean, before and after |
 | Every step of `commands.tsv` | exit 0 |
 | Suite, class `I` (`suite`) | 1 test binary, 91 passed, 0 failed, 0 ignored |
@@ -30,13 +30,14 @@ run.** To cite another run, replace both from its `environment.txt` and `counts.
 
 ## 1. Outcome
 
-**Go** for local synthetic use in the working tree of [the cited run](#the-cited-run): the
-in-memory provider over synthetic fixtures, on Linux x86_64 (pending: Linux aarch64, macOS
-aarch64, macOS x86_64, which were observed on spec 010's tree and not yet on this one), for an
+**Go** for local synthetic use at the commit of [the cited run](#the-cited-run): the
+in-memory provider over synthetic fixtures, on Linux x86_64, Linux aarch64, macOS aarch64 and
+macOS x86_64 (pending: none; the three platforms other than this container's are observed in
+class `CI` only, section 19, and on macOS without VC09, which runs on Linux alone), for an
 agent that reaches Sammy only through its MCP tools and cannot run code, write the owner's files
 or drive the desktop (decision 01, TM-L), driven by this repository's own client; with C11 and
 C16 accepted on the existing tests. Not covered: RR1, RR2, RR3, RR4, RR5, RR6, RR7, RR8, RR9;
-G1, G2, G3, G4, G5, G6, G12, G15. It is not yet a statement about a commit.
+G1, G2, G3, G4, G5, G6, G12, G15.
 
 **Two limits matter more than the word "go":**
 
@@ -48,9 +49,9 @@ G1, G2, G3, G4, G5, G6, G12, G15. It is not yet a statement about a commit.
 
 | Area | Verdict | Rule |
 | --- | --- | --- |
-| Local synthetic use, Linux x86_64 | **go**, scope above (class `I`) | 6 |
-| Local synthetic use, Linux aarch64, macOS aarch64, macOS x86_64 | pending: no run of this tree (section 19) | |
-| Windows | unsupported (documented; observed on spec 010's tree in CI run 51853578328, VP07; #48); not in scope | |
+| Local synthetic use, Linux x86_64 | **go**, scope above (class `I`, and `CI`) | 6 |
+| Local synthetic use, Linux aarch64, macOS aarch64, macOS x86_64 | **go**, same scope, class `CI` only: the suite passed on each leg (section 19); on macOS the socket samples of VC09 were not taken | 6 |
+| Windows | unsupported (observed: CI run 52000955560, VP07 and VO10 on both Windows legs; #48); not in scope | |
 | Apple Mail | **revise** | 4 |
 | classic Outlook | **revise** | 4 |
 | federation | **revise** | 3 |
@@ -98,7 +99,7 @@ experiments_packages: bumpalo 3.20.4, bytes 1.12.2, cfg-if 1.0.5, dyn-clone 1.0.
 | Host | Observed |
 | --- | --- |
 | This container: Linux x86_64, uid 0 | the cited run |
-| CI legs (six) | none for this tree yet. Spec 010's tree passed all six in [run 51853578328](https://github.com/get2knowio/sammy/actions/runs/51853578328) |
+| CI legs (six) | [run 52000955560](https://github.com/get2knowio/sammy/actions/runs/52000955560) on `48dd483`: all six passed (section 19) |
 | A Mac with Apple Mail | none |
 | A Windows host with Outlook | none |
 | A real MCP client | none |
@@ -488,7 +489,7 @@ was shown to fail on its own assertion (section 20).
 | VO07 | new Outlook |  |  | documented |  | not observed | `Doc` only (decision 02 section 11): #15 |
 | VO08 | start with `--outlook`: the unsupported line, then serving |  |  | pass |  | not observed |  |
 | VO09 | in `OL`: unsupported, no provider call, the `same` rows |  |  | pass |  | not observed |  |
-| VO10 | not Unix: `serve --outlook` is unsupported and creates nothing |  |  | not observed |  | not observed | Windows legs; not yet run |
+| VO10 | not Unix: `serve --outlook` is unsupported and creates nothing |  |  | not observed |  | pass: Windows | CI run 52000955560, both Windows legs |
 | VO11 | the Outlook contract suite and stand-in tests |  |  |  | pass | not observed | a re-run, never a native observation |
 | VO12 | the transport to Outlook |  |  | not observed |  | not observed | the maintainer's decision: #79 |
 | VO13 | `mail.read` for classic Outlook |  |  | unsupported |  | not observed | `mail.read` answers `unsupported`; a real body read is **not built** (#84) |
@@ -708,7 +709,11 @@ observed (VM05, VN08).
 | Platform | Run | What ran | Result |
 | --- | --- | --- | --- |
 | This container, Linux x86_64 | cited run | every Unix row, the off-macOS Apple Mail rows, the `OL` rows, static rows | passed ([the cited run](#the-cited-run)) |
-| CI Linux, macOS and Windows, both architectures | none yet for this tree | | not yet run; `windows.md`, "Per platform" |
+| CI Linux x86_64 and aarch64 | [run 52000955560](https://github.com/get2knowio/sammy/actions/runs/52000955560) on `48dd483` | the suite, 91 tests; root tests 708; `experiments/mcp` 29 | passed: 0 failed, 1 ignored |
+| CI macOS aarch64 and x86_64 | same run (macOS aarch64 on its second attempt; the first was cancelled before any step) | the suite, 80 tests; root tests 704; `experiments/mcp` 29 | passed: 0 failed, 1 ignored |
+| CI Windows x86_64 and aarch64 | same run | the suite, 9 tests (static rows, self-tests, VP07 with VO10); root tests 591; `experiments/mcp` 29; details in `windows.md`, "Per platform" | passed: 0 failed, 1 ignored |
+
+`48dd483` is the cited commit plus two test-only changes: the list of variables Windows adds in TR11, and the wording of two assertion messages.
 
 ## 20. Checks shown able to fail, and attacks that failed
 
