@@ -391,8 +391,15 @@ mod tests {
             };
             let bytes = run(&set, AMPLE, 4_096).expect("cmd runs");
             let text = String::from_utf8_lossy(&bytes);
-            // What `cmd.exe` adds for itself.
-            const ADDED: [&str; 3] = ["COMSPEC", "PATHEXT", "PROMPT"];
+            // What `cmd.exe` adds for itself, and what Windows on ARM64 gives every
+            // process whatever its parent passes (observed on the ARM64 CI leg).
+            const ADDED: [&str; 5] = [
+                "COMSPEC",
+                "PATHEXT",
+                "PROMPT",
+                "PROCESSOR_ARCHITECTURE",
+                "PROCESSOR_ARCHITEW6432",
+            ];
             let mut names: Vec<String> = text
                 .lines()
                 .filter_map(|line| line.split_once('='))
