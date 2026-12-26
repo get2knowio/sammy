@@ -13,9 +13,13 @@
 > ([evidence](docs/verification/approvals.md)). An Apple Mail adapter for
 > `mail.search` (`serve --apple-mail`, macOS) is built and tested against a
 > stand-in, and is **unverified**: it has never been run against Apple Mail
-> ([evidence](docs/verification/macos.md)). There is no Windows mail adapter and
-> no Windows support for the served path, and no real MCP client has been run
-> against it, only the repository's own probe. The design decisions
+> ([evidence](docs/verification/macos.md)). A classic Outlook adapter for
+> `mail.search` (`serve --outlook <profile>`) is built and tested against a
+> stand-in, and is **unverified**: it has never been run against Outlook
+> ([evidence](docs/verification/windows.md)). The served path is unsupported on
+> Windows ([#48](https://github.com/get2knowio/sammy/issues/48)), so no agent can
+> reach Outlook through Sammy. No real MCP client has been run against it, only
+> the repository's own probe. The design decisions
 > (`docs/decisions/`) await the maintainer's acceptance. An
 > [example owner policy](fixtures/policy/README.md) and its tests
 > ([evidence](docs/verification/policy.md)) are included.
@@ -38,7 +42,7 @@ On Linux or macOS, from a checkout, with nothing but the Rust toolchain:
 
 ```bash
 # the owner starts the service, which makes every decision
-sammy serve --endpoint <path> --policy <file> (--store <file> [--bodies <file>] | --apple-mail) \
+sammy serve --endpoint <path> --policy <file> (--store <file> [--bodies <file>] | --apple-mail | --outlook <profile>) \
             --device <id> --audit <file> [--control <path>] [--approval-wait <seconds>]
 
 # what an MCP client launches over stdio: it copies bytes and decides nothing
@@ -77,6 +81,16 @@ read-only script, over the account and mailbox your policy binds to the alias.
 only with a test profile that holds synthetic mail, following
 [the checklist](docs/verification/macos.md). On Linux the service starts and
 answers `unsupported`.
+
+**Classic Outlook (unverified).** With `--outlook <profile>` in place of
+`--store`, `mail.search` asks the running classic Outlook, through Windows
+PowerShell and one fixed, read-only script, for the headers of the one store and
+folder your policy binds to the alias, in the named profile. `mail.read` is
+unsupported. It has never been run against Outlook, and it **cannot be reached**:
+the served path is unsupported on Windows
+([#48](https://github.com/get2knowio/sammy/issues/48)). Off Windows the service
+starts and answers `unsupported`. See
+[the record and checklist](docs/verification/windows.md).
 
 **The audit log.** `--audit` is required. The service appends one JSON line per
 call and per owner action, and refuses calls it cannot record. The file is
@@ -214,7 +228,7 @@ leaves its evidence in the checkout for the next one to read.
 | 05 | Deliver the first local MCP search (first end-to-end demo, synthetic mail) | Runnable server, fake mail provider, quickstart |
 | 06 | Add local approvals, revocation and audit | Owner approval interface, audit log, concurrency tests |
 | 07 | Implement macOS mail search (after 05) | macOS provider, `docs/verification/macos.md` |
-| 08 | Implement Windows mail search (after 05) | Windows provider, `docs/verification/windows.md` |
+| 08 | Implement Windows mail search (after 05) | Windows provider (built, unverified), `docs/verification/windows.md` |
 | 09 | Prototype a paired remote device (after 06, if the trust model supports it) | Opt-in gateway and device prototype |
 | 10 | Verify the release claims against the actual evidence | `docs/verification/readiness.md`, regression suite |
 

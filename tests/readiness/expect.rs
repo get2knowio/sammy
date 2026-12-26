@@ -5,9 +5,9 @@
 //! D01, D02, D03 are the files of `docs/decisions/`. OWN, AUD, READ are the contracts of spec
 //! 006; CLI is that of spec 005; SEL that of spec 007.
 
-/// The usage line: two sources of mail and three commands (SEL §1; CLI §3, "the usage line").
+/// The usage line: three sources of mail and three commands (SEL §1; CLI §3, "the usage line").
 pub const USAGE: &str = "sammy: usage: sammy serve --endpoint <path> --policy <file> \
-(--store <file> [--bodies <file>] | --apple-mail) --device <id> --audit <file> \
+(--store <file> [--bodies <file>] | --apple-mail | --outlook <profile>) --device <id> --audit <file> \
 [--control <path>] [--approval-wait <seconds>] [--exit-when-stdin-closes] \
 | sammy bridge --endpoint <path> | sammy owner --control <path>";
 

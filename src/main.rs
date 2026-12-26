@@ -1,11 +1,12 @@
 //! The `sammy` program: three commands.
 //!
 //! `sammy serve` is the service the owner starts. It decides every call: it loads the owner's
-//! policy and, with `--store`, a synthetic store, or, with `--apple-mail`, takes Apple Mail as
-//! its provider without asking Mail anything; it opens a local endpoint it has restricted and checked, and
-//! answers MCP requests there. `sammy bridge` is what an MCP client launches: it copies bytes
-//! to and from that endpoint and decides nothing. `sammy owner` is what the owner runs in a
-//! terminal to approve, deny, revoke and reload; it is the only place the terminal is checked.
+//! policy and, with `--store`, a synthetic store, or, with `--apple-mail` or `--outlook`, takes
+//! Apple Mail or classic Outlook as its provider without asking either anything; it opens a local
+//! endpoint it has restricted and checked, and answers MCP requests there. `sammy bridge` is
+//! what an MCP client launches: it copies bytes to and from that endpoint and decides nothing.
+//! `sammy owner` is what the owner runs in a terminal to approve, deny, revoke and reload; it is
+//! the only place the terminal is checked.
 //! See `sammy::endpoint` for the boundary,
 //! including what is not checked and why Windows is unsupported.
 
@@ -25,7 +26,7 @@ use sammy::clock::SystemClock;
 use sammy::diag::{self, Line};
 use sammy::endpoint::{self, EndpointError, Listener, PrivateFile};
 use sammy::owner::{self, Ended};
-use sammy::provider::{AppleMailHost, Provider, ProviderHost};
+use sammy::provider::{AppleMailHost, OutlookHost, Provider, ProviderHost};
 use sammy::service::{MemoryHost, Service, Setup};
 use sammy::{bodies_file, bridge, policy_file, store_file};
 use sammy_core::Engine;
@@ -150,6 +151,11 @@ fn serve(command: Serve) -> Result<u8, Failure> {
             Provider::apple_mail(),
             ProviderHost::AppleMail(AppleMailHost),
         ),
+        // Nor is Outlook. The command line has applied the profile's rule already.
+        Source::Outlook { profile } => (
+            Provider::outlook(profile).ok_or((Line::Usage, EXIT_USAGE))?,
+            ProviderHost::Outlook(OutlookHost),
+        ),
     };
 
     let audit = endpoint::private_append(&command.audit).map_err(|error| {
@@ -208,6 +214,9 @@ fn serve(command: Serve) -> Result<u8, Failure> {
     }
     if matches!(command.source, Source::AppleMail) && !sammy_mail_apple::SUPPORTED {
         diag::emit(&Line::AppleMailUnsupported);
+    }
+    if matches!(command.source, Source::Outlook { .. }) && !sammy_mail_outlook::SUPPORTED {
+        diag::emit(&Line::OutlookUnsupported);
     }
     diag::emit(&Line::Serving);
 

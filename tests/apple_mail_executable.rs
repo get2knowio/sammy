@@ -85,7 +85,7 @@ fn x33_two_sources_or_none_is_a_usage_error() {
         assert!(ended.stdout.is_empty(), "{arguments:?}");
         assert_eq!(ended.stderr.len(), 1, "{arguments:?}");
         assert!(ended.stderr[0].starts_with("sammy: usage: "));
-        assert!(ended.stderr[0].contains("| --apple-mail)"));
+        assert!(ended.stderr[0].contains("| --apple-mail | --outlook <profile>)"));
     }
     assert!(!endpoint.exists());
     assert!(!audit_beside(&endpoint).exists());

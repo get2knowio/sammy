@@ -1,8 +1,9 @@
-//! Which provider the running service has: the synthetic store or Apple Mail
-//! (specs/007-macos-mail-search/contracts/service-selection.md §4). The choice is the owner's,
-//! on the command line. This module and `main.rs` are the only places that name the Apple Mail
-//! provider, and nothing here chooses code by target: the provider's crate says whether it can
-//! reach Mail in this build.
+//! Which provider the running service has: the synthetic store, Apple Mail or classic Outlook
+//! (specs/007-macos-mail-search/contracts/service-selection.md §4 and
+//! specs/008-windows-mail-search/contracts/outlook-provider.md §9). The choice is the owner's,
+//! on the command line. This module and `main.rs` are the only places that name the two native
+//! providers, and nothing here chooses code by target: each provider's crate says whether it can
+//! reach its application in this build.
 
 use std::fmt;
 
@@ -12,6 +13,7 @@ use sammy_core::{
 };
 use sammy_mail_apple::{AppleMailProvider, ProcessKey, SystemTransport};
 use sammy_mail_memory::MemoryProvider;
+use sammy_mail_outlook::{OutlookProvider, Profile};
 
 use crate::service::{Host, MemoryHost};
 
@@ -21,6 +23,8 @@ pub enum Provider {
     Memory(MemoryProvider),
     /// Apple Mail, read only, search only.
     AppleMail(AppleMailProvider<SystemTransport>),
+    /// Classic Outlook, read only, search only.
+    Outlook(OutlookProvider<sammy_mail_outlook::SystemTransport>),
 }
 
 impl Provider {
@@ -33,12 +37,24 @@ impl Provider {
         ))
     }
 
+    /// Outlook through the system's transport, for the owner's profile. Nothing is asked of
+    /// Outlook here. `None` if the name cannot be a profile's.
+    #[must_use]
+    pub fn outlook(profile: &str) -> Option<Self> {
+        Some(Self::Outlook(OutlookProvider::new(
+            sammy_mail_outlook::SystemTransport::new(),
+            sammy_mail_outlook::ProcessKey::new(),
+            Profile::parse(profile)?,
+        )))
+    }
+
     /// How many times `search` or `read` has been entered.
     #[must_use]
     pub fn calls(&self) -> u64 {
         match self {
             Self::Memory(provider) => provider.calls(),
             Self::AppleMail(provider) => provider.calls(),
+            Self::Outlook(provider) => provider.calls(),
         }
     }
 }
@@ -48,6 +64,7 @@ impl fmt::Debug for Provider {
         match self {
             Self::Memory(provider) => provider.fmt(f),
             Self::AppleMail(provider) => provider.fmt(f),
+            Self::Outlook(provider) => provider.fmt(f),
         }
     }
 }
@@ -57,6 +74,7 @@ impl MailProvider for Provider {
         match self {
             Self::Memory(provider) => provider.search(request),
             Self::AppleMail(provider) => provider.search(request),
+            Self::Outlook(provider) => provider.search(request),
         }
     }
 
@@ -64,6 +82,7 @@ impl MailProvider for Provider {
         match self {
             Self::Memory(provider) => provider.read(request),
             Self::AppleMail(provider) => provider.read(request),
+            Self::Outlook(provider) => provider.read(request),
         }
     }
 
@@ -71,6 +90,7 @@ impl MailProvider for Provider {
         match self {
             Self::Memory(provider) => provider.preview(request),
             Self::AppleMail(provider) => provider.preview(request),
+            Self::Outlook(provider) => provider.preview(request),
         }
     }
 }
@@ -99,6 +119,30 @@ impl Host for AppleMailHost {
     }
 }
 
+/// What the running build of the Outlook provider supports: search where its transport can
+/// reach Outlook, and never reading. It says nothing about whether the service can run there
+/// (issue #48).
+///
+/// Windows asks no permission of the user for this, so it is reported as granted. A refusal by
+/// Outlook's guard is found when Outlook is first asked, and that call fails with
+/// `permission_required` (docs/verification/windows.md).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct OutlookHost;
+
+impl Host for OutlookHost {
+    fn state(&self) -> HostState {
+        let search = if sammy_mail_outlook::SUPPORTED {
+            ProviderSupport::Supported
+        } else {
+            ProviderSupport::Unsupported
+        };
+        HostState {
+            os_permission: OsPermission::Granted,
+            capabilities: ProviderCapabilities::new(search),
+        }
+    }
+}
+
 /// The host that goes with the provider.
 #[derive(Clone, Copy, Debug)]
 pub enum ProviderHost {
@@ -106,6 +150,8 @@ pub enum ProviderHost {
     Memory(MemoryHost),
     /// Of Apple Mail.
     AppleMail(AppleMailHost),
+    /// Of Outlook.
+    Outlook(OutlookHost),
 }
 
 impl Host for ProviderHost {
@@ -113,6 +159,7 @@ impl Host for ProviderHost {
         match self {
             Self::Memory(host) => host.state(),
             Self::AppleMail(host) => host.state(),
+            Self::Outlook(host) => host.state(),
         }
     }
 }

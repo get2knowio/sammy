@@ -77,6 +77,8 @@ pub enum Line {
     ControlNotCreated,
     /// `--apple-mail` was given to a build that cannot reach Mail. The service still serves.
     AppleMailUnsupported,
+    /// `--outlook` was given to a build that cannot reach Outlook. The service still serves.
+    OutlookUnsupported,
     /// A record could not be written. Calls are refused from here on.
     AuditWriteFailed,
     /// The owner's command was not given a terminal.
@@ -128,6 +130,7 @@ impl fmt::Display for Line {
             Self::ControlNotRestricted => f.write_str("control endpoint not restricted"),
             Self::ControlNotCreated => f.write_str("control endpoint cannot be created"),
             Self::AppleMailUnsupported => f.write_str("apple mail unsupported on this platform"),
+            Self::OutlookUnsupported => f.write_str("outlook unsupported on this platform"),
             Self::AuditWriteFailed => f.write_str("audit write failed"),
             Self::OwnerTerminalRequired => f.write_str("owner terminal required"),
             Self::OwnerKeyRefused => f.write_str("owner key refused"),
@@ -158,7 +161,8 @@ mod tests {
             (
                 Line::Usage,
                 "sammy: usage: sammy serve --endpoint <path> --policy <file> (--store <file> \
-                 [--bodies <file>] | --apple-mail) --device <id> --audit <file> \
+                 [--bodies <file>] | --apple-mail | --outlook <profile>) --device <id> --audit \
+                 <file> \
                  [--control <path>] [--approval-wait <seconds>] [--exit-when-stdin-closes] \
                  | sammy bridge --endpoint <path> | sammy owner --control <path>",
             ),
@@ -201,6 +205,10 @@ mod tests {
             (
                 Line::AppleMailUnsupported,
                 "sammy: apple mail unsupported on this platform",
+            ),
+            (
+                Line::OutlookUnsupported,
+                "sammy: outlook unsupported on this platform",
             ),
             (Line::AuditWriteFailed, "sammy: audit write failed"),
             (

@@ -38,7 +38,7 @@ fn sources() -> Vec<(String, String)> {
 }
 
 #[test]
-fn the_root_package_has_five_dependencies_and_no_other_table() {
+fn the_root_package_has_six_dependencies_and_no_other_table() {
     let manifest = read(&root().join("Cargo.toml"));
     let lines: Vec<&str> = manifest
         .lines()
@@ -61,6 +61,7 @@ fn the_root_package_has_five_dependencies_and_no_other_table() {
             "sammy-core",
             "sammy-mail-memory",
             "sammy-mail-apple",
+            "sammy-mail-outlook",
             "serde",
             "serde_json"
         ]
@@ -221,4 +222,68 @@ fn the_apple_provider_is_named_where_it_is_chosen() {
             "{name} names sammy_mail_apple"
         );
     }
+}
+
+/// D18 of spec 008: so is the classic Outlook crate.
+#[test]
+fn the_outlook_provider_is_named_where_it_is_chosen() {
+    let naming: Vec<String> = sources()
+        .into_iter()
+        .filter(|(_, text)| text.contains("sammy_mail_outlook"))
+        .map(|(name, _)| name)
+        .collect();
+    assert!(!naming.is_empty(), "nothing names the provider");
+    for name in naming {
+        assert!(
+            name == "provider.rs" || name == "main.rs",
+            "{name} names sammy_mail_outlook"
+        );
+    }
+}
+
+/// D20 of spec 008: the workspace's product sources start a program in exactly two places, one
+/// in the bounded runner of each native provider.
+#[test]
+fn two_places_start_a_program_one_in_each_native_provider() {
+    let mut starts = Vec::new();
+    let mut directories = vec![root().join("src"), root().join("crates")];
+    while let Some(directory) = directories.pop() {
+        for entry in std::fs::read_dir(directory).expect("readable") {
+            let path = entry.expect("an entry").path();
+            if path.is_dir() {
+                // A crate's integration tests are not product sources.
+                if path.file_name().is_some_and(|name| name != "tests") {
+                    directories.push(path);
+                }
+                continue;
+            }
+            if path.extension().is_some_and(|extension| extension == "rs") {
+                let count = read(&path).matches("Command::new").count();
+                if count > 0 {
+                    let name = path
+                        .strip_prefix(root())
+                        .expect("below the root")
+                        .components()
+                        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                        .collect::<Vec<_>>()
+                        .join("/");
+                    starts.push((name, count));
+                }
+            }
+        }
+    }
+    starts.sort();
+    assert_eq!(
+        starts,
+        [
+            (
+                "crates/sammy-mail-apple/src/transport/runner.rs".to_owned(),
+                1
+            ),
+            (
+                "crates/sammy-mail-outlook/src/transport/runner.rs".to_owned(),
+                1
+            ),
+        ]
+    );
 }
