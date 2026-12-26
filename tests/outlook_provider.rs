@@ -294,13 +294,15 @@ fn bound_to(account: &str, mailbox: &str) -> (Outcome, usize) {
 #[test]
 fn o07_a_binding_of_the_wrong_form_starts_nothing() {
     let (store, folder) = binding_values("personal", "INBOX");
+    // A failure names the case by its lengths, not by the values bound.
     let refused = |account: &str, mailbox: &str| {
+        let case = (account.len(), mailbox.len());
         let (outcome, calls) = bound_to(account, mailbox);
         assert!(
             matches!(outcome, Outcome::Failed(MailError::UnknownMailbox)),
-            "{account} {mailbox}: {outcome:?}"
+            "{case:?}: {outcome:?}"
         );
-        assert_eq!(calls, 0, "{account} {mailbox}");
+        assert_eq!(calls, 0, "{case:?}");
     };
     for account in [
         store[..63].to_owned(),
