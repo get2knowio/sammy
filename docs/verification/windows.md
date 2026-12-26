@@ -1,8 +1,8 @@
 # Classic Outlook adapter: verification record
 
 **Feature**: `specs/008-windows-mail-search` (prompt SP-008) | **Date**: 2026-12-26 (UTC) |
-**Branch**: `008-windows-mail-search`, from `a194101` (version 0.4.0). The results below are of the
-working tree on that branch before its first commit.
+**Branch**: `008-windows-mail-search`, from `a194101` (version 0.4.0). The results below are of commit
+`78c6150`, the first commit of that branch.
 
 Implemented and run by AI coding agents in a Linux container. No person has run anything on a
 Windows host. All data is synthetic; no inbox, account or credential was used.
@@ -669,8 +669,7 @@ No test was weakened, skipped or removed. `crates/sammy-core`, `crates/sammy-mai
 | VO13 | `mail.read` is seen to answer `unsupported`; a real body read is not built (#84) |
 
 `docs/verification/readiness.md` cites a run of `docs/verification/readiness.sh` on 2026-12-26 at
-19:43:11Z on the **uncommitted** working tree over `a194101` (the script says such a run is not
-evidence for a commit): 91 suite tests, 708 root tests with 1 ignored, 29 prototype tests, 181 row
+19:47:07Z on commit `78c6150` with a clean working tree: 91 suite tests, 708 root tests with 1 ignored, 29 prototype tests, 181 row
 records, none other than `pass`. (VO11 and VO12 are no longer recorded by a test that does not run them.) Verdict for classic Outlook: **revise** (rule 4).
 
 ## Deviations from the design

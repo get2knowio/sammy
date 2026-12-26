@@ -2,8 +2,8 @@
 
 **Feature**: `specs/010-release-verification` (prompt SP-010), updated by
 `specs/008-windows-mail-search` | **Date**: 2026-12-26 (UTC) |
-**Branch**: `008-windows-mail-search` | **Product verified**: the working tree over `a194101`
-(version 0.4.0), **not yet committed**
+**Branch**: `008-windows-mail-search` | **Product verified**: commit `78c6150`, the first
+commit of the branch, over `a194101` (version 0.4.0)
 
 Written by AI coding agents in a Linux container. No person ran anything on a Mac or a Windows
 host. All data is synthetic: no inbox, account or credential was used.
@@ -19,8 +19,8 @@ run.** To cite another run, replace both from its `environment.txt` and `counts.
 
 | Fact | Value |
 | --- | --- |
-| Commit | `a194101b55fcd35f8745f0a60f2a3052ea11cd7d` **plus the uncommitted files of spec 008** |
-| Working tree | **dirty** (34 entries, the same before and after). The entry script says such a run is not evidence for a commit. Run it again on the commit to be released |
+| Commit | `78c6150f60f2d7295db0e69b726e91f465873197`, the first commit of the branch; later commits change only records and task lists. A squash merge gives the same tree another id |
+| Working tree | clean, before and after |
 | Every step of `commands.tsv` | exit 0 |
 | Suite, class `I` (`suite`) | 1 test binary, 91 passed, 0 failed, 0 ignored |
 | Root tests, class `R` (`root_tests`; the suite is run again among them) | 54 test binaries, 708 passed, 0 failed, 1 ignored (the ignored one is `mail_eml`, a fixture writer) |
@@ -81,13 +81,13 @@ the same clean build: a result of those tests, not independent); `Doc` (a named 
 [the table above](#the-cited-run):
 
 ```text
-date_utc: 2026-12-26T19:43:11Z
+date_utc: 2026-12-26T19:47:07Z
 os: Linux 6.18.44-fc-v5705 x86_64
 uid: 0
 rustc: rustc 1.101.0 (4fe83d837 2026-12-22); binary: rustc; commit-hash: 4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25; commit-date: 2026-12-22; host: x86_64-unknown-linux-gnu; release: 1.101.0; LLVM version: 23.1.8
 cargo: cargo 1.101.0 (6b5fa4792 2026-12-16)
 branch: 008-windows-mail-search
-tree: dirty 34
+tree: clean
 cargo_lock_sha256: f226e960d6030c2919b33a8c459739f37e76d7cb2618952b41244e482721cd2b
 experiments_lock_sha256: ed9a13d8b2b804c65485402300f8229efa1b030bdec63d4c6be0ea7345f8e1e9
 packages: itoa 1.0.19, memchr 2.8.4, proc-macro2 1.0.107, quote 1.0.47, sammy 0.4.0, sammy-core 0.4.0, sammy-mail-apple 0.4.0, sammy-mail-memory 0.4.0, sammy-mail-outlook 0.4.0, serde 1.0.230, serde_core 1.0.230, serde_derive 1.0.230, serde_json 1.0.157, syn 3.0.10, unicode-ident 1.0.27, zmij 1.0.23
@@ -861,7 +861,7 @@ Proposed for the maintainer to file (no open issue was found to cover them):
 | G10 | federation: not built | SP-009 on synthetic data and a private test network | #5, #8, #35 |
 | G11 | a read rule cannot be scoped to a mailbox | maintainer's decision | #40, #39, NI-2 |
 | G12 | no network connection, beyond the sources (VC05), samples (VC09) and one trace by hand | the suite under a system-call trace in CI | NI-5 |
-| G13 | the cited run is on an uncommitted tree | rerun the entry command on the commit to be released | |
+| G13 | closed: the cited run is on commit `78c6150`, which is in this branch's history | | |
 | G14 | closed: `shellcheck` 0.12.0 has no finding on the entry script (section 6) | | |
 | G15 | a leak in an encoded form, or in pieces | seed the encoded forms too | NI-7 |
 
