@@ -40,8 +40,13 @@ evidence, and it says which is which.
 - **The owner.** Whoever starts `sammy serve`, writes the policy file and
   operates the owner console is the owner. Sammy relies on the operating
   system's account ownership and file permissions to keep it that way.
-- **The host.** The operating system, its file permissions and, for Apple
-  Mail, the system's own `osascript` and macOS Automation consent.
+- **The host.** The operating system, its file permissions, for Apple
+  Mail the system's own `osascript` and macOS Automation consent, and for
+  classic Outlook the system's own Windows PowerShell and Outlook's object
+  model. For each allowed Outlook search, Sammy starts PowerShell, a general
+  interpreter, with one fixed script compiled into the program; no text from an
+  agent is given to it. PowerShell does not confine that script: only its fixed
+  text keeps it narrow. This has never run against Outlook.
 - **The owner's files.** The policy, audit log and fixture store are files the
   owner names on the service's command line.
 
@@ -83,7 +88,10 @@ Sammy's MCP tools.
 
 Apple Mail support is built but has not been verified against Apple Mail
 (see [docs/verification/macos.md](docs/verification/macos.md)); the claims
-above are unproven for it. On Windows the served path is unsupported.
+above are unproven for it. Classic Outlook support is likewise built and has not
+been verified against Outlook (see
+[docs/verification/windows.md](docs/verification/windows.md)). On Windows the
+served path is unsupported.
 
 ### Where secrets and credentials live
 
@@ -94,6 +102,10 @@ makes no network connection.
   macOS keychain. Access rests on the Automation consent macOS grants, which
   may attach to the program that launched Sammy and not to Sammy itself
   (unverified, [#66](https://github.com/get2knowio/sammy/issues/66)).
+- With classic Outlook, the accounts and their credentials stay in Outlook.
+  The object model has no per-application grant and no narrower one: a program
+  in Sammy's position could do far more than the fixed script asks (unverified,
+  `docs/verification/windows.md`).
 - The policy and audit log are plain files protected only by file permissions.
   The audit log holds decisions, not message data.
 - Approvals and grants live in the service's memory and end with the process.

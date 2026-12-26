@@ -145,6 +145,10 @@ pub trait ProviderUnderTest {
     const OWN_IDS: bool;
     fn build(&self, store: &ContractStore) -> Self::Provider;
     fn calls(provider: &Self::Provider) -> u64;
+    /// The values a policy binds for this account and mailbox of a store (spec 008, P00).
+    fn binding(account: &str, mailbox: &str) -> (String, String) {
+        support::names(account, mailbox)
+    }
 }
 
 /// The store's identifiers are the labels.
@@ -214,6 +218,11 @@ impl<P: ProviderUnderTest> Held<P> {
         Self { store, provider }
     }
 
+    /// An engine with the named policy, bound as this provider binds.
+    fn engine(policy: &str) -> Engine {
+        support::engine_with(policy, P::binding)
+    }
+
     pub fn search_with(
         &self,
         engine: &Engine,
@@ -228,7 +237,7 @@ impl<P: ProviderUnderTest> Held<P> {
     }
 
     pub fn search(&self, mailbox: &str, needle: &str, limit: u8) -> SearchResult {
-        self.search_with(&support::engine("all-bound"), mailbox, needle, limit)
+        self.search_with(&Self::engine("all-bound"), mailbox, needle, limit)
     }
 
     pub fn labels_of(&self, result: &SearchResult) -> Vec<String> {
@@ -293,7 +302,7 @@ pub fn recorded_arguments(case: &Value) -> RawArguments {
 
 /// Every recorded case against a provider holding this store.
 fn every_case<P: ProviderUnderTest>(held: &Held<P>) {
-    let engine = support::engine("all-bound");
+    let engine = Held::<P>::engine("all-bound");
     let cases = support::json(support::CASES);
     let cases = cases["cases"].as_array().expect("cases");
     assert_eq!(cases.len(), 23);
@@ -394,7 +403,12 @@ pub fn p05_nothing_outside_the_bound_mailbox<P: ProviderUnderTest>(subject: &P) 
         support::device(),
         support::policy(
             1,
-            vec![support::binding("personal-inbox", "work", "INBOX")],
+            vec![support::bound(
+                P::binding,
+                "personal-inbox",
+                "work",
+                "INBOX",
+            )],
             support::example_rules(),
         ),
     );
@@ -469,7 +483,7 @@ pub fn p08_a_tie_at_the_cut_is_broken_by_identifier_bytes<P: ProviderUnderTest>(
 
 pub fn p09_a_binding_the_store_does_not_have<P: ProviderUnderTest>(subject: &P) {
     let held = Held::new(subject, ContractStore::fixtures());
-    let engine = support::engine("ghost");
+    let engine = Held::<P>::engine("ghost");
     let mut call = support::CallData::search();
     call.arguments = arguments("ghost-inbox", "receipt", 5);
     let Decision::Allow(permit) = engine.decide(call.call()) else {

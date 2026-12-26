@@ -171,12 +171,18 @@ pub fn binding(alias: &str, account: &str, mailbox: &str) -> BindingDraft {
     }
 }
 
-fn personal() -> BindingDraft {
-    binding(PERSONAL, "personal", "INBOX")
+/// How a store's account and mailbox names become the values a policy binds (spec 008, P00).
+pub type Bind = fn(&str, &str) -> (String, String);
+
+/// The names themselves.
+pub fn names(account: &str, mailbox: &str) -> (String, String) {
+    (account.to_owned(), mailbox.to_owned())
 }
 
-fn both() -> Vec<BindingDraft> {
-    vec![personal(), binding(WORK, "work", "INBOX")]
+/// A binding of the values `bind` gives for a store's names.
+pub fn bound(bind: Bind, alias: &str, account: &str, mailbox: &str) -> BindingDraft {
+    let (account, mailbox) = bind(account, mailbox);
+    binding(alias, &account, &mailbox)
 }
 
 pub fn policy(revision: u64, bindings: Vec<BindingDraft>, rules: Vec<RuleDraft>) -> Policy {
@@ -219,11 +225,21 @@ pub const POLICIES: [&str; 10] = [
 ];
 
 pub fn named(name: &str) -> Option<Policy> {
+    named_with(name, names)
+}
+
+/// The named policy with its bindings' values mapped by `bind`.
+pub fn named_with(name: &str, bind: Bind) -> Option<Policy> {
+    let personal = || bound(bind, PERSONAL, "personal", "INBOX");
+    let both = || vec![personal(), bound(bind, WORK, "work", "INBOX")];
     let allow_personal = || rule("allow-personal", "mail.search", "allow", &[PERSONAL]);
     let deny_personal = || rule("deny-personal", "mail.search", "deny", &[PERSONAL]);
     let ask_work = || rule("ask-work", "mail.search", "ask", &[WORK]);
     Some(match name {
-        "example" => example(),
+        // The committed file binds the names themselves; mapped values are bound by the same
+        // binding and rules.
+        "example" if bind("personal", "INBOX") == names("personal", "INBOX") => example(),
+        "example" => policy(1, vec![personal()], example_rules()),
         "work-bound" => policy(1, both(), example_rules()),
         "conflict" => policy(1, vec![personal()], vec![allow_personal(), deny_personal()]),
         "conflict-reversed" => policy(1, vec![personal()], vec![deny_personal(), allow_personal()]),
@@ -247,7 +263,7 @@ pub fn named(name: &str) -> Option<Policy> {
         "empty" => policy(1, vec![], vec![]),
         "ghost" => policy(
             1,
-            vec![binding("ghost-inbox", "personal", "Missing")],
+            vec![bound(bind, "ghost-inbox", "personal", "Missing")],
             vec![rule(
                 "allow-ghost",
                 "mail.search",
@@ -305,7 +321,12 @@ pub fn device() -> DeviceId {
 
 /// An engine with the named policy in force.
 pub fn engine(name: &str) -> Engine {
-    match named(name) {
+    engine_with(name, names)
+}
+
+/// An engine with the named policy in force, its bindings' values mapped by `bind`.
+pub fn engine_with(name: &str, bind: Bind) -> Engine {
+    match named_with(name, bind) {
         Some(policy) => Engine::new(device(), policy),
         None => Engine::locked(device()),
     }

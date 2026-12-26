@@ -9,7 +9,8 @@ use sammy_core::DeviceId;
 
 /// The usage text, printed on a usage error.
 pub const USAGE: &str = "sammy serve --endpoint <path> --policy <file> (--store <file> \
-                         [--bodies <file>] | --apple-mail) --device <id> --audit <file> \
+                         [--bodies <file>] | --apple-mail | --outlook <profile>) --device <id> \
+                         --audit <file> \
                          [--control <path>] [--approval-wait <seconds>] [--exit-when-stdin-closes] \
                          | sammy bridge --endpoint <path> | sammy owner --control <path>";
 
@@ -48,14 +49,20 @@ pub enum Source {
     },
     /// Apple Mail, searched read only.
     AppleMail,
+    /// Classic Outlook, searched read only, in the profile of this name.
+    Outlook {
+        /// The name of the Outlook profile the owner allows.
+        profile: String,
+    },
 }
 
 impl fmt::Debug for Source {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        // The paths are what the launcher passed, so they are not printed.
+        // The paths and the profile are what the launcher passed, so they are not printed.
         f.write_str(match self {
             Self::Synthetic { .. } => "Synthetic(..)",
             Self::AppleMail => "AppleMail",
+            Self::Outlook { .. } => "Outlook(..)",
         })
     }
 }
@@ -139,6 +146,17 @@ fn seconds(value: &OsString) -> Option<u16> {
         .filter(|seconds| (1..=MAX_APPROVAL_WAIT_S).contains(seconds))
 }
 
+/// The most characters of an Outlook profile's name.
+const MAX_PROFILE_CHARS: usize = 256;
+
+/// A profile's name: Unicode, 1 to 256 characters, none of them a control character.
+fn profile_name(value: &OsString) -> Option<String> {
+    let name = value.to_str()?;
+    let length = name.chars().take(MAX_PROFILE_CHARS + 1).count();
+    ((1..=MAX_PROFILE_CHARS).contains(&length) && !name.chars().any(char::is_control))
+        .then(|| name.to_owned())
+}
+
 /// Reads the arguments that follow the program's name.
 pub fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Command, UsageError> {
     let mut arguments = arguments.into_iter();
@@ -151,6 +169,7 @@ pub fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Command, U
     let (mut endpoint, mut policy, mut store, mut device) = (None, None, None, None);
     let (mut audit, mut bodies, mut control, mut wait) = (None, None, None, None);
     let (mut exit_when_stdin_closes, mut apple_mail) = (false, false);
+    let mut outlook = None;
     while let Some(option) = arguments.next() {
         match option.to_str() {
             Some("--endpoint") if !owner => set(&mut endpoint, arguments.next())?,
@@ -162,6 +181,8 @@ pub fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Command, U
             Some("--control") if serve || owner => set(&mut control, arguments.next())?,
             Some("--approval-wait") if serve => set(&mut wait, arguments.next())?,
             Some("--apple-mail") if serve && !apple_mail => apple_mail = true,
+            // The next argument is the value, whatever it begins with.
+            Some("--outlook") if serve => set(&mut outlook, arguments.next())?,
             Some("--exit-when-stdin-closes") if serve && !exit_when_stdin_closes => {
                 exit_when_stdin_closes = true;
             }
@@ -191,14 +212,19 @@ pub fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Command, U
     if control.as_ref() == Some(&endpoint) {
         return Err(UsageError);
     }
-    // One source: a store, with or without bodies, or Apple Mail with neither.
-    let source = match (apple_mail, store, bodies) {
-        (true, None, None) => Source::AppleMail,
-        (false, store, bodies) => Source::Synthetic {
+    // One source: a store, with or without bodies, or Apple Mail or Outlook with neither.
+    let outlook = match &outlook {
+        Some(value) => Some(profile_name(value).ok_or(UsageError)?),
+        None => None,
+    };
+    let source = match (apple_mail, outlook, store, bodies) {
+        (true, None, None, None) => Source::AppleMail,
+        (false, Some(profile), None, None) => Source::Outlook { profile },
+        (false, None, store, bodies) => Source::Synthetic {
             store: path(store)?,
             bodies: bodies.map(PathBuf::from),
         },
-        (true, _, _) => return Err(UsageError),
+        _ => return Err(UsageError),
     };
     Ok(Command::Serve(Box::new(Serve {
         endpoint,
@@ -349,10 +375,81 @@ mod tests {
         }
     }
 
-    /// CL04.
+    /// CL04 and CL08.
     #[test]
     fn the_usage_text_is_one_line_and_names_the_alternative() {
         assert!(!USAGE.contains('\n'));
-        assert!(USAGE.contains("(--store <file> [--bodies <file>] | --apple-mail)"));
+        assert!(
+            USAGE.contains(
+                "(--store <file> [--bodies <file>] | --apple-mail | --outlook <profile>)"
+            )
+        );
+    }
+
+    const OUTLOOK: &str = "serve --endpoint e --policy p --device d-1 --audit a";
+
+    /// The source parsed from these arguments after [`OUTLOOK`], each kept whole.
+    fn source(more: &[&str]) -> Result<Source, UsageError> {
+        let arguments = OUTLOOK
+            .split_whitespace()
+            .chain(more.iter().copied())
+            .map(OsString::from);
+        match parse(arguments)? {
+            Command::Serve(serve) => Ok(serve.source),
+            _ => Err(UsageError),
+        }
+    }
+
+    fn outlook(profile: &str) -> Source {
+        Source::Outlook {
+            profile: profile.to_owned(),
+        }
+    }
+
+    /// CL05.
+    #[test]
+    fn cl05_outlook_takes_a_profile() {
+        for profile in ["rc-profile", "--store", "My Profile 2", &"é".repeat(256)] {
+            assert!(source(&["--outlook", profile]) == Ok(outlook(profile)));
+        }
+        assert_eq!(format!("{:?}", outlook("Prof-SEED-63")), "Outlook(..)");
+    }
+
+    /// CL06.
+    #[test]
+    fn cl06_the_other_sources_parse_as_before() {
+        let synthetic = |bodies: Option<&str>| Source::Synthetic {
+            store: PathBuf::from("s"),
+            bodies: bodies.map(PathBuf::from),
+        };
+        assert!(source(&["--store", "s"]) == Ok(synthetic(None)));
+        assert!(source(&["--store", "s", "--bodies", "b"]) == Ok(synthetic(Some("b"))));
+        assert!(source(&["--apple-mail"]) == Ok(Source::AppleMail));
+    }
+
+    /// CL07.
+    #[test]
+    fn cl07_usage_errors_of_outlook() {
+        let long = "x".repeat(257);
+        for more in [
+            &["--outlook", "p", "--store", "s"][..],
+            &["--outlook", "p", "--bodies", "b"],
+            &["--outlook", "p", "--apple-mail"],
+            &[],
+            &["--outlook", "p", "--outlook", "p"],
+            &["--outlook"],
+            &["--outlook", ""],
+            &["--outlook", &long],
+            &["--outlook", "a\nb"],
+            &["--outlook", "a\u{7f}"],
+        ] {
+            assert!(source(more) == Err(UsageError), "{more:?}");
+        }
+        for arguments in [
+            "bridge --endpoint e --outlook p",
+            "owner --control c --outlook p",
+        ] {
+            assert!(run(arguments) == Err(UsageError), "{arguments:?}");
+        }
     }
 }

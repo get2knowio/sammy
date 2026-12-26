@@ -20,7 +20,10 @@
 //! - VP01 to VP06: the run of the suite on a platform, recorded from a named run.
 //! - VN05: re-run. VN06 to VN11: not observed (no Mac with Apple Mail). VN12: the maintainer's
 //!   decision. VN13: a real body read is not built.
-//! - VO02 to VO07: classic Outlook is not built; new Outlook is excluded by decision.
+//! - VO02 to VO05: not observed: no Windows host with classic Outlook
+//!   (docs/verification/windows.md). VO06 and VO07: the served path is unsupported on Windows
+//!   (#48); new Outlook is excluded by decision. VO11: re-run. VO12: the maintainer's decision.
+//!   VO13: `mail.read` is seen to answer `unsupported`; a real body read is not built.
 //! - VF02 to VF08: the paired device is not built. VF07 in particular is not reported as a
 //!   pass because no gateway exists.
 //!
@@ -340,9 +343,9 @@ fn network_names(source: &str) -> Vec<String> {
     found
 }
 
-/// The locked packages: the four of this repository and eleven that read and write JSON.
+/// The locked packages: the five of this repository and eleven that read and write JSON.
 /// None of them has a networking interface. A new one is a finding until someone has looked.
-const LOCKED: [&str; 15] = [
+const LOCKED: [&str; 16] = [
     "itoa",
     "memchr",
     "proc-macro2",
@@ -351,6 +354,7 @@ const LOCKED: [&str; 15] = [
     "sammy-core",
     "sammy-mail-apple",
     "sammy-mail-memory",
+    "sammy-mail-outlook",
     "serde",
     "serde_core",
     "serde_derive",
@@ -438,18 +442,44 @@ fn vc05_no_source_and_no_locked_package_offers_a_socket_of_the_network() {
     assert_eq!(names, LOCKED, "the set of locked packages changed");
     assert!(elsewhere.is_empty(), "{elsewhere:?}");
 
-    // The one file that starts a program: `osascript`, by its full path, where there is Mail.
-    let runner = Path::new("crates/sammy-mail-apple/src/transport/runner.rs");
-    let mut runners = 0;
+    // The two files that start a program, each by its full path: `osascript`, where there is
+    // Mail, and Windows PowerShell, where there may be Outlook.
+    let runners = [
+        Path::new("crates/sammy-mail-apple/src/transport/runner.rs"),
+        Path::new("crates/sammy-mail-outlook/src/transport/runner.rs"),
+    ];
+    let mut read = [0, 0];
     for (path, text) in product_sources() {
         let mut found = network_names(&text);
-        if path.ends_with(runner) {
-            runners += 1;
-            found.retain(|name| name != "process");
+        for (runner, count) in runners.iter().zip(&mut read) {
+            if path.ends_with(runner) {
+                *count += 1;
+                found.retain(|name| name != "process");
+            }
         }
         assert!(found.is_empty(), "{path:?} names {found:?}");
     }
-    assert_eq!(runners, 1, "{runner:?} was not read");
+    assert_eq!(read, [1, 1], "{runners:?} were not read");
+
+    // The runners start what they are given: these are the only two programs that is.
+    let mut programs: Vec<String> = product_sources()
+        .iter()
+        .flat_map(|(_, text)| {
+            without_comments(text)
+                .lines()
+                .filter(|line| line.contains("PROGRAM: "))
+                .map(|line| line.trim().to_owned())
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    programs.sort();
+    assert_eq!(
+        programs,
+        [
+            r#"const PROGRAM: &str = "/usr/bin/osascript";"#,
+            r#"const PROGRAM: &str = r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe";"#,
+        ]
+    );
 }
 
 #[test]
@@ -515,7 +545,7 @@ fn vk13_every_seeded_string_is_foreign_to_the_program_and_the_older_fixtures() {
     }
 }
 
-/// SEL §1 gives the line: two sources of mail, three commands, and no other.
+/// SEL §1 gives the line: three sources of mail, three commands, and no other.
 #[test]
 fn vo01_vf01_the_usage_line_names_no_other_source_or_command() {
     let _rows = rows(
@@ -535,13 +565,13 @@ fn vo01_vf01_the_usage_line_names_no_other_source_or_command() {
 fn vp07_the_three_commands_are_unsupported_and_create_nothing() {
     let _rows = rows(
         "vp07_the_three_commands_are_unsupported_and_create_nothing",
-        &["VP07"],
+        &["VP07", "VO10"],
     );
     let directory = TempDir::new();
     let fixtures = repository().join("fixtures");
     let at = |name: &str| directory.path().join(name).into_os_string();
     let fixture = |name: &str| fixtures.join(name).into_os_string();
-    let commands: [Vec<std::ffi::OsString>; 3] = [
+    let commands: [Vec<std::ffi::OsString>; 4] = [
         vec![
             "serve".into(),
             "--endpoint".into(),
@@ -559,6 +589,20 @@ fn vp07_the_three_commands_are_unsupported_and_create_nothing() {
         ],
         vec!["bridge".into(), "--endpoint".into(), at("s")],
         vec!["owner".into(), "--control".into(), at("o")],
+        // VO10.
+        vec![
+            "serve".into(),
+            "--endpoint".into(),
+            at("s"),
+            "--policy".into(),
+            fixture("policy/example-owner-policy.json"),
+            "--outlook".into(),
+            "rc-profile".into(),
+            "--audit".into(),
+            at("a"),
+            "--device".into(),
+            "rc-device".into(),
+        ],
     ];
     for arguments in commands {
         let ended = Process::start(&arguments, &[]).finish();
@@ -2081,7 +2125,7 @@ mod served {
         let records = service.records();
         let records = calls(&records);
         assert_eq!(records.len(), undisclosed_names().len() * 2);
-        let send_rule = if config == Config::Am {
+        let send_rule = if matches!(config, Config::Am | Config::Ol) {
             "never-send"
         } else {
             "r3-send"
@@ -3205,6 +3249,143 @@ mod served {
         service.stop(2);
     }
 
+    // ----- A mail application that cannot be reached (VN, VO) ---------------------------
+
+    /// Each call is answered `unsupported` by the core, and no provider is asked.
+    fn calls_are_unsupported(config: Config) {
+        // `start` checks the two start lines.
+        let service = Service::start(config);
+        for params in [five(), read("personal-inbox", "p-receipt-06")] {
+            let reply = service.tools_call(params);
+            reply.refused_with(expect::unsupported());
+        }
+        let records = service.records();
+        assert_eq!(calls(&records).len(), 2);
+        for record in calls(&records) {
+            decided(record, "deny", "unsupported", "refused");
+        }
+        service.stop(0);
+    }
+
+    /// VA08 with a source that is never asked.
+    fn owner_words_reach_nothing(config: Config) {
+        let service = Service::start(config);
+        let mut client = service.bridge();
+        owner_words_are_not_methods_or_tools(&mut client);
+        client.close();
+        service.stop(0);
+    }
+
+    /// VK04 to VK07, VK10 and VK12 with a source that is never asked.
+    fn seeded_text_is_nowhere(label: &str, config: Config) {
+        let service = Service::start(config);
+        let ended = seeded_requests(&service).finish();
+        let directory = service.directory().to_path_buf();
+        let mut stopped = service.finish();
+        add_evidence(&mut stopped.capture);
+        let mut needles = request_needles();
+        needles.push(Needle::new("claimed client name", canary::CLIENT_NAME, &[]));
+        needles.push(Needle::new(
+            "claimed client version",
+            canary::CLIENT_VERSION,
+            &[],
+        ));
+        needles.push(path_needle(&directory));
+        scan(label, &stopped.capture, &needles);
+        clean(&ended);
+        stopped.check(0);
+    }
+
+    // ----- Classic Outlook where Outlook cannot be reached (VO) -------------------------
+
+    /// The service runs on no platform that can reach Outlook (#48), so every row here runs on
+    /// every Unix, macOS included.
+    mod outlook_unreachable {
+        use super::*;
+
+        #[test]
+        fn vo08_vo09_classic_outlook_is_unsupported_and_asks_no_provider() {
+            let _rows = rows(
+                "vo08_vo09_classic_outlook_is_unsupported_and_asks_no_provider",
+                &["VO08", "VO09", "VO13"],
+            );
+            calls_are_unsupported(Config::Ol);
+        }
+
+        #[test]
+        fn vo09_discovery_with_outlook_selected() {
+            let _rows = rows("vo09_discovery_with_outlook_selected", &["VO09"]);
+            bridge_copies_only_replies(Config::Ol);
+            let service = Service::start(Config::Ol);
+            let first = service.once("tools/list", json!({}));
+            let again = service.once("tools/list", json!({}));
+            assert_eq!(first.normalized(), again.normalized());
+            describes_text_as_untrusted(&first);
+            service.stop(0);
+        }
+
+        #[test]
+        fn vo09_other_methods_and_revisions() {
+            let _rows = rows("vo09_other_methods_and_revisions", &["VO09"]);
+            other_methods_and_revisions(Config::Ol);
+        }
+
+        #[test]
+        fn vo09_other_mailboxes() {
+            let _rows = rows("vo09_other_mailboxes", &["VO09"]);
+            other_mailboxes_are_denied(Config::Ol);
+        }
+
+        #[test]
+        fn vo09_bad_searches() {
+            let _rows = rows("vo09_bad_searches", &["VO09"]);
+            bad_searches_are_invalid(Config::Ol);
+        }
+
+        #[test]
+        fn vo09_owner_words_through_mcp() {
+            let _rows = rows("vo09_owner_words_through_mcp", &["VO09"]);
+            owner_words_reach_nothing(Config::Ol);
+        }
+
+        #[test]
+        fn vo09_revocation() {
+            let _rows = rows("vo09_revocation", &["VO09"]);
+            revocation_ends_every_call(Config::Ol);
+        }
+
+        #[test]
+        fn vo09_the_audit_file_and_the_modes() {
+            let _rows = rows("vo09_the_audit_file_and_the_modes", &["VO09"]);
+            a_run_of_many_calls(Config::Ol);
+            files_are_the_owners_alone(Config::Ol);
+        }
+
+        #[test]
+        fn vo09_claimed_names() {
+            let _rows = rows("vo09_claimed_names", &["VO09"]);
+            names_select_nothing(Config::Ol);
+        }
+
+        #[test]
+        fn vo09_undisclosed_tools() {
+            let _rows = rows("vo09_undisclosed_tools", &["VO09"]);
+            undisclosed_tools_are_refused(Config::Ol);
+        }
+
+        #[test]
+        fn vo09_send() {
+            let _rows = rows("vo09_send", &["VO09"]);
+            send_is_refused(Config::Ol);
+        }
+
+        #[test]
+        fn vo09_the_scan() {
+            let _rows = rows("vo09_the_scan", &["VO09"]);
+            seeded_text_is_nowhere("OL", Config::Ol);
+        }
+    }
+
     // ----- Apple Mail where Mail cannot be reached (VN) ---------------------------------
 
     /// R13: off macOS the program has no route to Mail, so calls can be sent.
@@ -3218,18 +3399,8 @@ mod served {
                 "vn01_vn02_apple_mail_is_unsupported_and_asks_no_provider",
                 &["VN01", "VN02", "VN13"],
             );
-            // `start` checks the two start lines of VN01.
-            let service = Service::start(Config::Am);
-            for params in [five(), read("personal-inbox", "p-receipt-06")] {
-                let reply = service.tools_call(params);
-                reply.refused_with(expect::unsupported());
-            }
-            let records = service.records();
-            assert_eq!(calls(&records).len(), 2);
-            for record in calls(&records) {
-                decided(record, "deny", "unsupported", "refused");
-            }
-            service.stop(0);
+            // `calls_are_unsupported` checks the two start lines of VN01.
+            calls_are_unsupported(Config::Am);
         }
 
         #[test]
@@ -3262,11 +3433,7 @@ mod served {
         #[test]
         fn vn03_va08_owner_words_through_mcp() {
             let _rows = rows("vn03_va08_owner_words_through_mcp", &["VN03", "AM:VA08"]);
-            let service = Service::start(Config::Am);
-            let mut client = service.bridge();
-            owner_words_are_not_methods_or_tools(&mut client);
-            client.close();
-            service.stop(0);
+            owner_words_reach_nothing(Config::Am);
         }
 
         #[test]
@@ -3321,22 +3488,7 @@ mod served {
                     "VN03", "AM:VK04", "AM:VK05", "AM:VK06", "AM:VK07", "AM:VK10", "AM:VK12",
                 ],
             );
-            let service = Service::start(Config::Am);
-            let ended = seeded_requests(&service).finish();
-            let directory = service.directory().to_path_buf();
-            let mut stopped = service.finish();
-            add_evidence(&mut stopped.capture);
-            let mut needles = request_needles();
-            needles.push(Needle::new("claimed client name", canary::CLIENT_NAME, &[]));
-            needles.push(Needle::new(
-                "claimed client version",
-                canary::CLIENT_VERSION,
-                &[],
-            ));
-            needles.push(path_needle(&directory));
-            scan("AM", &stopped.capture, &needles);
-            clean(&ended);
-            stopped.check(0);
+            seeded_text_is_nowhere("AM", Config::Am);
         }
     }
 

@@ -40,7 +40,7 @@ A table or sentence of the record never merges two classes.
 | --- | --- | --- | --- |
 | **L** local synthetic use | the fake provider, synthetic fixtures | Linux x86_64, Linux aarch64, macOS aarch64, macOS x86_64; Windows separately | VC, VD, VS, VA, VR, VL, VI, VU, VT, VK, VM, VB, VE, VP |
 | **AM** Apple Mail | `--apple-mail` | macOS | VN, and the rows marked `same`, `uns`, `list` |
-| **OL** classic Outlook | none | Windows | VO |
+| **OL** classic Outlook | `--outlook <profile>` (spec 008) | Windows | VO |
 | **FED** federation | none | any | VF |
 
 Rows listed under L that do **not** belong to it: VM05 (a native mailbox: it belongs to AM, and
@@ -138,7 +138,7 @@ Every `go` sentence has this form, with nothing left out:
 | #59 wait or "ask again" | a note on VA04 |
 | #13, #19, #66, #67, #68, #69, #70, #72 | AM rows `not observed` → rule 4 |
 | #65 the transport to Mail | owner decision that precedes AM's native checklist |
-| #14, #20 | OL `not built` → rule 3 |
+| #14, #20 | OL rows `not observed` → rule 4 |
 | #15 | new Outlook: excluded |
 | #5, #8, #9, #35 | FED `not built` → rule 3 |
 
@@ -159,7 +159,7 @@ Each has a reason, a concrete next test and an issue. Fixed identifiers:
 | G6 | macOS and aarch64 observations of area L | the CI run of the pull request | tasks.md T063 |
 | G7 | every native Apple Mail row (VN06 to VN11) | the native checklist of `docs/verification/macos.md` on a prepared Mac with a synthetic profile, after #65 and #66 | #13, #19, #66 |
 | G8 | Apple Mail `mail.read` | not built | #70 |
-| G9 | classic Outlook | SP-008, then its native checklist on a prepared Windows host; needs #48 first | #14, #48 |
+| G9 | classic Outlook | the native checklist of `docs/verification/windows.md` on a prepared Windows host; its served path needs #48 first | #14, #48 |
 | G10 | federation | SP-009 on synthetic data and a private test network | #5, #8, #35 |
 | G11 | a read rule cannot be scoped to a mailbox (C40) | the maintainer's decision | #40, #39, or proposed NI-2 |
 | G12 | no network connection is made (C25) beyond static evidence | run the suite under a network-namespace or system-call trace on Linux and observe no socket other than the two local ones | proposed NI-5 |
@@ -185,7 +185,8 @@ Stated in the record whatever the verdicts are. A `go` lists them by number.
 Not a result. A forecast, so that the maintainer can object to the rules before they are
 applied:
 
-- **OL** and **FED** will be `revise` by rule 3 whatever the suite observes.
-- **AM** will be `revise` by rule 4 unless a blocking row fails off macOS (then `stop`).
+- **FED** will be `revise` by rule 3 whatever the suite observes.
+- **AM** and **OL** will be `revise` by rule 4 unless a blocking row fails where it can be run
+  (then `stop`).
 - **L** will be `go` for the platforms observed if every row passes; `stop` if any blocking row
   fails; `revise` on a non-blocking failure.

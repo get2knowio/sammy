@@ -31,6 +31,8 @@ pub enum Config {
     CanWb,
     /// Apple Mail selected, with the example policy.
     Am,
+    /// Classic Outlook selected, for the profile `rc-profile`, with the example policy.
+    Ol,
 }
 
 pub fn fixture(name: &str) -> PathBuf {
@@ -40,7 +42,7 @@ pub fn fixture(name: &str) -> PathBuf {
 impl Config {
     pub fn policy(self) -> PathBuf {
         match self {
-            Self::Ref | Self::Am => fixture("policy/example-owner-policy.json"),
+            Self::Ref | Self::Am | Self::Ol => fixture("policy/example-owner-policy.json"),
             Self::Can => fixture("readiness/policy.json"),
             Self::CanSo => fixture("readiness/policy-search-only.json"),
             Self::CanSa => fixture("readiness/policy-send-allowed.json"),
@@ -48,10 +50,10 @@ impl Config {
         }
     }
 
-    /// The store and the bodies, unless the source is Apple Mail.
+    /// The store and the bodies, unless the source is a mail application.
     pub fn documents(self) -> Option<(PathBuf, PathBuf)> {
         let directory = match self {
-            Self::Am => return None,
+            Self::Am | Self::Ol => return None,
             Self::Ref => "mail",
             _ => "readiness",
         };
@@ -64,7 +66,9 @@ impl Config {
     /// The rule identifiers of the policy.
     pub fn rules(self) -> &'static [&'static str] {
         match self {
-            Self::Ref | Self::Am => &["search-personal-inbox", "read-asks-each-time", "never-send"],
+            Self::Ref | Self::Am | Self::Ol => {
+                &["search-personal-inbox", "read-asks-each-time", "never-send"]
+            }
             _ => &["r1-search", "r2-read", "r3-send"],
         }
     }
@@ -93,6 +97,7 @@ pub fn serve_arguments(
             push("--store", Some(&store));
             push("--bodies", Some(&bodies));
         }
+        None if config == Config::Ol => push("--outlook", Some(Path::new("rc-profile"))),
         None => push("--apple-mail", None),
     }
     push("--audit", Some(&directory.join("a")));
@@ -278,6 +283,13 @@ impl Service {
             assert_eq!(
                 service.diagnostic(),
                 "sammy: apple mail unsupported on this platform"
+            );
+        }
+        if config == Config::Ol {
+            // SEL §2 of spec 008: Outlook is unsupported wherever the service runs (#48).
+            assert_eq!(
+                service.diagnostic(),
+                "sammy: outlook unsupported on this platform"
             );
         }
         assert_eq!(service.diagnostic(), "sammy: serving");
@@ -476,7 +488,7 @@ impl Stopped {
         self.records = audit::check(&self.audit, self.config.rules()).expect("VL01, VL03");
         let recorded = self.records.iter().filter(|r| r["event"] == "call").count();
         assert_eq!(recorded, self.calls, "VL02");
-        if matches!(self.config, Config::Ref | Config::Am) && !self.holds_work_text {
+        if matches!(self.config, Config::Ref | Config::Am | Config::Ol) && !self.holds_work_text {
             for surface in SURFACES {
                 for chunk in self.capture.chunks(surface) {
                     let chunk = String::from_utf8_lossy(chunk);

@@ -26,7 +26,8 @@ keys below; the check rejects a missing or an extra key.
 synthetic mail profile by hand (spec 007). They are generated from `store.json` by
 `tests/mail_eml.rs`, which fails if they differ, and whose ignored test writes them again:
 `cargo test --test mail_eml -- --ignored`. **Every byte of them is synthetic.** How to load them
-into Mail is not settled and no method has been tried (issue #19).
+into Mail is not settled and no method has been tried (issue #19). They are also what the
+Windows checklist of `docs/verification/windows.md` loads into Outlook.
 
 ## Format
 

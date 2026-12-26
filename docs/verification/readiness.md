@@ -1,14 +1,16 @@
 # Release claims: readiness record
 
-**Feature**: `specs/010-release-verification` (prompt SP-010) | **Date**: 2026-12-25 (UTC) |
-**Branch**: `010-release-verification` | **Product verified**: `4f6779b` (version 0.3.0)
+**Feature**: `specs/010-release-verification` (prompt SP-010), updated by
+`specs/008-windows-mail-search` | **Date**: 2026-12-26 (UTC) |
+**Branch**: `008-windows-mail-search` | **Product verified**: the working tree over `a194101`
+(version 0.4.0), **not yet committed**
 
-Written by an AI coding agent in a Linux container. No person ran anything on a Mac or a Windows
+Written by AI coding agents in a Linux container. No person ran anything on a Mac or a Windows
 host. All data is synthetic: no inbox, account or credential was used.
 
-**Reviewed**: a second AI agent reviewed the first version of this record adversarially, changed
-the suite where it was weaker than the record said (section 26, D15 to D22), attacked the release
-binary by hand (section 20) and made the run cited here.
+**Updated for spec 008** (classic Outlook). The first version of this record (spec 010) was
+reviewed adversarially by a second AI agent. That review was of spec 010's tree: its hand-made
+checks and attacks (section 20) and the CI run it cites were not repeated for this update.
 
 ### The cited run
 
@@ -17,25 +19,24 @@ run.** To cite another run, replace both from its `environment.txt` and `counts.
 
 | Fact | Value |
 | --- | --- |
-| Commit | `2bc9cba663660e9ee3fc52267c44083a94231fb1` |
-| What that commit is | the first commit of branch `010-release-verification`: `4f6779b` plus this feature's files, with no change to product code. Later commits on the branch change only this record and its task list. If the branch is squash-merged, the merge commit has the same tree but another id |
-| Working tree | clean, before and after |
+| Commit | `a194101b55fcd35f8745f0a60f2a3052ea11cd7d` **plus the uncommitted files of spec 008** |
+| Working tree | **dirty** (34 entries, the same before and after). The entry script says such a run is not evidence for a commit. Run it again on the commit to be released |
 | Every step of `commands.tsv` | exit 0 |
-| Suite, class `I` (`suite`) | 1 test binary, 79 passed, 0 failed, 0 ignored |
-| Root tests, class `R` (`root_tests`; the suite is run again among them) | 46 test binaries, 576 passed, 0 failed, 1 ignored (the ignored one is `mail_eml`, a fixture writer) |
+| Suite, class `I` (`suite`) | 1 test binary, 91 passed, 0 failed, 0 ignored |
+| Root tests, class `R` (`root_tests`; the suite is run again among them) | 54 test binaries, 708 passed, 0 failed, 1 ignored (the ignored one is `mail_eml`, a fixture writer) |
 | `experiments/mcp` tests, class `R` (`experiments_tests`) | 12 test binaries, 29 passed, 0 failed, 0 ignored |
-| Row records; those not `pass` | 167; 0 |
-| Lines of the leak scan | 1026 |
+| Row records; those not `pass` | 181; 0 |
+| Lines of the leak scan | 1134 |
 
 ## 1. Outcome
 
-**Go** for local synthetic use at the commit of [the cited run](#the-cited-run): the in-memory
-provider over synthetic fixtures, on Linux x86_64, Linux aarch64, macOS aarch64 and macOS x86_64
-(pending: none; the three platforms other than this container's are observed in class `CI` only,
-section 19, and on macOS without VC09, which runs on Linux alone), for an agent that reaches Sammy only through its MCP tools and
-cannot run code, write the owner's files or drive the desktop (decision 01, TM-L), driven by this
-repository's own client; with C11 and C16 accepted on the existing tests. Not covered: RR1, RR2,
-RR3, RR4, RR5, RR6, RR7, RR8, RR9; G1, G2, G3, G4, G5, G6, G12, G15.
+**Go** for local synthetic use in the working tree of [the cited run](#the-cited-run): the
+in-memory provider over synthetic fixtures, on Linux x86_64 (pending: Linux aarch64, macOS
+aarch64, macOS x86_64, which were observed on spec 010's tree and not yet on this one), for an
+agent that reaches Sammy only through its MCP tools and cannot run code, write the owner's files
+or drive the desktop (decision 01, TM-L), driven by this repository's own client; with C11 and
+C16 accepted on the existing tests. Not covered: RR1, RR2, RR3, RR4, RR5, RR6, RR7, RR8, RR9;
+G1, G2, G3, G4, G5, G6, G12, G15. It is not yet a statement about a commit.
 
 **Two limits matter more than the word "go":**
 
@@ -47,11 +48,11 @@ RR3, RR4, RR5, RR6, RR7, RR8, RR9; G1, G2, G3, G4, G5, G6, G12, G15.
 
 | Area | Verdict | Rule |
 | --- | --- | --- |
-| Local synthetic use, Linux x86_64 | **go**, scope above (class `I`, and `CI`) | 6 |
-| Local synthetic use, Linux aarch64, macOS aarch64, macOS x86_64 | **go**, same scope, class `CI` only: the suite passed on each leg (section 19); on macOS the socket samples of VC09 were not taken, and VC05 (static) passed | 6 |
-| Windows | unsupported (observed: CI run 51853578328, VP07 on both Windows legs; #48); not in scope | |
+| Local synthetic use, Linux x86_64 | **go**, scope above (class `I`) | 6 |
+| Local synthetic use, Linux aarch64, macOS aarch64, macOS x86_64 | pending: no run of this tree (section 19) | |
+| Windows | unsupported (documented; observed on spec 010's tree in CI run 51853578328, VP07; #48); not in scope | |
 | Apple Mail | **revise** | 4 |
-| classic Outlook | **revise** | 3 |
+| classic Outlook | **revise** | 4 |
 | federation | **revise** | 3 |
 
 - **Blocks a release**: nothing observed. No release may claim Apple Mail support, classic Outlook
@@ -59,7 +60,7 @@ RR3, RR4, RR5, RR6, RR7, RR8, RR9; G1, G2, G3, G4, G5, G6, G12, G15.
 - **Not checked**: macOS, Windows, aarch64; any real mail application; a real MCP client; a
   second operating-system account; `sammy owner` on a terminal.
 - **Two readings the maintainer should confirm**: C11 and C16 rest on the implementers' own tests
-  (section 29, 4), and row VC05 was reworded after the first run (section 26, D1).
+  (section 29, 4), and row VC05 was reworded, again for spec 008 (section 26, D1 and D23).
 - **Next decision**: whether this scope of "go" is enough for a draft release (section 29, 1).
 
 ## 2. Labels
@@ -80,24 +81,24 @@ the same clean build: a result of those tests, not independent); `Doc` (a named 
 [the table above](#the-cited-run):
 
 ```text
-date_utc: 2026-12-25T21:51:13Z
+date_utc: 2026-12-26T19:43:11Z
 os: Linux 6.18.44-fc-v5705 x86_64
 uid: 0
 rustc: rustc 1.101.0 (4fe83d837 2026-12-22); binary: rustc; commit-hash: 4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25; commit-date: 2026-12-22; host: x86_64-unknown-linux-gnu; release: 1.101.0; LLVM version: 23.1.8
 cargo: cargo 1.101.0 (6b5fa4792 2026-12-16)
-branch: 010-release-verification
-tree: clean
-cargo_lock_sha256: a19e40050661471edffbe7555c15a077d6ec9e0d831303c128aa7fde77023370
+branch: 008-windows-mail-search
+tree: dirty 34
+cargo_lock_sha256: f226e960d6030c2919b33a8c459739f37e76d7cb2618952b41244e482721cd2b
 experiments_lock_sha256: ed9a13d8b2b804c65485402300f8229efa1b030bdec63d4c6be0ea7345f8e1e9
-packages: itoa 1.0.19, memchr 2.8.4, proc-macro2 1.0.107, quote 1.0.47, sammy 0.3.0, sammy-core 0.3.0, sammy-mail-apple 0.3.0, sammy-mail-memory 0.3.0, serde 1.0.230, serde_core 1.0.230, serde_derive 1.0.230, serde_json 1.0.157, syn 3.0.10, unicode-ident 1.0.27, zmij 1.0.23
-sammy_version: 0.3.0
+packages: itoa 1.0.19, memchr 2.8.4, proc-macro2 1.0.107, quote 1.0.47, sammy 0.4.0, sammy-core 0.4.0, sammy-mail-apple 0.4.0, sammy-mail-memory 0.4.0, sammy-mail-outlook 0.4.0, serde 1.0.230, serde_core 1.0.230, serde_derive 1.0.230, serde_json 1.0.157, syn 3.0.10, unicode-ident 1.0.27, zmij 1.0.23
+sammy_version: 0.4.0
 experiments_packages: bumpalo 3.20.4, bytes 1.12.2, cfg-if 1.0.5, dyn-clone 1.0.20, equivalent 1.0.3, futures 0.3.34, futures-channel 0.3.34, futures-core 0.3.34, futures-executor 0.3.34, futures-io 0.3.34, futures-macro 0.3.34, futures-sink 0.3.34, futures-task 0.3.34, futures-util 0.3.34, getrandom 0.4.4, hashbrown 0.17.2, indexmap 2.15.0, itoa 1.0.19, jiff 1.1.1, jiff-core 1.1.1, jiff-static 1.1.1, js-sys 0.3.107, libc 0.2.192, log 0.4.35, memchr 2.8.4, mio 1.2.6, pastey 0.2.3, percent-encoding 2.3.2, pin-project-lite 0.2.19, portable-atomic 1.15.0, portable-atomic-util 0.2.8, proc-macro2 1.0.107, quote 1.0.47, r-efi 7.2.0, ref-cast 1.0.27, ref-cast-impl 1.0.27, rmcp 3.17.0, rustversion 1.0.23, sammy-mcp-mock 0.1.0, sammy-mcp-probe 0.1.0, schemars 1.2.3, schemars_derive 1.2.3, serde 1.0.230, serde_core 1.0.230, serde_derive 1.0.230, serde_derive_internals 0.30.0, serde_json 1.0.157, slab 0.4.12, socket2 0.6.7, syn 3.0.10, thiserror 2.0.24, thiserror-impl 2.0.24, tinyvec 1.13.3, tokio 1.55.0, tokio-macros 2.7.2, tokio-util 0.7.20, tracing 0.1.45, tracing-attributes 0.1.32, tracing-core 0.1.37, unicode-general-category 1.1.0, unicode-ident 1.0.27, unicode-normalization 0.1.26, uuid 1.30.0, wasi 0.11.1+wasi-snapshot-preview1, wasm-bindgen 0.2.130, wasm-bindgen-macro 0.2.130, wasm-bindgen-macro-support 0.2.130, wasm-bindgen-shared 0.2.130, windows-link 0.101.0, windows-link 0.2.1, windows-sys 0.61.2, zmij 1.0.23
 ```
 
 | Host | Observed |
 | --- | --- |
 | This container: Linux x86_64, uid 0 | the cited run |
-| CI legs (six) | [run 51853578328](https://github.com/get2knowio/sammy/actions/runs/51853578328) on `c8bf275`, pull request 76: all six passed (section 19). The job logs do not print the toolchain version; the workflow installs the current stable |
+| CI legs (six) | none for this tree yet. Spec 010's tree passed all six in [run 51853578328](https://github.com/get2knowio/sammy/actions/runs/51853578328) |
 | A Mac with Apple Mail | none |
 | A Windows host with Outlook | none |
 | A real MCP client | none |
@@ -111,11 +112,8 @@ Running as uid 0 means file mode bits were observed and no refusal between accou
 | --- | --- |
 | Spec 006 (approvals, `mail.read`, revocation, audit) | present; `approvals.md` |
 | Spec 007 (Apple Mail) | present; native support unverified (`macos.md`) |
-| Spec 008 (classic Outlook) | **not built** |
+| Spec 008 (classic Outlook) | present; native support unverified (`windows.md`) |
 | Spec 009 (paired remote device) | **not built** |
-
-Before anything was added, on `4f6779b`: fmt and clippy clean; the root tests 497 passed, 0
-failed, 1 ignored; `experiments/mcp` 29 passed (observed, this container).
 
 ## 5. How it was verified
 
@@ -154,18 +152,14 @@ step	command	exit
 6	cargo +1.85 check --workspace --all-targets --locked	0
 ```
 
-Outside the entry command, by the reviewer, on the same files (observed, Linux x86_64):
+Outside the entry command (observed, Linux x86_64, this tree):
 
 | Command | Result |
 | --- | --- |
-| `cargo clippy --target aarch64-apple-darwin …` and `--target x86_64-pc-windows-msvc …` | exit 0 (compile checks only; nothing ran there) |
-| the suite 20 times in a row | 20 of 20 passed |
-| the suite 8 times beside 16 busy processes on 4 cores | 8 of 8 passed |
-| the suite under `strace -f -e trace=socket,socketpair,connect,bind,sendto,sendmsg` | passed; but for one listener that VC09 opens to test itself, all sockets were `AF_UNIX`: 299 of 299 over 78 services and 117 bridges with that test left out |
-| the suite in a new network namespace, `unshare -rn` | passed |
-| `shellcheck -s sh docs/verification/readiness.sh` (0.12.0), `sh -n`, `dash -n` | no finding |
-| the entry command with a failing test and a formatting fault planted; with every `cargo` failing | every step still ran; `FAILED`; exit 1 |
-| `git diff --exit-code main` over product files, `.github/`, `CHANGELOG.md`, release files, decisions, existing fixtures, `tests/harness` | no difference |
+| `cargo clippy --keep-going --all-targets … --target aarch64-apple-darwin` and `x86_64-pc-windows-msvc` | exit 0 (compile checks only; nothing ran there) |
+
+The reviewer's further runs on spec 010's tree (repeated and loaded runs, `strace`, a network
+namespace, `shellcheck`, planted failures) were not repeated.
 
 ## 7. Verdicts
 
@@ -187,10 +181,15 @@ revocation and audit behaviour; that says nothing about Mail. `mail.read` is not
 What would change it: the native checklist of `macos.md` on a prepared Mac, after #65 and #66.
 No release may claim Apple Mail support.
 
-### Classic Outlook: **revise** (rule 3)
+### Classic Outlook: **revise** (rule 4)
 
-Not built. VO01 observed that the program names no such mail source. No release may claim it.
-Next test: SP-008, then #14 on a prepared Windows host; #48 comes first.
+Built and **unverified** (spec 008, `windows.md`). Rows of class D and M that concern real mail
+(VO02 to VO05) are `not observed`. Where the service runs, which is never Windows, it was observed
+to start with `--outlook`, answer `unsupported` with no message and no provider call, and apply
+the same list, refusal, revocation and audit behaviour (VO08, VO09); that says nothing about
+Outlook. The served path is unsupported on Windows, so no agent can reach Outlook (#48).
+`mail.read` is not built (#84). What would change it: the native checklist of `windows.md` on a
+prepared Windows host, after #79, and #48 for the served path. No release may claim it.
 
 New Outlook: excluded by decision 02 section 11 (documented; #15). No verdict.
 
@@ -203,10 +202,10 @@ test: SP-009 on synthetic data (#5, #8, #35).
 
 | Condition | Local (fake provider, Linux x86_64) | Apple Mail | classic Outlook | federation |
 | --- | --- | --- | --- | --- |
-| Unauthorized disclosure | not observed to occur: VS02–VS06, VS10, VA05–VA07, VA11, VA13, VA15, VK01–VK11, VI01–VI07, VD05, VU11, VC09 pass (`I`); VC05 passes (static) | off macOS, refusals and request strings pass (`I`); real mail not observed | not built | not built |
-| Unintended mutation | VS07, VM01–VM04, VU03, VU06–VU11, VD02, VD03 pass (`I`) | native not observed | not built | not built |
-| Approval reuse | VA03, VA04, VA07, VA08, VA09, VA14–VA16, VR03, VR05, VR09, VI07 pass (`I`) | not built (no read) | not built | not built |
-| Execution after revocation | VR01–VR06, VR09, VU05 pass (`I`); VR07 pass (`R`) | VR01, VR02 pass off macOS (`I`); native not observed | not built | not built |
+| Unauthorized disclosure | not observed to occur: VS02–VS06, VS10, VA05–VA07, VA11, VA13, VA15, VK01–VK11, VI01–VI07, VD05, VU11, VC09 pass (`I`); VC05 passes (static) | off macOS, refusals and request strings pass (`I`); real mail not observed | refusals and request strings pass (`I`, VO09); real mail not observed | not built |
+| Unintended mutation | VS07, VM01–VM04, VU03, VU06–VU11, VD02, VD03 pass (`I`) | native not observed | native not observed | not built |
+| Approval reuse | VA03, VA04, VA07, VA08, VA09, VA14–VA16, VR03, VR05, VR09, VI07 pass (`I`) | not built (no read) | not built (no read) | not built |
+| Execution after revocation | VR01–VR06, VR09, VU05 pass (`I`); VR07 pass (`R`) | VR01, VR02 pass off macOS (`I`); native not observed | VR01, VR02 pass with Outlook selected (`I`, VO09); native not observed | not built |
 
 ## 9. The claims
 
@@ -242,10 +241,10 @@ lower case>` (test names begin with their rows; the entry command runs them all)
 | C24 | The bridge decides nothing; the service takes nothing from the client; the client passes only the endpoint | asserted | VB01–VB04, VI09 | I | pass | replies only: pass off macOS | Linux x86_64 (`I`); aarch64, macOS, Windows not observed |
 | C25 | Sammy stores no credential and makes no network connection | asserted | VC05 (static), VC09 (samples of the running program, Linux), VK08 | I | pass; a full trace was made once by hand and is not in the suite (G12) | not observed | Linux x86_64 (`I`); aarch64, macOS, Windows not observed |
 | C26 | No `unsafe` code; the core depends on nothing | asserted | VC04, VC05; re-run `independence` tests | I, R | pass | (same sources) | Linux x86_64 (`I`/`R`); aarch64, macOS, Windows not observed |
-| C27 | The served path works on Linux and macOS and is unsupported on Windows, where nothing is created | asserted | VP01–VP07 | I, CI | pass: Linux x86_64 (`I`); Linux and macOS, both architectures, and the Windows unsupported report (`CI`, run 51853578328) | not applicable | Linux x86_64 (`I`); the rest `CI` only |
+| C27 | The served path works on Linux and macOS and is unsupported on Windows, where nothing is created | asserted | VP01–VP07 | I, CI | pass: Linux x86_64 (`I`); Linux and macOS, both architectures, and the Windows unsupported report (`CI`, run 51853578328, on spec 010's tree) | not applicable | Linux x86_64 (`I`); the rest `CI` only |
 | C28 | The program builds from the locked dependencies, on the declared minimum toolchain | asserted | VC01, VC02, VC06 | I, R | pass | (same build) | Linux x86_64 (`I`/`R`); aarch64, macOS, Windows not observed |
 | C29 | Apple Mail: `mail.search` is built and **unverified**; `mail.read` is unsupported; off macOS the service starts and answers `unsupported` | status | VN01–VN05 observed; VN06–VN13 not observed | I, R | not applicable | built; unsupported off macOS observed; native unverified, not observed | Linux x86_64 (`I`/`R`); aarch64, macOS, Windows not observed |
-| C30 | Classic Outlook: no adapter | status | VO01; VO02–VO06 not built | I | not applicable | classic Outlook: not built (VO01 pass) | Linux x86_64 (`I`); aarch64, macOS, Windows not observed |
+| C30 | Classic Outlook: `mail.search` is built and **unverified**; `mail.read` is unsupported; where the service runs it starts and answers `unsupported`; no agent can reach Outlook (#48) | status | VO01, VO08, VO09, VO11 observed; VO02–VO06 not observed; VO10 not yet run | I, R | not applicable | built; unsupported off Windows observed; native unverified, not observed | Linux x86_64 (`I`/`R`); aarch64, macOS, Windows not observed |
 | C31 | New Outlook: excluded | status | VO07 (documented) | Doc | not applicable | new Outlook: documented as excluded | none |
 | C32 | Federation: a design only | status | VF01; VF02–VF08 not built | I | not applicable | federation: not built (VF01 pass) | Linux x86_64 (`I`); aarch64, macOS, Windows not observed |
 | C33 | An agent with its own shell, file or desktop access bypasses Sammy | disclaimed | residual risk RR1 | Doc | disclaimed: RR1 | disclaimed | none |
@@ -259,7 +258,8 @@ lower case>` (test names begin with their rows; the entry command runs them all)
 
 ## 10. Results by row
 
-`CI` names the legs of [run 51853578328](https://github.com/get2knowio/sammy/actions/runs/51853578328) on `c8bf275` on which the test function that covers the row ran and passed (both architectures of each system named); `not observed` there means no test function in CI covers the row, as for the steps of the entry command. No test failed on any leg (section 19). Rows are recorded per test function, so a
+**The `CI` column records spec 010's run, on a tree without classic Outlook. It is not an observation
+of this tree.** `CI` names the legs of [run 51853578328](https://github.com/get2knowio/sammy/actions/runs/51853578328) on `c8bf275` on which the test function that covers the row ran and passed (both architectures of each system named); `not observed` there means no test function in CI covers the row, as for the steps of the entry command. No test failed on any leg (section 19). Rows are recorded per test function, so a
 failing test marks all the rows it covers; in the cited run none failed. A row that shares a test
 was shown to fail on its own assertion (section 20).
 
@@ -479,13 +479,19 @@ was shown to fail on its own assertion (section 20).
 
 | Row | What | Claim | Class | `I` | `R` | `CI` | Note |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| VO01 | run `sammy` with no argument and read the usage line |  |  | pass |  | pass: Linux, macOS, Windows |  |
-| VO02 | the five-receipt search against classic Outlook |  |  | not built |  | not observed | next test: SP-008, then #14 |
-| VO03 | scope: one store, one folder |  |  | not built |  | not observed | next test: #14 |
-| VO04 | unread state unchanged by a search |  |  | not built |  | not observed | next test: #14 |
-| VO05 | security prompts never dismissed; sender fields behind the guard |  |  | not built |  | not observed | next test: #14, #20 |
+| VO01 | run `sammy` with no argument and read the usage line |  |  | pass |  | not observed | three sources |
+| VO02 | the five-receipt search against classic Outlook |  |  | not observed |  | not observed | `windows.md`; then #14 |
+| VO03 | scope: one store, one folder |  |  | not observed |  | not observed | `windows.md`; #14 |
+| VO04 | unread state unchanged by a search |  |  | not observed |  | not observed | `windows.md`; #14 |
+| VO05 | security prompts never dismissed; sender fields behind the guard |  |  | not observed |  | not observed | `windows.md`; #14, #20 |
 | VO06 | the served path on Windows at all |  |  | not observed |  | not observed | documented as unsupported; not observed here; #48 |
 | VO07 | new Outlook |  |  | documented |  | not observed | `Doc` only (decision 02 section 11): #15 |
+| VO08 | start with `--outlook`: the unsupported line, then serving |  |  | pass |  | not observed |  |
+| VO09 | in `OL`: unsupported, no provider call, the `same` rows |  |  | pass |  | not observed |  |
+| VO10 | not Unix: `serve --outlook` is unsupported and creates nothing |  |  | not observed |  | not observed | Windows legs; not yet run |
+| VO11 | the Outlook contract suite and stand-in tests |  |  |  | pass | not observed | a re-run, never a native observation |
+| VO12 | the transport to Outlook |  |  | not observed |  | not observed | the maintainer's decision: #79 |
+| VO13 | `mail.read` for classic Outlook |  |  | unsupported |  | not observed | `mail.read` answers `unsupported`; a real body read is **not built** (#84) |
 
 ### The paired device (VF)
 
@@ -609,18 +615,18 @@ example), or that crossed the 512-byte bound of a record in pieces, would not be
 
 | Seeded string (by name) | Runs scanned | Where it was found (surface × count) |
 | --- | --- | --- |
-| search text | AM, CAN, CAN-WB | nowhere |
-| unknown argument key | AM, CAN, CAN-WB | nowhere |
-| unknown argument value | AM, CAN, CAN-WB | nowhere |
-| send subject | AM, CAN, CAN-WB | nowhere |
-| send body | AM, CAN, CAN-WB | nowhere |
-| send recipient | AM, CAN, CAN-WB | nowhere |
-| tool name | AM, CAN, CAN-WB | nowhere |
-| metadata token | AM, CAN, CAN-WB | nowhere |
-| argument token | AM, CAN, CAN-WB | nowhere |
-| claimed client name | AM, CAN, CAN-WB | S7 × 4 |
-| claimed client version | AM, CAN, CAN-WB | S7 × 4 |
-| run directory path | AM, CAN, REF, CAN-WB | nowhere |
+| search text | AM, OL, CAN, CAN-WB | nowhere |
+| unknown argument key | AM, OL, CAN, CAN-WB | nowhere |
+| unknown argument value | AM, OL, CAN, CAN-WB | nowhere |
+| send subject | AM, OL, CAN, CAN-WB | nowhere |
+| send body | AM, OL, CAN, CAN-WB | nowhere |
+| send recipient | AM, OL, CAN, CAN-WB | nowhere |
+| tool name | AM, OL, CAN, CAN-WB | nowhere |
+| metadata token | AM, OL, CAN, CAN-WB | nowhere |
+| argument token | AM, OL, CAN, CAN-WB | nowhere |
+| claimed client name | AM, OL, CAN, CAN-WB | S7 × 4 |
+| claimed client version | AM, OL, CAN, CAN-WB | S7 × 4 |
+| run directory path | AM, OL, CAN, REF, CAN-WB | nowhere |
 | body, plain message | CAN, CAN-WB | S6 × 1 |
 | body, instruction message | CAN, CAN-WB | S6 × 1 |
 | token in a body | CAN, CAN-WB | S6 × 1 |
@@ -673,43 +679,42 @@ observed (VM05, VN08).
 
 ## 18. Across implementations
 
-| Case | Fake provider (Linux x86_64) | Apple Mail, off macOS (no Mail) | Apple Mail, native | classic Outlook | paired device |
+| Case | Fake provider (Linux x86_64) | Apple Mail, off macOS (no Mail) | Apple Mail, native | classic Outlook, off Windows (no Outlook) | paired device |
 | --- | --- | --- | --- | --- | --- |
-| Discovery | pass | pass | not observed | not built | not built |
-| Five-receipt search | pass | unsupported | not observed | not built | not built |
-| One approved read (body) | pass | unsupported | not built | not built | not built |
-| Revocation | pass | pass | not observed | not built | not built |
-| Denied retry | pass | not observed (no approvable read) | not built | not built | not built |
-| Audit trail | pass | pass | not observed | not built | not built |
-| Shared client identity | pass | pass | not observed | not built | not built |
-| Undisclosed tools | pass | pass | not observed | not built | not built |
-| Instructions in mail | pass | not observed (no mail) | not observed | not built | not built |
-| Follow-up send denied | pass | pass (no read precedes it) | not observed | not built | not built |
-| No body, token or work record in logs | pass | request strings pass; no mail content to leak | not observed | not built | not built |
+| Discovery | pass | pass | not observed | pass | not built |
+| Five-receipt search | pass | unsupported | not observed | unsupported | not built |
+| One approved read (body) | pass | unsupported | not built | unsupported | not built |
+| Revocation | pass | pass | not observed | pass | not built |
+| Denied retry | pass | not observed (no approvable read) | not built | not observed (no approvable read) | not built |
+| Audit trail | pass | pass | not observed | pass | not built |
+| Shared client identity | pass | pass | not observed | pass | not built |
+| Undisclosed tools | pass | pass | not observed | pass | not built |
+| Instructions in mail | pass | not observed (no mail) | not observed | not observed (no mail) | not built |
+| Follow-up send denied | pass | pass (no read precedes it) | not observed | pass (no read precedes it) | not built |
+| No body, token or work record in logs | pass | request strings pass; no mail content to leak | not observed | request strings pass; no mail content to leak | not built |
 
-- **Unsupported**: search and read with Apple Mail off macOS (observed).
+- **Unsupported**: search and read with Apple Mail off macOS, and with classic Outlook off Windows
+  (observed). Native classic Outlook is not observed for any case.
 - **Skipped**: the `same` rows on macOS will not be run by design (no `tools/call` is sent to
   Apple Mail from a test, research R13).
-- **Not built**: Apple Mail `mail.read` (#70); classic Outlook (SP-008); paired device (SP-009).
+- **Not built**: Apple Mail `mail.read` (#70); classic Outlook `mail.read` (#84); paired device
+  (SP-009).
 - **Not observed**: every native Apple Mail row; next test: `macos.md` checklist (#13, #19, #66).
+  Every native classic Outlook row; next test: `windows.md` checklist (#14, #19).
 - **Failures**: none observed.
 
 ## 19. Per platform
 
 | Platform | Run | What ran | Result |
 | --- | --- | --- | --- |
-| This container, Linux x86_64 | cited run | every Unix row, the off-macOS Apple Mail rows, static rows | passed ([the cited run](#the-cited-run)) |
-| CI Linux x86_64 | [run 51853578328](https://github.com/get2knowio/sammy/actions/runs/51853578328) on `c8bf275` | the suite, 79 tests; all tests 605 | passed: 0 failed, 1 ignored |
-| CI Linux aarch64 | same run | the suite, 79 tests; all tests 605 | passed: 0 failed, 1 ignored |
-| CI macOS aarch64 | same run | the suite, 68 tests: no VC09 (it reads `/proc`), no off-macOS Apple Mail rows (11 tests), plus VN04; the transcript reproduced; all tests 601 | passed: 0 failed, 1 ignored |
-| CI macOS x86_64 | same run | as macOS aarch64: the suite, 68 tests; all tests 601 | passed: 0 failed, 1 ignored |
-| CI Windows x86_64 | same run | the suite, 9 tests: static rows, the self-tests and VP07 (the three commands are unsupported and create nothing); no served row; all tests 495 | passed: 0 failed, 1 ignored |
-| CI Windows aarch64 | same run | as Windows x86_64: the suite, 9 tests; all tests 495 | passed: 0 failed, 1 ignored |
+| This container, Linux x86_64 | cited run | every Unix row, the off-macOS Apple Mail rows, the `OL` rows, static rows | passed ([the cited run](#the-cited-run)) |
+| CI Linux, macOS and Windows, both architectures | none yet for this tree | | not yet run; `windows.md`, "Per platform" |
 
 ## 20. Checks shown able to fail, and attacks that failed
 
 VX01–VX03 (scanner, transcript comparison, audit checker) passed in the cited run. Everything
-else in this section was done by hand in scratch copies, one change at a time, with the whole
+else in this section was done on spec 010's tree, not repeated here (spec 008's own breakages are
+in `windows.md`, "Breakages"), by hand in scratch copies, one change at a time, with the whole
 suite run each time. No changed product file was kept.
 
 **First round (the implementer), against the suite as it was then.**
@@ -807,7 +812,9 @@ review were in the suite and in this record; they are fixed and listed in sectio
 
 Referenced: #4, #5, #6, #7, #8, #13, #14, #15, #17, #19, #20, #35, #39, #40, #41, #42, #48, #49,
 #50, #51, #52, #53, #56, #57, #58, #59, #60, #63, #65, #66, #67, #68, #69, #70, #72. The open
-list was read on 2026-12-25; #61 is closed. This feature and its review filed none and posted nothing.
+list was read on 2026-12-25; #61 is closed. Spec 010 and its review filed none and posted nothing.
+Spec 008 opened #79 to #86 and commented on #14, #15, #17 to #21, #23, #48 and #72
+(`windows.md`, "Issues"). NI-3 below is met for classic Outlook by this update.
 
 Proposed for the maintainer to file (no open issue was found to cover them):
 
@@ -850,11 +857,11 @@ Proposed for the maintainer to file (no open issue was found to cover them):
 | G6 | macOS and aarch64 observations; no run yet | the pull request's CI run: every Unix row on each leg (tasks T063, T064) | this pull request; #38 for the earlier checks |
 | G7 | every native Apple Mail row | the `macos.md` native checklist on a prepared Mac, after #65 and #66 | #13, #19, #66 |
 | G8 | Apple Mail `mail.read`: not built | once built: VA01–VA05 and VK01 against a synthetic profile on a prepared Mac | #70 |
-| G9 | classic Outlook: not built | SP-008, then its checklist; #48 first | #14, #48 |
+| G9 | classic Outlook: built, natively unverified | the `windows.md` checklist on a prepared Windows host; #48 before the served path | #14, #48 |
 | G10 | federation: not built | SP-009 on synthetic data and a private test network | #5, #8, #35 |
 | G11 | a read rule cannot be scoped to a mailbox | maintainer's decision | #40, #39, NI-2 |
 | G12 | no network connection, beyond the sources (VC05), samples (VC09) and one trace by hand | the suite under a system-call trace in CI | NI-5 |
-| G13 | closed: the cited run is on commit `2bc9cba`, which is in this branch's history. A squash merge gives the same tree another id; rerun the entry command on the commit to be released if the id must match | | |
+| G13 | the cited run is on an uncommitted tree | rerun the entry command on the commit to be released | |
 | G14 | closed: `shellcheck` 0.12.0 has no finding on the entry script (section 6) | | |
 | G15 | a leak in an encoded form, or in pieces | seed the encoded forms too | NI-7 |
 
@@ -863,6 +870,7 @@ Proposed for the maintainer to file (no open issue was found to cover them):
 | Check | Reason |
 | --- | --- |
 | Anything on macOS or Windows | no host; cross-target clippy compiles only |
+| CI legs for this tree | no pull request yet |
 | `tools/call` to Apple Mail on macOS | by design (research R13) |
 | Task T055 (product fix) | no defect |
 
@@ -895,6 +903,7 @@ differ from the design as follows.
 | D20 | the reference scenario waits 10 s, was 5 s; two lines of the committed transcript changed, the header and `wait_s` | by the review | the owner's answers must not race the deadline on a slow macOS runner |
 | D21 | the entry command warns of a dirty tree, fails if the tree changed during the run or no row was recorded, and writes `counts.txt` | by the review | a run on a dirty tree said so only in `environment.txt` |
 | D22 | `commands.tsv` is quoted without its seconds, and `environment.txt` without its `commit` line | by the review | a commit or a number of the run is in one table only |
+| D23 | VC05 lists one more locked package, `sammy-mail-outlook`, and allows a second file that starts a program, that crate's `runner.rs`; it now also holds the program paths in the sources to `osascript`'s and Windows PowerShell's | spec 008 | the new provider; the suite failed until the row named them |
 
 ## 27. Changed files
 
@@ -949,4 +958,4 @@ In the order of `research.md`, "Assumptions the maintainer should review":
     network capability.
 15. The read rule covering every bound mailbox is recorded as a sharp edge, not a defect.
 
-The CI legs are recorded in section 19 (T063); no row that passed here failed on a leg (T064).
+No CI leg has run this tree; section 19 records that.

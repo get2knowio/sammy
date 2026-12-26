@@ -39,6 +39,7 @@ dependencies = [
  "sammy-core",
  "sammy-mail-apple",
  "sammy-mail-memory",
+ "sammy-mail-outlook",
  "serde",
  "serde_json",
 ]
@@ -56,6 +57,13 @@ dependencies = [
 
 [[package]]
 name = "sammy-mail-memory"
+version = "0.4.0"
+dependencies = [
+ "sammy-core",
+]
+
+[[package]]
+name = "sammy-mail-outlook"
 version = "0.4.0"
 dependencies = [
  "sammy-core",

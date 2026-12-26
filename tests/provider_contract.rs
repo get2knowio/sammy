@@ -9,6 +9,9 @@ mod provider_contract;
 #[path = "support/apple_stand_in.rs"]
 mod apple_stand_in;
 
+#[path = "support/outlook_stand_in.rs"]
+mod outlook_stand_in;
+
 contract!(memory, crate::provider_contract::Memory);
 contract!(
     apple_mail_ascending,
@@ -17,4 +20,12 @@ contract!(
 contract!(
     apple_mail_descending,
     crate::apple_stand_in::Apple(|| crate::apple_stand_in::Descending)
+);
+contract!(
+    outlook_ascending,
+    crate::outlook_stand_in::Outlook(|| crate::outlook_stand_in::Ascending)
+);
+contract!(
+    outlook_descending,
+    crate::outlook_stand_in::Outlook(|| crate::outlook_stand_in::Descending)
 );

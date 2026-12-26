@@ -15,8 +15,11 @@ Linux and macOS), with owner approval of each read, revocation and an audit
 log. The audit file is readable by the owner's account only, and is neither
 rotated nor tamper-evident. A result already returned is not recalled. An Apple
 Mail adapter for `mail.search` (`serve --apple-mail`) is built and **unverified**:
-it has never been run against Apple Mail (`docs/verification/macos.md`). There is
-no Windows adapter, Windows is unsupported for the served path, no real MCP
+it has never been run against Apple Mail (`docs/verification/macos.md`). A classic
+Outlook adapter for `mail.search` (`serve --outlook <profile>`) is built and
+**unverified**: it has never been run against Outlook
+(`docs/verification/windows.md`). Windows is unsupported for the served path
+(#48), so no agent can reach Outlook through Sammy. No real MCP
 client has been run against it, and the design is still being validated.
 
 ## Layout
@@ -28,9 +31,14 @@ The repository is a Cargo workspace whose root is also the `sammy` package.
 - `crates/sammy-mail-memory/`: the in-memory mail provider over synthetic data.
   It depends on the core alone and knows nothing of MCP or of files.
 - `crates/sammy-mail-apple/`: the Apple Mail provider, unverified natively. It
-  depends on the core alone. It holds the one script Mail is ever given and the
-  one place in the workspace that starts another program, compiled into the
-  product only for macOS. Never run it against a real mail profile.
+  depends on the core alone. It holds the one script Mail is ever given and one
+  of the two places in the workspace that start another program, compiled into
+  the product only for macOS. Never run it against a real mail profile.
+- `crates/sammy-mail-outlook/`: the classic Outlook provider, unverified
+  natively. It depends on the core alone. It holds the one script Outlook is
+  ever given (run by Windows PowerShell) and the other place that starts a
+  program, compiled into the product only for Windows. Never run it against a
+  real mail profile.
 - `src/`: the program, and what may use libraries: the document loaders, the
   three commands, the approval registry, the audit log, `src/mcp/` (the MCP
   layer) and `src/endpoint/` (the local sockets; `mod.rs` there is the only file under `src/` that chooses code by
@@ -50,7 +58,7 @@ cargo fmt --all -- --check
 cargo clippy --all-targets --all-features --locked -- -D warnings
 ```
 
-Run from the root, these commands cover all four packages (`default-members` in
+Run from the root, these commands cover all five packages (`default-members` in
 `Cargo.toml`). Run fmt and clippy after every change. CI runs clippy, tests and a release
 build on Linux, macOS and Windows (x86_64 and aarch64), so code gated to one
 OS is only checked there: keep it behind `#[cfg(target_os = ...)]` attributes

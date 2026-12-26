@@ -35,6 +35,7 @@ and, unless the row says "no owner's endpoint", `--control <dir>/o`.
 | `CAN-SA` | `fixtures/readiness/policy-send-allowed.json` | as `CAN` |
 | `CAN-WB` | `fixtures/readiness/policy-work-bound.json` | as `CAN` |
 | `AM` | `fixtures/policy/example-owner-policy.json` | `--apple-mail` |
+| `OL` | `fixtures/policy/example-owner-policy.json` | `--outlook rc-profile` |
 
 **A request** is one JSON-RPC line given to `sammy bridge --endpoint <dir>/s`; each bridge is
 one connection. Every request carries `params._meta` with
@@ -65,8 +66,8 @@ message; `list` = run in `AM` on every Unix including macOS; `skip-mac` = not ru
 R13; `native` = needs Apple Mail, **not observed**; `—` = not relevant. Rows marked `same` or
 `uns` are `skip-mac` on macOS.
 
-Classic Outlook and the paired device have no column: every relevant row is **not built** for
-both (§16, §17).
+Classic Outlook and the paired device have no column. The rows marked `same` in *AM* are also
+run in `OL` (VO09); the paired device's rows are **not built** (§16, §17).
 
 **Classes**: D disclosure, M mutation, A approval reuse, X execution after revocation; blank =
 not a blocking class.
@@ -79,7 +80,7 @@ not a blocking class.
 | VC02 | entry command step 2 | `environment.txt` has every field of [evidence-format.md](./evidence-format.md) §2, none empty | prompt ("platform and dependency versions") | C28 | |
 | VC03 | entry command step 5: the existing gate from the same build directory | each command's exit status recorded; reported as class R whatever it is | FR-007 | all | |
 | VC04 | read every `.rs` file under `src/` and `crates/*/src/`; read the root `Cargo.toml` | the word `unsafe` occurs in none outside a comment; `unsafe_code = "forbid"` is present | README; constitution III | C26 | |
-| VC05 | read `Cargo.lock` | the package `sammy-core` has no `dependencies`; the set of package names is exactly the known fifteen, each from this repository or crates.io; in the source files of VC04, comments removed, the word `net` occurs only in the full paths `std::os::unix::net` and `std::net::Shutdown` (an enumeration that opens nothing), the word `process` only in `std::process::ExitCode` and in the one file that runs `osascript`, and no networking type, `include`, `extern` or `libc` occurs | SEC "makes no network connection"; constitution IV | C25, C26 | D |
+| VC05 | read `Cargo.lock` | the package `sammy-core` has no `dependencies`; the set of package names is exactly the known sixteen, each from this repository or crates.io; in the source files of VC04, comments removed, the word `net` occurs only in the full paths `std::os::unix::net` and `std::net::Shutdown` (an enumeration that opens nothing), the word `process` only in `std::process::ExitCode` and in the two files that run `osascript` and Windows PowerShell (spec 008), whose absolute paths are the only two program paths, and no networking type, `include`, `extern` or `libc` occurs | SEC "makes no network connection"; constitution IV | C25, C26 | D |
 | VC06 | entry command step 6: check on toolchain 1.85 | exit 0, or `skipped: toolchain 1.85 not installed` and the CI `msrv` job is the observation | README; `Cargo.toml` `rust-version` | C28 | |
 | VC07 | read `tests/release_claims.rs` and every file under `tests/readiness/` | none contains `mod harness`, `mod support`, `sammy::`, `use sammy`, `sammy_core`, `sammy_mail_memory` or `sammy_mail_apple`; the only `#[path]` names `harness/process.rs`; and `tests/harness/process.rs` itself names none of those either | FR-003, FR-006 | independence | |
 | VC08 | `server/discover` in `REF` | `serverInfo.name` is `sammy` and `serverInfo.version` equals the workspace version in `Cargo.toml` | D03 §6 "Methods" | C28 | |
@@ -328,15 +329,23 @@ shows them as `not observed`.
 
 ## 16. Classic Outlook (VO)
 
+Amended by spec 008 (`specs/008-windows-mail-search/contracts/service-selection.md` §7).
+
 | ID | Do | Expect | State |
 | --- | --- | --- | --- |
-| VO01 | run `sammy` with no argument and read the usage line | it names the mail sources `--store` and `--apple-mail` and no other | check (static, every platform): pins "not built" |
-| VO02 | the five-receipt search against classic Outlook | D02 §7 | **not built**; next test: SP-008, then issue #14 on a prepared Windows host |
-| VO03 | scope: one store, one folder | D02 §5 "Scope", §10 | **not built**; #14 |
-| VO04 | unread state unchanged by a search | D02 §10 ("No source states that a search leaves unread state alone") | **not built**; #14 |
-| VO05 | security prompts never dismissed; sender fields behind the guard | D02 §10 | **not built**; #14, #20 |
+| VO01 | run `sammy` with no argument and read the usage line | it names exactly three sources of mail: `--store`, `--apple-mail` and `--outlook <profile>` | check (static, every platform) |
+| VO02 | the five-receipt search against classic Outlook | D02 §7 | **not observed**; `docs/verification/windows.md`, then issue #14 on a prepared Windows host |
+| VO03 | scope: one store, one folder | D02 §5 "Scope", §10 | **not observed**; `docs/verification/windows.md`; #14 |
+| VO04 | unread state unchanged by a search | D02 §10 ("No source states that a search leaves unread state alone") | **not observed**; `docs/verification/windows.md`; #14 |
+| VO05 | security prompts never dismissed; sender fields behind the guard | D02 §10 | **not observed**; `docs/verification/windows.md`; #14, #20 |
 | VO06 | the served path on Windows at all | D01 §13 L2 change 4 | **unsupported**; #48 precedes any Outlook check |
 | VO07 | new Outlook | D02 §11: `unsupported` by decision | documented; #15 |
+| VO08 | start `serve --outlook rc-profile` (configuration `OL`), on every platform where the service runs | the line `sammy: outlook unsupported on this platform`, then `sammy: serving` | check |
+| VO09 | in `OL`: `mail.search` and `mail.read` under an allowing policy; every row marked `same` in the *AM* column | `UNSUPPORTED`; the orderly stop line counts zero provider calls; each `same` row as in *AM*, on every Unix leg including macOS | check |
+| VO10 | on a target that is not Unix: `serve --outlook rc-profile` | `sammy: unsupported on this platform`, status 69, nothing created | check (with VP07) |
+| VO11 | the Outlook contract suite and stand-in tests (`provider_contract::outlook_*`, `outlook_provider`, the crate's own tests) | they pass; cited as a re-run, never as a native observation | re-run |
+| VO12 | — | the transport to Outlook is the maintainer's open decision (#79) | owner decision |
+| VO13 | — | `mail.read` for classic Outlook is **not built** (#84) | not built |
 
 ## 17. The paired device (VF)
 
@@ -395,7 +404,7 @@ rows recorded in the readiness record, and the change reverted:
 | VP | 7 | VP01 here; VP02 to VP06 from CI; VP07 a check |
 | VE | 3 | 3 |
 | VN | 13 | 4 checks (VN01 to VN04), 1 re-run, 6 not observed, 1 owner decision, 1 not built |
-| VO | 7 | 1 check; 4 not built; 1 unsupported; 1 documented |
+| VO | 13 | 4 checks (VO01, VO08 to VO10); 1 re-run, 4 not observed, 1 unsupported, 1 documented, 1 owner decision, 1 not built |
 | VF | 8 | 1 check; 7 not built |
 | VX | 3 | 3 |
 | BR | 9 | by hand |
