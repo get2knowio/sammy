@@ -237,6 +237,9 @@ cargo clippy --all-targets -- -D warnings
 `unsafe` code is forbidden crate-wide. `cargo run` alone prints the usage line;
 see [Try it](#try-it).
 
+The release verification is one command, `sh docs/verification/readiness.sh`;
+what it found is in [docs/verification/readiness.md](docs/verification/readiness.md).
+
 CI (`.github/workflows/ci.yml`) runs fmt and clippy, then clippy, tests and a
 release build on Linux, macOS and Windows, each on x86_64 and aarch64. One more
 job checks that the root workspace compiles on its minimum Rust, 1.85.

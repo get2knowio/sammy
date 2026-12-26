@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "revision": 1,
+  "profile": "local",
+  "mailboxes": [
+    { "alias": "personal-inbox", "account": "personal", "mailbox": "INBOX" }
+  ],
+  "rules": [
+    { "id": "r1-search", "operation": "mail.search", "effect": "allow", "mailboxes": ["personal-inbox"], "note": "readiness" }
+  ]
+}

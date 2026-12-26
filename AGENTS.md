@@ -57,6 +57,9 @@ OS is only checked there: keep it behind `#[cfg(target_os = ...)]` attributes
 and keep every platform building. One Linux job also runs `cargo check` on the
 declared minimum Rust (`rust-version`), which rejects syntax that stable accepts.
 
+The release verification is `sh docs/verification/readiness.sh`; its record is
+`docs/verification/readiness.md`.
+
 ## Hard rules
 
 - **Synthetic data only.** Never query a personal inbox, a real account or
