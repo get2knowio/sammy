@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/get2knowio/sammy/compare/v0.3.0...v0.4.0) (2026-12-26)
+
+
+### Features
+
+* **verification:** add the release-claims suite and readiness record (spec 010) ([#76](https://github.com/get2knowio/sammy/issues/76)) ([c4ec86e](https://github.com/get2knowio/sammy/commit/c4ec86e7bede0ff06e1c752dc433cb252d5345e1))
+
 ## [0.3.0](https://github.com/get2knowio/sammy/compare/v0.2.0...v0.3.0) (2026-12-24)
 
 
