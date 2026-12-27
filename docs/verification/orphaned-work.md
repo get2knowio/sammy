@@ -210,7 +210,6 @@ comment in `src/service.rs` that does not contain the old claim.
 - N23 to N25, and every earlier native row: no Mac.
 - The macOS-target clippy of `experiments/remote`: its TLS library builds C code.
 - The by-hand steps of spec 011's `quickstart.md` §3 and §4 on a real terminal.
-- `docs/verification/readiness.sh` for a cited run: after the commit (task T067).
 - No real MCP client (#51).
 
 ## Issues
@@ -274,7 +273,7 @@ exclusive; CG44, with CG33 to CG36, with the bytes read ahead dropped. CG13 was 
 | FR-036 | this record | met |
 | FR-037 | "Documents corrected" | met |
 | FR-038 | the prototype rows, its README, `remote.md` section 21 | met on Linux |
-| FR-039 | VA17 to VA19, VL10, VN14, `readiness.md` | partly: no readiness run is cited yet (T067) |
+| FR-039 | VA17 to VA19, VL10, VN14, `readiness.md` | pass in the readiness run on commit `83a3c51` (2026-12-27T23:05:57Z, Linux x86_64, clean tree): 95 suite tests, 186 row records, all `pass` |
 | FR-040 | N23 to N25 | met |
 | FR-041 | synthetic fixtures only | met |
 | FR-042 | #105, #106; comments on #89 and #72 | met |
