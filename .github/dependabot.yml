@@ -27,6 +27,20 @@ updates:
       cargo-minor-patch:
         update-types: [minor, patch]
 
+  # The paired-device prototype has its own workspace and lock file (spec 009).
+  - package-ecosystem: cargo
+    directory: /experiments/remote
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+      semver-major-days: 14
+    commit-message:
+      prefix: "build(deps)"
+    groups:
+      cargo-minor-patch:
+        update-types: [minor, patch]
+
   - package-ecosystem: github-actions
     directory: /
     schedule:

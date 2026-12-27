@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "revision": 1,
+  "profile": "local",
+  "mailboxes": [
+    { "alias": "personal-inbox", "account": "personal", "mailbox": "INBOX" }
+  ],
+  "rules": [
+    { "id": "no-search", "operation": "mail.search", "effect": "deny", "note": "Nothing is allowed." },
+    { "id": "no-read", "operation": "mail.read", "effect": "deny", "note": "Nothing is allowed." },
+    { "id": "never-send", "operation": "mail.send", "effect": "deny", "note": "Even if the mail app supports sending." }
+  ]
+}

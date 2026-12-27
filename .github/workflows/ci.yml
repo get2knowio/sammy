@@ -28,11 +28,15 @@ jobs:
           workspaces: |
             . -> target
             experiments/mcp -> target
+            experiments/remote -> target
       - run: cargo fmt --all -- --check
       - run: cargo clippy --all-targets --all-features --locked -- -D warnings
       # experiments/mcp is a workspace of its own, so the commands above do not see it.
       - run: cargo fmt --all --manifest-path experiments/mcp/Cargo.toml -- --check
       - run: cargo clippy --manifest-path experiments/mcp/Cargo.toml --all-targets --all-features --locked -- -D warnings
+      # experiments/remote is a workspace of its own too (spec 009): a prototype, not the product.
+      - run: cargo fmt --all --manifest-path experiments/remote/Cargo.toml -- --check
+      - run: cargo clippy --manifest-path experiments/remote/Cargo.toml --all-targets --all-features --locked -- -D warnings
 
   msrv:
     name: Minimum Rust (1.85)
@@ -40,7 +44,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # The `rust-version` of Cargo.toml; the other jobs run stable, which accepts newer syntax.
-      # experiments/mcp needs a newer Rust and is outside this workspace, so it is not checked.
+      # experiments/mcp and experiments/remote need a newer Rust and are outside this workspace, so they are not checked.
       - run: rustup toolchain install 1.85 --profile minimal
       - run: cargo +1.85 check --workspace --all-targets --locked
 
@@ -65,6 +69,7 @@ jobs:
           workspaces: |
             . -> target
             experiments/mcp -> target
+            experiments/remote -> target
       # Clippy per platform: target-gated adapter code (Apple Events, Outlook
       # COM) only compiles on its own OS, so the Linux lint job cannot see it.
       - run: cargo clippy --all-targets --all-features --locked -- -D warnings
@@ -73,3 +78,7 @@ jobs:
       # The MCP prototype (spec 003): its transcript must be reproduced on every platform.
       - run: cargo clippy --manifest-path experiments/mcp/Cargo.toml --all-targets --all-features --locked -- -D warnings
       - run: cargo test --manifest-path experiments/mcp/Cargo.toml --all-features --locked
+      # The paired-device prototype (spec 009). Its end-to-end tests need the served path, so
+      # they are compiled for Unix only; elsewhere the programs are checked to report unsupported.
+      - run: cargo clippy --manifest-path experiments/remote/Cargo.toml --all-targets --all-features --locked -- -D warnings
+      - run: cargo test --manifest-path experiments/remote/Cargo.toml --all-features --locked

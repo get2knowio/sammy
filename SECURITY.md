@@ -96,7 +96,9 @@ served path is unsupported.
 ### Where secrets and credentials live
 
 Sammy stores no credentials. It holds no mail password, token or key, and
-makes no network connection.
+makes no network connection. The prototype under `experiments/remote/` is not
+part of Sammy; it opens loopback connections and keeps keys in files, and
+nothing here covers it.
 
 - With Apple Mail, the accounts and their credentials stay in Mail and the
   macOS keychain. Access rests on the Automation consent macOS grants, which

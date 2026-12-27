@@ -1,0 +1,8 @@
+{
+  "schema": 1,
+  "bodies": [
+    { "id": "b-receipt-01", "body": "This message body is synthetic and was invented for Sammy's tests.\nBravo invented apples, one crate." },
+    { "id": "b-receipt-02", "body": "This message body is synthetic and was invented for Sammy's tests.\nBravo invented ferry crossing, one seat." },
+    { "id": "bw-receipt-01", "body": "This message body is synthetic and was invented for Sammy's tests.\nBravo invented stationery order." }
+  ]
+}
