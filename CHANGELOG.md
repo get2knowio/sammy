@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.5.0](https://github.com/get2knowio/sammy/compare/v0.4.0...v0.5.0) (2026-12-27)
+
+
+### Features
+
+* **outlook:** add read-only classic Outlook mail search (spec 008) ([#87](https://github.com/get2knowio/sammy/issues/87)) ([ef43d21](https://github.com/get2knowio/sammy/commit/ef43d21baaaae1291b98bf05aacb66852129f3d3))
+* **remote:** add an opt-in paired remote device prototype (spec 009) ([#98](https://github.com/get2knowio/sammy/issues/98)) ([e348bcf](https://github.com/get2knowio/sammy/commit/e348bcf5ce4c78368e5fb97da255ec06a2125a1e))
+
 ## [0.4.0](https://github.com/get2knowio/sammy/compare/v0.3.0...v0.4.0) (2026-12-26)
 
 
