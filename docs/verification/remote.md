@@ -9,8 +9,8 @@ A **prototype outside the product**, in `experiments/remote/`. **Federation is n
 product and is not supported.** The `sammy` program gained no code, option, command or
 dependency. The release record's federation verdict stays **`revise`**.
 
-Written by AI coding agents in a Linux container. No person ran anything, and nothing was run on a
-Mac or a Windows host. All data is synthetic; every address was loopback.
+Written by AI coding agents in a Linux container. No person ran anything. macOS and Windows were
+reached only through the hosted CI runners (section 12). All data is synthetic; every address was loopback.
 
 Labels: **observed** (a test or a command here), **design** (stated by the design, not checked),
 **documented** (taken from a source), **not observed** (with the reason).
@@ -499,7 +499,7 @@ f226e960d6030c2919b33a8c459739f37e76d7cb2618952b41244e482721cd2b
 
 - RV04, revocation while the provider is reading (above; #5).
 - The ContextForge recheck (#35).
-- Any run on macOS, Windows or Linux aarch64; the macOS cross-check of the prototype.
+- Any run on macOS, Windows or Linux aarch64 outside the hosted CI runners (section 12).
 - A real MCP client (#51, #34), a second machine, a real network.
 - **Tests were not written first.** The end-to-end tests were written after the code and were not
   seen failing before it existed; only the workspace-layout test was. Section 10 shows that the
@@ -612,7 +612,7 @@ finds nothing).
 | FR-027 to FR-031 | RG07, RD07, RD10, RG10 to RG12, RS08, RL01 to RL04, RS02 | met |
 | FR-032, FR-038 to FR-041 | this record and the documents | met |
 | FR-033 to FR-035 | section 8 | met, with RV04 not observed |
-| FR-036, FR-037 | RS07; CI edits | written; **not observed**: no CI run, no Windows host |
+| FR-036, FR-037 | RS07; CI edits | pass on both Windows CI legs; the CI edits ran on every leg (section 12) |
 
 ## 20. The next decision
 
