@@ -308,88 +308,88 @@ What the device did not rely on the gateway for, in these tests:
 
 ## 8. Results by row
 
-**Here** is this container (Linux x86_64). Every CI column reads **not yet run**: no CI run
-exists for this branch. Tests are in `experiments/remote/`. "Differs" means the test passed and
+**Here** is this container (Linux x86_64). The CI columns are from [run 52029029456](https://github.com/get2knowio/sammy/actions/runs/52029029456) on `a2433b5`, the first
+run of this branch; every job passed on its first attempt. Tests are in `experiments/remote/`. "Differs" means the test passed and
 asserts the observed behaviour, which is not the design's (section 16).
 
 | Row | Test | Here | CI Linux x86_64, aarch64 | CI macOS x86_64, aarch64 | CI Windows x86_64, aarch64 |
 | --- | --- | --- | --- | --- | --- |
-| RP01 | `pairing.rs` `rp01_…` | pass | not yet run | not yet run | not selected |
-| RP02 | `pairing.rs` `rp02_…` | pass | not yet run | not yet run | not selected |
-| RP03 | `pairing.rs` `rp03_…` | pass | not yet run | not yet run | not selected |
-| RP04 | gateway `registry.rs` `rp04_a_code_is_redeemed_once_and_expires` | pass | not yet run | not yet run | not selected |
-| RP05 | `pairing.rs` `rp05_…` | pass | not yet run | not yet run | not selected |
-| RP06, RP07 | `pairing.rs` `rp06_and_rp07_…` | pass | not yet run | not yet run | not selected |
-| RP08 | `pairing.rs` `rp08_…` | pass | not yet run | not yet run | not selected |
-| RP09 | `pairing.rs` `rp09_…` | differs (#89) | not yet run | not yet run | not selected |
-| RP10, RP12 | `pairing.rs` `rp10_and_rp12_…` | pass | not yet run | not yet run | not selected |
-| RP11 | `pairing.rs` `rp11_…` | pass | not yet run | not yet run | not selected |
-| RP13 | `pairing.rs` `rp13_…` | pass | not yet run | not yet run | not selected |
-| RP14 | `pairing.rs` `rp14_…` and both programs' unit tests | pass | not yet run | not yet run | not selected |
-| RP15 | `pairing.rs` `rp15_…` | pass | not yet run | not yet run | not selected |
-| RP16 | `pairing.rs` `rp16_…` | pass | not yet run | not yet run | not selected |
-| RQ01, RQ02 | `parity.rs` `rq01_…`, `rq02_every_search_case`, `rq01_and_rq02_through_the_sdks_client` | pass | not yet run | not yet run | not selected |
-| RQ03 | `parity.rs` `rq03_every_refusal`, `rq03_a_call_without_arguments` | pass | not yet run | not yet run | not selected |
-| RQ03 (repeated key) | `parity.rs` `rq03_a_repeated_argument_key_is_not_seen_by_the_device` | differs (#27) | not yet run | not yet run | not selected |
-| RQ04 | `parity.rs` `rq04_…` | pass | not yet run | not yet run | not selected |
-| RQ05, RQ06 | `parity.rs` `rq05_and_rq06_…` | pass | not yet run | not yet run | not selected |
-| RQ07 | `parity.rs` `rq07_…` | pass | not yet run | not yet run | not selected |
-| RQ08 | `parity.rs` `rq08_…` | pass | not yet run | not yet run | not selected |
-| RN01 | `narrowing.rs` `rn01_…` | pass | not yet run | not yet run | not selected |
-| RN02, RS04 | `narrowing.rs` `rn02_and_rs04_…` | pass | not yet run | not yet run | not selected |
-| RN03 | `narrowing.rs` `rn03_…` | pass | not yet run | not yet run | not selected |
-| RN04 | `narrowing.rs` `rn04_…` | pass | not yet run | not yet run | not selected |
-| RG01 | `hostile_gateway.rs` `rg01_…` | pass | not yet run | not yet run | not selected |
-| RG02 | `hostile_gateway.rs` `rg02_…` | pass | not yet run | not yet run | not selected |
-| RG03 | `hostile_gateway.rs` `rg03_…` | pass | not yet run | not yet run | not selected |
-| RG04 | `hostile_gateway.rs` `rg04_…` | pass | not yet run | not yet run | not selected |
-| RG05, RG06 | `hostile_gateway.rs` `rg05_and_rg06_…` | pass | not yet run | not yet run | not selected |
-| RG07 | `hostile_gateway.rs` `rg07_…` | pass | not yet run | not yet run | not selected |
-| RG08, RG11 | `hostile_gateway.rs` `rg08_and_rg11_…` | pass | not yet run | not yet run | not selected |
-| RG09 | `hostile_gateway.rs` `rg09_…` | differs (#89) | not yet run | not yet run | not selected |
-| RG10 | `hostile_gateway.rs` `rg10_…` | pass | not yet run | not yet run | not selected |
-| RG12 | `hostile_gateway.rs` `rg12_…` | pass | not yet run | not yet run | not selected |
-| RG13 | `hostile_gateway.rs` `rg13_a_cancelled_request_gets_no_answer` | differs (#89) | not yet run | not yet run | not selected |
-| RG13 (pairing gone) | `hostile_gateway.rs` `rg13_a_reply_is_not_sent_once_the_pairing_is_gone` | pass | not yet run | not yet run | not selected |
-| (paired again in the same directory) | `hostile_gateway.rs` `a_new_pairing_does_not_revive_…` | pass | not yet run | not yet run | not selected |
-| (answers not read are bounded) | `hostile_gateway.rs` `answers_that_the_gateway_does_not_read_…`, `link` unit test | pass | not yet run | not yet run | not selected |
-| (a change that is not stored) | `devices.rs` `a_change_that_is_not_stored_is_reported` | pass | not yet run | not yet run | not selected |
-| RG14 | `hostile_gateway.rs` `rg14_…` | pass | not yet run | not yet run | not selected |
-| RD01 | `devices.rs` `rd01_…` | pass | not yet run | not yet run | not selected |
-| RD02 | `devices.rs` `rd02_…` | pass | not yet run | not yet run | not selected |
-| RD03 | `devices.rs` `rd03_…` | pass | not yet run | not yet run | not selected |
-| RD04 | `devices.rs` `rd04_…` | pass | not yet run | not yet run | not selected |
-| RD05 | `devices.rs` `rd05_…` | differs (#89) | not yet run | not yet run | not selected |
-| RD06 | `devices.rs` `rd06_…` | pass | not yet run | not yet run | not selected |
-| RD07 | `devices.rs` `rd07_…` | differs (#89) | not yet run | not yet run | not selected |
-| RD08 | `devices.rs` `rd08_…` | pass | not yet run | not yet run | not selected |
-| RD09 | `devices.rs` `rd09_…` | pass | not yet run | not yet run | not selected |
-| RD10 | `devices.rs` `rd10_…` | pass | not yet run | not yet run | not selected |
-| RD11 | `devices.rs` `rd11_…` | pass | not yet run | not yet run | not selected |
-| RC01 | `cancel.rs` `rc01_…` | pass | not yet run | not yet run | not selected |
-| RC02 | `cancel.rs` `rc02_…` | differs (#89) | not yet run | not yet run | not selected |
-| RC03 | `cancel.rs` `rc03_…` | differs (#89) | not yet run | not yet run | not selected |
-| RC04 | `cancel.rs` `rc04_…` | pass | not yet run | not yet run | not selected |
-| (401 for no or a wrong credential) | `cancel.rs` `a_request_without_an_active_credential_is_401` | pass | not yet run | not yet run | not selected |
-| RV01 | `revocation.rs` `rv01_…` | pass | not yet run | not yet run | not selected |
-| RV02 | `revocation.rs` `rv02_…` | pass | not yet run | not yet run | not selected |
-| RV03 | `revocation.rs` `rv03_…` | pass | not yet run | not yet run | not selected |
+| RP01 | `pairing.rs` `rp01_…` | pass | pass | pass | not selected |
+| RP02 | `pairing.rs` `rp02_…` | pass | pass | pass | not selected |
+| RP03 | `pairing.rs` `rp03_…` | pass | pass | pass | not selected |
+| RP04 | gateway `registry.rs` `rp04_a_code_is_redeemed_once_and_expires` | pass | pass | pass | not selected |
+| RP05 | `pairing.rs` `rp05_…` | pass | pass | pass | not selected |
+| RP06, RP07 | `pairing.rs` `rp06_and_rp07_…` | pass | pass | pass | not selected |
+| RP08 | `pairing.rs` `rp08_…` | pass | pass | pass | not selected |
+| RP09 | `pairing.rs` `rp09_…` | differs (#89) | differs (#89) | differs (#89) | not selected |
+| RP10, RP12 | `pairing.rs` `rp10_and_rp12_…` | pass | pass | pass | not selected |
+| RP11 | `pairing.rs` `rp11_…` | pass | pass | pass | not selected |
+| RP13 | `pairing.rs` `rp13_…` | pass | pass | pass | not selected |
+| RP14 | `pairing.rs` `rp14_…` and both programs' unit tests | pass | pass | pass | not selected |
+| RP15 | `pairing.rs` `rp15_…` | pass | pass | pass | not selected |
+| RP16 | `pairing.rs` `rp16_…` | pass | pass | pass | not selected |
+| RQ01, RQ02 | `parity.rs` `rq01_…`, `rq02_every_search_case`, `rq01_and_rq02_through_the_sdks_client` | pass | pass | pass | not selected |
+| RQ03 | `parity.rs` `rq03_every_refusal`, `rq03_a_call_without_arguments` | pass | pass | pass | not selected |
+| RQ03 (repeated key) | `parity.rs` `rq03_a_repeated_argument_key_is_not_seen_by_the_device` | differs (#27) | differs (#27) | differs (#27) | not selected |
+| RQ04 | `parity.rs` `rq04_…` | pass | pass | pass | not selected |
+| RQ05, RQ06 | `parity.rs` `rq05_and_rq06_…` | pass | pass | pass | not selected |
+| RQ07 | `parity.rs` `rq07_…` | pass | pass | pass | not selected |
+| RQ08 | `parity.rs` `rq08_…` | pass | pass | pass | not selected |
+| RN01 | `narrowing.rs` `rn01_…` | pass | pass | pass | not selected |
+| RN02, RS04 | `narrowing.rs` `rn02_and_rs04_…` | pass | pass | pass | not selected |
+| RN03 | `narrowing.rs` `rn03_…` | pass | pass | pass | not selected |
+| RN04 | `narrowing.rs` `rn04_…` | pass | pass | pass | not selected |
+| RG01 | `hostile_gateway.rs` `rg01_…` | pass | pass | pass | not selected |
+| RG02 | `hostile_gateway.rs` `rg02_…` | pass | pass | pass | not selected |
+| RG03 | `hostile_gateway.rs` `rg03_…` | pass | pass | pass | not selected |
+| RG04 | `hostile_gateway.rs` `rg04_…` | pass | pass | pass | not selected |
+| RG05, RG06 | `hostile_gateway.rs` `rg05_and_rg06_…` | pass | pass | pass | not selected |
+| RG07 | `hostile_gateway.rs` `rg07_…` | pass | pass | pass | not selected |
+| RG08, RG11 | `hostile_gateway.rs` `rg08_and_rg11_…` | pass | pass | pass | not selected |
+| RG09 | `hostile_gateway.rs` `rg09_…` | differs (#89) | differs (#89) | differs (#89) | not selected |
+| RG10 | `hostile_gateway.rs` `rg10_…` | pass | pass | pass | not selected |
+| RG12 | `hostile_gateway.rs` `rg12_…` | pass | pass | pass | not selected |
+| RG13 | `hostile_gateway.rs` `rg13_a_cancelled_request_gets_no_answer` | differs (#89) | differs (#89) | differs (#89) | not selected |
+| RG13 (pairing gone) | `hostile_gateway.rs` `rg13_a_reply_is_not_sent_once_the_pairing_is_gone` | pass | pass | pass | not selected |
+| (paired again in the same directory) | `hostile_gateway.rs` `a_new_pairing_does_not_revive_…` | pass | pass | pass | not selected |
+| (answers not read are bounded) | `hostile_gateway.rs` `answers_that_the_gateway_does_not_read_…`, `link` unit test | pass | pass | pass | not selected |
+| (a change that is not stored) | `devices.rs` `a_change_that_is_not_stored_is_reported` | pass | pass | pass | not selected |
+| RG14 | `hostile_gateway.rs` `rg14_…` | pass | pass | pass | not selected |
+| RD01 | `devices.rs` `rd01_…` | pass | pass | pass | not selected |
+| RD02 | `devices.rs` `rd02_…` | pass | pass | pass | not selected |
+| RD03 | `devices.rs` `rd03_…` | pass | pass | pass | not selected |
+| RD04 | `devices.rs` `rd04_…` | pass | pass | pass | not selected |
+| RD05 | `devices.rs` `rd05_…` | differs (#89) | differs (#89) | differs (#89) | not selected |
+| RD06 | `devices.rs` `rd06_…` | pass | pass | pass | not selected |
+| RD07 | `devices.rs` `rd07_…` | differs (#89) | differs (#89) | differs (#89) | not selected |
+| RD08 | `devices.rs` `rd08_…` | pass | pass | pass | not selected |
+| RD09 | `devices.rs` `rd09_…` | pass | pass | pass | not selected |
+| RD10 | `devices.rs` `rd10_…` | pass | pass | pass | not selected |
+| RD11 | `devices.rs` `rd11_…` | pass | pass | pass | not selected |
+| RC01 | `cancel.rs` `rc01_…` | pass | pass | pass | not selected |
+| RC02 | `cancel.rs` `rc02_…` | differs (#89) | differs (#89) | differs (#89) | not selected |
+| RC03 | `cancel.rs` `rc03_…` | differs (#89) | differs (#89) | differs (#89) | not selected |
+| RC04 | `cancel.rs` `rc04_…` | pass | pass | pass | not selected |
+| (401 for no or a wrong credential) | `cancel.rs` `a_request_without_an_active_credential_is_401` | pass | pass | pass | not selected |
+| RV01 | `revocation.rs` `rv01_…` | pass | pass | pass | not selected |
+| RV02 | `revocation.rs` `rv02_…` | pass | pass | pass | not selected |
+| RV03 | `revocation.rs` `rv03_…` | pass | pass | pass | not selected |
 | RV04 | none | **not observed**: the in-memory provider gives no outside lever | not observed | not observed | not observed |
-| RL01 | `local_mode.rs` `rl01_…` | pass | not yet run | not yet run | not selected |
-| RL02 | `local_mode.rs` `rl02_…` | pass | not yet run | not yet run | not selected |
-| RL03 | `local_mode.rs` `rl03_…` | pass | not yet run | not yet run | not selected |
-| RL04 | `local_mode.rs` `rl04_…` | pass | not yet run | not yet run | not selected |
-| RL05 | the commands of section 13 | pass | not yet run | not yet run | not yet run |
-| RS01 | `privacy.rs` `rs01_…` | pass | not yet run | not yet run | not selected |
-| RS02 | `privacy.rs` `rs02_…` | pass | not yet run | not yet run | not selected |
-| RS03 | `structure.rs` `rs03_…` | pass | not yet run | not yet run | not selected |
-| RS05 | `structure.rs` `rs05_…` | pass | not yet run | not yet run | not selected |
-| RS10 | `structure.rs` `rs10_…` | pass | not yet run | not yet run | not selected |
-| RS11 | `structure.rs` `rs11_…` | pass | not yet run | not yet run | not selected |
-| RS06 | root `tests/workspace_layout.rs` | pass | not yet run | not yet run | not yet run |
-| RS07 | `unsupported.rs` `rs07_both_programs_do_nothing` | **not observed**: no Windows host | not yet run | not yet run | not yet run |
-| RS08 | `link` unit tests | pass | not yet run | not yet run | not yet run |
-| RS09 | root `tests/release_claims.rs`, VK13 | pass | not yet run | not yet run | not yet run |
+| RL01 | `local_mode.rs` `rl01_…` | pass | pass | pass | not selected |
+| RL02 | `local_mode.rs` `rl02_…` | pass | pass | pass | not selected |
+| RL03 | `local_mode.rs` `rl03_…` | pass | pass | pass | not selected |
+| RL04 | `local_mode.rs` `rl04_…` | pass | pass | pass | not selected |
+| RL05 | the commands of section 13 | pass | not run there (CI runs clippy and the tests only) | not run there | not run there |
+| RS01 | `privacy.rs` `rs01_…` | pass | pass | pass | not selected |
+| RS02 | `privacy.rs` `rs02_…` | pass | pass | pass | not selected |
+| RS03 | `structure.rs` `rs03_…` | pass | pass | pass | not selected |
+| RS05 | `structure.rs` `rs05_…` | pass | pass | pass | not selected |
+| RS10 | `structure.rs` `rs10_…` | pass | pass | pass | not selected |
+| RS11 | `structure.rs` `rs11_…` | pass | pass | pass | not selected |
+| RS06 | root `tests/workspace_layout.rs` | pass | pass | pass | pass |
+| RS07 | `unsupported.rs` `rs07_both_programs_do_nothing` | not selected (Unix) | not selected | not selected | pass on both legs |
+| RS08 | `link` unit tests | pass | pass | pass | pass |
+| RS09 | root `tests/release_claims.rs`, VK13 | pass | pass | pass | pass |
 
 ## 9. Parity in detail
 
@@ -479,9 +479,9 @@ a remote search equal to the local one, `allow`, `retire`, the connector stoppin
 | Platform | Clippy | Tests | Notes |
 | --- | --- | --- | --- |
 | Linux x86_64, this container | pass | 98 run, 98 passed; RS07 not selected | everything above |
-| CI Linux x86_64, aarch64 | not yet run | not yet run | |
-| CI macOS x86_64, aarch64 | not yet run (aarch64 root clippy passed here) | not yet run | the prototype has never been compiled for macOS |
-| CI Windows x86_64, aarch64 | x86_64 passed here from Linux; not yet run in CI | not yet run | the served path is unsupported (#48); both programs report unsupported (RS07). The stubs and RS07 have never been compiled or run natively |
+| CI Linux x86_64, aarch64 | pass | 98 run, 98 passed on each (root 708, `experiments/mcp` 29) | [run 52029029456](https://github.com/get2knowio/sammy/actions/runs/52029029456) on `a2433b5` |
+| CI macOS x86_64, aarch64 | pass | 98 run, 98 passed on each (root 704, `experiments/mcp` 29) | same run; the first time the prototype and its TLS library were compiled for macOS |
+| CI Windows x86_64, aarch64 | pass | 16 run, 16 passed on each: the frame code's unit tests and RS07; no end-to-end row (root 591, `experiments/mcp` 29) | same run; the served path is unsupported (#48); both programs report unsupported (RS07), now seen natively |
 
 ## 13. The product is unchanged
 
