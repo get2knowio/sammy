@@ -10,8 +10,10 @@ Every result here was obtained on the **uncommitted tree** of the branch
 - **Linux x86_64, observed here**: a waiting request closes when its caller's input ends, no read
   follows, and the audit log says `abandoned`; the script's text rules, parser and provider rows
   for its time limit pass.
-- **macOS and Windows: not yet observed** (CI has not run). The stand-in rows of the script
-  (SL03 to SL06) have run nowhere under `osascript`.
+- **macOS and Windows: observed in CI only**, [run 52186037300](https://github.com/get2knowio/sammy/actions/runs/52186037300) on `9ab706b`, every job passing on its
+  first attempt. The stand-in rows of the script (SL03 to SL06) passed under `osascript` on both
+  macOS legs, which shows that the script runner accepts the script and its clock call, and
+  nothing about Mail.
 - **Apple Mail: nothing was observed.** Nothing was run against Mail.
 
 ## Labels
@@ -51,21 +53,26 @@ All on the tree as described above, in the foreground.
 
 ## Row results
 
-"Not yet observed: CI" means the row is expected to run there and has not.
+The CI columns are from [run 52186037300](https://github.com/get2knowio/sammy/actions/runs/52186037300) on `9ab706b`: root tests 746 passed with 1 ignored on each Linux
+and macOS leg and 613 with 1 ignored on each Windows leg; `experiments/mcp` 29 on every leg;
+`experiments/remote` 98 on the Linux and macOS legs and 16 on the Windows legs. The Rust 1.85
+check and the lint job passed. The Linux legs (x86_64 and aarch64) passed every row of the
+"Linux, here" column except SL03 to SL06, which are not compiled there. A later commit changes
+records only.
 
 | Rows | Where | Linux, here | macOS CI | Windows CI |
 | --- | --- | --- | --- | --- |
-| CG01 to CG14 | `tests/abandoned.rs` | pass | not yet observed: CI | not yet observed: CI |
-| CG20 to CG22 | `tests/audit_log.rs` | pass | not yet observed: CI | not yet observed: CI |
-| CG25 | `tests/owner_console.rs` | pass | not yet observed: CI | not yet observed: CI |
-| CG30 to CG36 | `src/endpoint/mod.rs` | pass | not yet observed: CI | not selected (`cfg(unix)`) |
-| X29, CG40 to CG44 | `tests/approvals_executable.rs` | pass | not yet observed: CI | not selected (`cfg(unix)`) |
-| S01 to S07, S09 to S13 | `crates/sammy-mail-apple/tests/script.rs` | pass | not yet observed: CI | not yet observed: CI |
-| SL01 | `crates/sammy-mail-apple/src/answer.rs` | pass | not yet observed: CI | not yet observed: CI |
-| SL02 | `tests/apple_mail_provider.rs` | pass | not yet observed: CI | not yet observed: CI |
-| SL03 to SL06 | `crates/sammy-mail-apple/src/transport/system.rs` | not compiled | **not yet observed: CI** | not selected |
-| RP09, RG09, RG13, RC02, RC03, RD05, RD07 | `experiments/remote/e2e/tests/` | pass | not yet observed: CI | not selected |
-| VA17, VA18, VA19, VL10, VN14 | `tests/release_claims.rs` | pass | not yet observed: CI | not selected (`cfg(unix)`) |
+| CG01 to CG14 | `tests/abandoned.rs` | pass | pass, both legs | pass, both legs |
+| CG20 to CG22 | `tests/audit_log.rs` | pass | pass, both legs | pass, both legs |
+| CG25 | `tests/owner_console.rs` | pass | pass, both legs | pass, both legs |
+| CG30 to CG36 | `src/endpoint/mod.rs` | pass | pass, both legs | not selected (`cfg(unix)`) |
+| X29, CG40 to CG44 | `tests/approvals_executable.rs` | pass | pass, both legs | not selected (`cfg(unix)`) |
+| S01 to S07, S09 to S13 | `crates/sammy-mail-apple/tests/script.rs` | pass | pass, both legs | pass, both legs |
+| SL01 | `crates/sammy-mail-apple/src/answer.rs` | pass | pass, both legs | pass, both legs |
+| SL02 | `tests/apple_mail_provider.rs` | pass | pass, both legs | pass, both legs |
+| SL03 to SL06 | `crates/sammy-mail-apple/src/transport/system.rs` | not compiled | pass, both legs (under `osascript`, against the stand-in; never Mail) | not selected |
+| RP09, RG09, RG13, RC02, RC03, RD05, RD07 | `experiments/remote/e2e/tests/` | pass | pass, both legs | not selected |
+| VA17, VA18, VA19, VL10, VN14 | `tests/release_claims.rs` | pass | pass, both legs | not selected (`cfg(unix)`) |
 | N23 to N25 | `docs/verification/macos.md` §3 | not observed | not observed | |
 
 The SL stand-in's JavaScript was also run once under Node 22 on Linux, to catch mistakes in the
@@ -205,7 +212,7 @@ comment in `src/service.rs` that does not contain the old claim.
 
 ## Skipped checks
 
-- Everything on macOS and Windows beyond cross-target compiling: no host. CI has not run.
+- Everything on macOS and Windows outside the hosted CI runners: no host.
 - SL03 to SL06: macOS only.
 - N23 to N25, and every earlier native row: no Mac.
 - The macOS-target clippy of `experiments/remote`: its TLS library builds C code.

@@ -262,7 +262,7 @@ Amended by spec 011 (2026-12-27), the script's own time limit ([spec 011](../../
 | S01 amended, S12, S13, and the added forbidden additions | `tests/script.rs` | observed, Linux |
 | SL01 | `answer.rs` | observed, Linux |
 | SL02 | `tests/apple_mail_provider.rs` | observed, Linux |
-| SL03 to SL06 | `transport/system.rs` | **not yet observed: CI** (they compile under the macOS cross lint; the stand-in only, never Mail) |
+| SL03 to SL06 | `transport/system.rs` | observed in CI on macOS x86_64 and aarch64, [run 52186037300](https://github.com/get2knowio/sammy/actions/runs/52186037300) on `9ab706b` (under `osascript`, the stand-in only, never Mail) |
 | N23 to N25 | §3 | not observed |
 
 What the limit bounds, and what it does not:

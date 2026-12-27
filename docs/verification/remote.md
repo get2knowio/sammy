@@ -636,7 +636,8 @@ caller's input has ended (#89), and the seven rows that differed now assert that
 
 **Observed here (Linux x86_64), 2026-12-27**, on the uncommitted tree of spec 011:
 `cargo test --manifest-path experiments/remote/Cargo.toml --all-features --locked` passed 98 of
-98 in each of three runs. **CI: not yet observed**, on any leg.
+98 in each of three runs. **CI**: [run 52186037300](https://github.com/get2knowio/sammy/actions/runs/52186037300) on `9ab706b` passed 98 on each Linux and macOS leg and 16
+on each Windows leg, where no end-to-end row is selected.
 
 | Row | What the test asserts now | Here |
 | --- | --- | --- |

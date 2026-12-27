@@ -245,8 +245,8 @@ a caller that stays connected). No task files them again.
 **Purpose**: the two observations that need a clean commit and CI. The implementer does not do these.
 
 - [X] T067 On the clean commit that holds the change, run `sh docs/verification/readiness.sh`; replace "no readiness run cited yet" in `docs/verification/readiness.md` with the run (commit, date, host) and the new rows' results; replace `docs/verification/readiness-transcript.txt` only if the reference scenario's lines changed (D24)
-- [ ] T068 After the pull request's checks have run, record the per-platform results in `docs/verification/orphaned-work.md`, `docs/verification/remote.md` and `docs/verification/macos.md`, by leg and with the run's number: the six test legs and the Rust 1.85 check; X29 and CG40 to CG44 on the macOS legs; SL03 to SL06 on the macOS legs (stand-in only); the Windows legs' in-process rows. A leg that did not run a row says "not selected", never "pass"
-- [ ] T069 If SL03 to SL06 fail on the macOS legs because the script runner rejects the script, record it as an observation, do not weaken a rule, and decide with the maintainer (plan.md, Risks)
+- [X] T068 After the pull request's checks have run, record the per-platform results in `docs/verification/orphaned-work.md`, `docs/verification/remote.md` and `docs/verification/macos.md`, by leg and with the run's number: the six test legs and the Rust 1.85 check; X29 and CG40 to CG44 on the macOS legs; SL03 to SL06 on the macOS legs (stand-in only); the Windows legs' in-process rows. A leg that did not run a row says "not selected", never "pass"
+- [X] T069 (not needed: SL03 to SL06 passed on both macOS legs) If SL03 to SL06 fail on the macOS legs because the script runner rejects the script, record it as an observation, do not weaken a rule, and decide with the maintainer (plan.md, Risks)
 
 - [X] T070 Review the uncommitted tree; fix what is found, with tests (CG13, CG14, CG36, CG44), and record it in `docs/verification/orphaned-work.md`, "Review"
 
