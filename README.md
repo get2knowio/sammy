@@ -143,6 +143,11 @@ HTTP at the gateway and a separate authenticated outbound connection initiated
 by the device. The laptop needs no public listening port, and local work should
 continue when the gateway is down.
 
+A prototype of the federated path exists outside the program, in
+[`experiments/remote/`](experiments/remote/README.md), on synthetic data and
+loopback only ([evidence](docs/verification/remote.md)); it is not a supported
+path.
+
 **Four separate checks** determine what a caller can do:
 
 1. The adapter must support the operation.
@@ -229,7 +234,7 @@ leaves its evidence in the checkout for the next one to read.
 | 06 | Add local approvals, revocation and audit | Owner approval interface, audit log, concurrency tests |
 | 07 | Implement macOS mail search (after 05) | macOS provider, `docs/verification/macos.md` |
 | 08 | Implement Windows mail search (after 05) | Windows provider (built, unverified), `docs/verification/windows.md` |
-| 09 | Prototype a paired remote device (after 06, if the trust model supports it) | Opt-in gateway and device prototype |
+| 09 | Prototype a paired remote device (after 06, if the trust model supports it) | Opt-in gateway and device prototype; prototype: `experiments/remote/`, `docs/verification/remote.md` |
 | 10 | Verify the release claims against the actual evidence | `docs/verification/readiness.md`, regression suite |
 
 Rules that hold for every step: use synthetic data only, never query a

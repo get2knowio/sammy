@@ -63,6 +63,8 @@ fn ci_checks_the_declared_minimum_rust() -> Result<(), String> {
 #[test]
 fn the_experiment_stays_outside_the_workspace() -> Result<(), String> {
     let manifest = manifest()?;
-    assert!(array(&manifest, "exclude")?.contains(&"experiments/mcp".to_owned()));
+    let excluded = array(&manifest, "exclude")?;
+    assert!(excluded.contains(&"experiments/mcp".to_owned()));
+    assert!(excluded.contains(&"experiments/remote".to_owned()));
     Ok(())
 }

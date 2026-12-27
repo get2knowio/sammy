@@ -5,8 +5,8 @@
 resolver = "3"
 members = [".", "crates/sammy-core", "crates/sammy-mail-memory", "crates/sammy-mail-apple", "crates/sammy-mail-outlook"]
 default-members = [".", "crates/sammy-core", "crates/sammy-mail-memory", "crates/sammy-mail-apple", "crates/sammy-mail-outlook"]
-# experiments/mcp is a workspace of its own (spec 003).
-exclude = ["experiments/mcp"]
+# experiments/mcp (spec 003) and experiments/remote (spec 009) are workspaces of their own.
+exclude = ["experiments/mcp", "experiments/remote"]
 
 [workspace.package]
 # release-please rewrites the next line; keep its trailing marker.

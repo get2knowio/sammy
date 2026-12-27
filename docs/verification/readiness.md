@@ -1,7 +1,7 @@
 # Release claims: readiness record
 
 **Feature**: `specs/010-release-verification` (prompt SP-010), updated by
-`specs/008-windows-mail-search` | **Date**: 2026-12-26 (UTC) |
+`specs/008-windows-mail-search`; wording about the prototype added by `specs/009-paired-remote-device` without a new run (section 26, D24) | **Date**: 2026-12-26 (UTC) |
 **Branch**: `008-windows-mail-search` | **Product verified**: commit `78c6150`, the first
 commit of the branch, over `a194101` (version 0.4.0)
 
@@ -114,7 +114,7 @@ Running as uid 0 means file mode bits were observed and no refusal between accou
 | Spec 006 (approvals, `mail.read`, revocation, audit) | present; `approvals.md` |
 | Spec 007 (Apple Mail) | present; native support unverified (`macos.md`) |
 | Spec 008 (classic Outlook) | present; native support unverified (`windows.md`) |
-| Spec 009 (paired remote device) | **not built** |
+| Spec 009 (paired remote device) | **not built** in the product; a prototype outside it, `experiments/remote/` (`docs/verification/remote.md`) |
 
 ## 5. How it was verified
 
@@ -197,7 +197,8 @@ New Outlook: excluded by decision 02 section 11 (documented; #15). No verdict.
 ### Federation: **revise** (rule 3)
 
 Not built. VF01 observed that the program has no command for it. No release may claim it. Next
-test: SP-009 on synthetic data (#5, #8, #35).
+test: SP-009 on synthetic data (#5, #8, #35). A prototype outside the product exists (spec 009).
+Its tests are evidence about the prototype, not about the program this record verifies.
 
 ## 8. Blocking conditions
 
@@ -499,13 +500,13 @@ was shown to fail on its own assertion (section 20).
 | Row | What | Claim | Class | `I` | `R` | `CI` | Note |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | VF01 | run `sammy` with no argument and read the usage line |  |  | pass |  | pass: Linux, macOS, Windows |  |
-| VF02 | the same fixture query locally and through a gateway |  |  | not built |  | not observed | next test: SP-009 |
-| VF03 | a gateway cannot override a local denial |  |  | not built |  | not observed | next test: SP-009 |
-| VF04 | a replayed, expired or repeated request is refused |  |  | not built |  | not observed | next test: SP-009 |
-| VF05 | revocation on the device during a remote call |  |  | not built |  | not observed | next test: SP-009, #5 |
-| VF06 | a second device, a retired pairing: no cross-device result |  |  | not built |  | not observed | next test: SP-009 |
-| VF07 | local mode works with the gateway down |  |  | not built |  | not observed | next test: SP-009; local mode working today is **not** reported as a pass |
-| VF08 | the device verifies the remote caller |  |  | not built |  | not observed | next test: #8, #35 |
+| VF02 | the same fixture query locally and through a gateway |  |  | not built |  | not observed | **not built** in the product. Prototype only: `remote.md`, rows RQ01 to RQ06 |
+| VF03 | a gateway cannot override a local denial |  |  | not built |  | not observed | **not built** in the product. Prototype only: `remote.md`, rows RG01 to RG04, RN02 |
+| VF04 | a replayed, expired or repeated request is refused |  |  | not built |  | not observed | **not built** in the product. Prototype only: `remote.md`, rows RG06 to RG09, RD10 |
+| VF05 | revocation on the device during a remote call |  |  | not built |  | not observed | **not built** in the product. Prototype only: `remote.md`, rows RV01, RV02 (RV04 not observed); #5 |
+| VF06 | a second device, a retired pairing: no cross-device result |  |  | not built |  | not observed | **not built** in the product. Prototype only: `remote.md`, rows RD01 to RD05 |
+| VF07 | local mode works with the gateway down |  |  | not built |  | not observed | **not built** in the product. Prototype only: `remote.md`, rows RL01 to RL04; local mode working today is **not** reported as a pass |
+| VF08 | the device verifies the remote caller |  |  | not built |  | not observed | next test: #8, #35; the prototype keeps one shared profile |
 
 ### Checks shown able to fail (VX, BR)
 
@@ -863,7 +864,7 @@ Proposed for the maintainer to file (no open issue was found to cover them):
 | G7 | every native Apple Mail row | the `macos.md` native checklist on a prepared Mac, after #65 and #66 | #13, #19, #66 |
 | G8 | Apple Mail `mail.read`: not built | once built: VA01–VA05 and VK01 against a synthetic profile on a prepared Mac | #70 |
 | G9 | classic Outlook: built, natively unverified | the `windows.md` checklist on a prepared Windows host; #48 before the served path | #14, #48 |
-| G10 | federation: not built | SP-009 on synthetic data and a private test network | #5, #8, #35 |
+| G10 | federation: not built in the product; a prototype was observed (spec 009) | the maintainer's ruling on F1 and the remote path | #5, #8, #35 |
 | G11 | a read rule cannot be scoped to a mailbox | maintainer's decision | #40, #39, NI-2 |
 | G12 | no network connection, beyond the sources (VC05), samples (VC09) and one trace by hand | the suite under a system-call trace in CI | NI-5 |
 | G13 | closed: the cited run is on commit `78c6150`, which is in this branch's history | | |
@@ -909,6 +910,7 @@ differ from the design as follows.
 | D21 | the entry command warns of a dirty tree, fails if the tree changed during the run or no row was recorded, and writes `counts.txt` | by the review | a run on a dirty tree said so only in `environment.txt` |
 | D22 | `commands.tsv` is quoted without its seconds, and `environment.txt` without its `commit` line | by the review | a commit or a number of the run is in one table only |
 | D23 | VC05 lists one more locked package, `sammy-mail-outlook`, and allows a second file that starts a program, that crate's `runner.rs`; it now also holds the program paths in the sources to `osascript`'s and Windows PowerShell's | spec 008 | the new provider; the suite failed until the row named them |
+| D24 | wording about spec 009's prototype was added to sections 4, 7, 10 and 24 without a new run | spec 009 | the product's tree is unchanged (`remote.md` section 13), so the cited run still describes it; no outcome changed |
 
 ## 27. Changed files
 

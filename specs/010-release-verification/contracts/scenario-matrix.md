@@ -352,12 +352,12 @@ Amended by spec 008 (`specs/008-windows-mail-search/contracts/service-selection.
 | ID | Do | Expect | State |
 | --- | --- | --- | --- |
 | VF01 | run `sammy` with no argument and read the usage line | it names the commands `serve`, `bridge` and `owner` and no other | check (static, every platform): pins "not built" |
-| VF02 | the same fixture query locally and through a gateway | identical permitted fields | **not built**; next test: SP-009 |
-| VF03 | a gateway cannot override a local denial | D01 §12(d) | **not built**; SP-009 |
-| VF04 | a replayed, expired or repeated request is refused | D01 §13 F1 change 4 | **not built**; SP-009 |
-| VF05 | revocation on the device during a remote call | D01 §10(d) F1 | **not built**; SP-009, #5 |
-| VF06 | a second device, a retired pairing: no cross-device result | SP-009 | **not built**; SP-009 |
-| VF07 | local mode works with the gateway down | constitution "Federation is opt-in" | **not built** remotely; locally trivially true today because no gateway exists, which is **not** reported as a pass |
+| VF02 | the same fixture query locally and through a gateway | identical permitted fields | **not built** in the product; observed for a prototype outside it (spec 009) |
+| VF03 | a gateway cannot override a local denial | D01 §12(d) | **not built** in the product; observed for a prototype outside it (spec 009) |
+| VF04 | a replayed, expired or repeated request is refused | D01 §13 F1 change 4 | **not built** in the product; observed for a prototype outside it (spec 009) |
+| VF05 | revocation on the device during a remote call | D01 §10(d) F1 | **not built** in the product; observed for a prototype outside it (spec 009) |
+| VF06 | a second device, a retired pairing: no cross-device result | SP-009 | **not built** in the product; observed for a prototype outside it (spec 009) |
+| VF07 | local mode works with the gateway down | constitution "Federation is opt-in" | **not built** in the product; observed for a prototype outside it (spec 009) |
 | VF08 | the device verifies the remote caller | D01 §13 F1 | **not built**; #8, #35 |
 
 ## 18. Checks shown able to fail (VX, BR)

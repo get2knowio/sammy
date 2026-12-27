@@ -41,7 +41,7 @@ A table or sentence of the record never merges two classes.
 | **L** local synthetic use | the fake provider, synthetic fixtures | Linux x86_64, Linux aarch64, macOS aarch64, macOS x86_64; Windows separately | VC, VD, VS, VA, VR, VL, VI, VU, VT, VK, VM, VB, VE, VP |
 | **AM** Apple Mail | `--apple-mail` | macOS | VN, and the rows marked `same`, `uns`, `list` |
 | **OL** classic Outlook | `--outlook <profile>` (spec 008) | Windows | VO |
-| **FED** federation | none | any | VF |
+| **FED** federation | none in the product (a prototype outside it, spec 009, is not counted) | any | VF |
 
 Rows listed under L that do **not** belong to it: VM05 (a native mailbox: it belongs to AM, and
 to OL once built); VR08, VB07, VB08 and VB09 (disclaimed claims: residual risks and gaps, §5).

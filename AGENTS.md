@@ -21,6 +21,8 @@ Outlook adapter for `mail.search` (`serve --outlook <profile>`) is built and
 (`docs/verification/windows.md`). Windows is unsupported for the served path
 (#48), so no agent can reach Outlook through Sammy. No real MCP
 client has been run against it, and the design is still being validated.
+Federation is not built: a prototype gateway and device connector live in
+`experiments/remote/` and are not part of the program.
 
 ## Layout
 
@@ -47,7 +49,9 @@ The repository is a Cargo workspace whose root is also the `sammy` package.
 - `docs/decisions/`, `docs/verification/`: decisions and evidence.
 - `experiments/`: prototypes, each with its own workspace. Its independent probe
   also checks the built `sammy` against
-  `experiments/mcp/transcripts/sammy-local.txt`.
+  `experiments/mcp/transcripts/sammy-local.txt`. `experiments/remote/` is the
+  paired-device prototype (spec 009): it starts `sammy bridge` and binds
+  loopback only.
 
 ## Commands
 
@@ -56,6 +60,10 @@ cargo build
 cargo test --all-features --locked
 cargo fmt --all -- --check
 cargo clippy --all-targets --all-features --locked -- -D warnings
+# the paired-device prototype, a workspace of its own:
+cargo fmt --all --manifest-path experiments/remote/Cargo.toml -- --check
+cargo clippy --manifest-path experiments/remote/Cargo.toml --all-targets --all-features --locked -- -D warnings
+cargo test --manifest-path experiments/remote/Cargo.toml --all-features --locked
 ```
 
 Run from the root, these commands cover all five packages (`default-members` in
