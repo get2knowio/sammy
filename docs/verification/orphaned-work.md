@@ -144,7 +144,7 @@ and the bridge would have to parse the protocol, which its contract forbids.
 | --- | --- |
 | S12, S13 (Linux, here) | a check stands before each of the ten requests; the number is the runner's 30 s deadline |
 | SL01, SL02 (Linux, here) | `error timed-out` is parsed, and told as `unavailable`; one call |
-| SL03 to SL06 (macOS only) | **not yet observed** |
+| SL03 to SL06 (macOS CI legs, run 52186037300) | under `osascript` and against the stand-in, the script ends by itself after its limit and asks nothing more |
 | Anything about Mail | **not shown** |
 
 | Situation | Bound by this feature |
