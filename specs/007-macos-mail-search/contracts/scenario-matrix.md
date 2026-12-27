@@ -110,6 +110,8 @@ test inside `crates/sammy-mail-apple/src/` (everywhere).
 | S09 | Every name that is not a member is on the list of the script's own names, its keywords, `String`, `Math` and, in the entry, `Application` |
 | S10 | What is reached from `mail`, `boxes`, `box` and `messages` is exactly the thirteen chains of the contract, in order |
 | S11 | The script equals the text of apple-mail-provider.md §3.1 and §3.2 and of `docs/verification/macos.md` |
+| S12 | Amended by spec 011 (2026-12-27): every request of Mail is checked against the limit: the start is noted in `main`, and `late(started, limit)` stands before the first of the ten requests and between every two |
+| S13 | Amended by spec 011 (2026-12-27): the one number over 5,000 is the entry's, `DEADLINE` in milliseconds; `Date` occurs only as `Date.now()`. S02 now allows an eighth language member, `now`. The rows SL01 to SL06 of [spec 011's matrix](../../011-no-orphaned-work/contracts/scenario-matrix.md) test the limit itself |
 
 ## 5. The transport (`crates/sammy-mail-apple/src/transport/`, unit)
 

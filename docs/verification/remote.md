@@ -606,9 +606,9 @@ finds nothing).
 | FR-011 to FR-014 | RP01 to RP05, RP13 to RP15 | met; OS permission "not reported" |
 | FR-015, FR-016 | RD04, RD05, RP07, RP12, RP15, RP16 | met |
 | FR-017 to FR-023 | RS01, RP05 to RP07, RD01 to RD03, RQ08, RP13, RG03, RG05 to RG08 | met |
-| FR-024 | RG09, RG13, RD05, RD07 | **partly**: no result is sent; the service's waiting call is not stopped (#89) |
+| FR-024 | RG09, RG13, RD05, RD07 | **partly**: no result is sent; the service's waiting call is not stopped (#89). *Amended by spec 011 (2026-12-27): met on Linux here; see section 21* |
 | FR-025 | RD06, RD10, RD11, RC03, RC04 | met |
-| FR-026 | RC01, RC02 | met on the link; no effect on the waiting request (#89) |
+| FR-026 | RC01, RC02 | met on the link; no effect on the waiting request (#89). *Amended by spec 011 (2026-12-27): the waiting request is closed, on Linux here; see section 21* |
 | FR-027 to FR-031 | RG07, RD07, RD10, RG10 to RG12, RS08, RL01 to RL04, RS02 | met |
 | FR-032, FR-038 to FR-041 | this record and the documents | met |
 | FR-033 to FR-035 | section 8 | met, with RV04 not observed |
@@ -627,3 +627,28 @@ For the maintainer (#95, #96):
 4. Who operates a gateway: the owner or a third party?
 
 And before any remote path: whether #89 is fixed in the service.
+
+## 21. Amended by spec 011 (2026-12-27)
+
+The results above are those of 2026-12-26 and stay as they were observed. [Spec
+011](../../specs/011-no-orphaned-work/) then made the service close a waiting request whose
+caller's input has ended (#89), and the seven rows that differed now assert that.
+
+**Observed here (Linux x86_64), 2026-12-27**, on the uncommitted tree of spec 011:
+`cargo test --manifest-path experiments/remote/Cargo.toml --all-features --locked` passed 98 of
+98 in each of three runs. **CI: not yet observed**, on any leg.
+
+| Row | What the test asserts now | Here |
+| --- | --- | --- |
+| RP09 | after each hostile frame the request closes with `caller_gone`; `approve` is `not_pending`; `provider_calls=0` | pass |
+| RG09 | the same, after the request's time runs out | pass |
+| RG13 (`rg13_a_cancelled_request_gets_no_answer`) | the same, after a cancel | pass |
+| RD05 | the same, after retirement at the gateway | pass |
+| RD07 | the same, after the connector is killed; only the new search is served | pass |
+| RC02 | the same, after the caller leaves; only the later search is served | pass |
+| RC03 | the same, after the gateway's deadline | pass |
+
+`rg13_a_reply_is_not_sent_once_the_pairing_is_gone` is unchanged: no cancel arrives, the
+connector's connection to the service stays open, so the approved read is made and the reply is
+discarded. Blocker 14 of section 15 and the first deviation of section 16 are settled for the
+rows above; the repeated argument key (#27) is not.

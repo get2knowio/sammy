@@ -151,8 +151,9 @@ Linux and macOS; AM Apple Mail; W Windows; S a static check on every platform.
 | C38 | The owner's command on a real terminal is checked by hand only | `approvals.md` "Limits" | #60 | disclaimed | | gap G3; VB09 | |
 | C39 | The owner sees a message's sender and subject before answering, and a caller learns whether an identifier resolves | `approvals.md` "Limits" | 006 `owner-interface.md` §7 | disclaimed | | VA10, VT07; residual risk RR6 | F |
 | C40 | A read rule covers every mailbox the policy binds | 006 `mail-read.md` §2 | spec 004 | documented behaviour | | VA13; residual risk RR7 | F |
+| C41 | A request whose caller has gone is closed: it leaves the owner's list, a later answer is `not_pending`, nothing is read, and the audit record says `abandoned` | spec 011 FR-001 to FR-012 (added by spec 011, 2026-12-27) | 006 `owner-interface.md` §7 | asserted | | VA17, VA18, VA19, VL10; residual risk RR10 | D, A |
 
-Counts: 40 claims; 27 asserted, 4 status, 8 disclaimed, 1 documented behaviour. Two asserted claims
+Counts: 40 claims (41 and 28 asserted with C41, *added by spec 011, 2026-12-27*); 27 asserted, 4 status, 8 disclaimed, 1 documented behaviour. Two asserted claims
 (C11, C16) cannot be observed from outside the program; see R6.
 
 ## Decisions

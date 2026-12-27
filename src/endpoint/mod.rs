@@ -29,7 +29,7 @@
 
 use std::ffi::OsString;
 use std::fmt;
-use std::io::{self, BufRead, BufReader, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -41,7 +41,7 @@ use sammy_core::{Caller, MailProvider, Policy, VerifiedCaller};
 use crate::control::{self, Session};
 use crate::diag;
 use crate::mcp::{MAX_LINE_BYTES, Server};
-use crate::service::{CallerTag, Host, Service};
+use crate::service::{CallerTag, Host, Presence, Service};
 
 #[cfg(unix)]
 mod unix;
@@ -179,10 +179,11 @@ fn connection<P: MailProvider, H: Host>(stream: &Stream, service: &Service<P, H>
     // through the endpoint whose restriction was checked.
     let caller = Caller::Verified(VerifiedCaller::local_endpoint());
     let server = Server::new(service.caller_port(), tag);
-    let mut reader = BufReader::new(stream);
+    let mut reader = Incoming::new(stream);
     let mut writer = stream;
     while let Ok(Some(line)) = read_line(&mut reader) {
-        let reply = server.handle_line(&caller, &line);
+        // The same reader says whether the caller is still there while the call waits.
+        let reply = server.handle_line_watching(&caller, &line, &mut reader);
         let written = match reply.line {
             Some(mut line) => {
                 line.push('\n');
@@ -196,6 +197,126 @@ fn connection<P: MailProvider, H: Host>(stream: &Stream, service: &Service<P, H>
         if written.is_err() {
             break;
         }
+    }
+}
+
+/// The most bytes a connection reads ahead of the line it is answering, to see whether its
+/// caller's input has ended. With more than this unread it looks no further: a departure is then
+/// not noticed, by the check after an approval either, and an approved message is read.
+pub const LOOKAHEAD_BYTES: usize = 65_536;
+
+/// The bytes asked for by one read of a connection.
+const CHUNK: usize = 8192;
+
+/// One connection's input: its stream and the bytes read ahead of the line being answered. It
+/// hands them out in the order sent, and is the connection's [`Presence`]: the caller is gone
+/// once a read has found the end of input or has failed. Only the thread that serves the
+/// connection holds it, so the non-blocking look is seen by no other. It prints nothing.
+struct Incoming<'s> {
+    stream: &'s Stream,
+    held: Vec<u8>,
+    /// The bytes of `held` already handed out.
+    taken: usize,
+    ended: bool,
+    /// The failure that ended the input, given to the reader once `held` is used up.
+    failed: Option<io::ErrorKind>,
+}
+
+impl<'s> Incoming<'s> {
+    fn new(stream: &'s Stream) -> Self {
+        Self {
+            stream,
+            held: Vec::new(),
+            taken: 0,
+            ended: false,
+            failed: None,
+        }
+    }
+
+    fn unread(&self) -> usize {
+        self.held.len() - self.taken
+    }
+
+    /// One read of the stream into `held`; the end and a failure are remembered. `Err` also
+    /// for a read that found nothing to take now, which ends nothing.
+    fn take_in(&mut self) -> io::Result<()> {
+        self.held.drain(..self.taken);
+        self.taken = 0;
+        let mut chunk = [0; CHUNK];
+        let mut stream = self.stream;
+        match stream.read(&mut chunk) {
+            Ok(0) => self.ended = true,
+            Ok(read) => self.held.extend_from_slice(&chunk[..read]),
+            Err(error) => {
+                if !matches!(
+                    error.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
+                ) {
+                    self.ended = true;
+                    self.failed = Some(error.kind());
+                }
+                return Err(error);
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Read for Incoming<'_> {
+    fn read(&mut self, into: &mut [u8]) -> io::Result<usize> {
+        let available = self.fill_buf()?;
+        let read = available.len().min(into.len());
+        into[..read].copy_from_slice(&available[..read]);
+        self.consume(read);
+        Ok(read)
+    }
+}
+
+impl BufRead for Incoming<'_> {
+    fn fill_buf(&mut self) -> io::Result<&[u8]> {
+        if self.unread() == 0 {
+            if !self.ended {
+                self.take_in()?;
+            } else if let Some(kind) = self.failed {
+                return Err(kind.into());
+            }
+        }
+        Ok(&self.held[self.taken..])
+    }
+
+    fn consume(&mut self, used: usize) {
+        self.taken = self.held.len().min(self.taken + used);
+    }
+}
+
+impl Presence for Incoming<'_> {
+    /// Reads what is there now, without waiting, up to the bound; true once the end is seen.
+    fn gone(&mut self) -> bool {
+        if self.ended {
+            return true;
+        }
+        if self.unread() > LOOKAHEAD_BYTES {
+            return false;
+        }
+        // A connection that cannot be looked at has failed: whether anybody waits is not known,
+        // so nothing is read for its caller.
+        if self.stream.set_nonblocking(true).is_err() {
+            self.ended = true;
+            return true;
+        }
+        while !self.ended && self.unread() <= LOOKAHEAD_BYTES {
+            match self.take_in() {
+                Ok(()) => {}
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                Err(_) => break,
+            }
+        }
+        // A connection that cannot be made to block again cannot be served: nothing is read for
+        // its caller.
+        if self.stream.set_nonblocking(false).is_err() {
+            self.ended = true;
+        }
+        self.ended
     }
 }
 
@@ -354,5 +475,168 @@ mod tests {
         let lengths: Vec<usize> = lines.iter().map(Vec::len).collect();
         assert_eq!(lengths, [MAX_LINE_BYTES + 1, 4, 0, 4]);
         assert_eq!(lines.last().map(Vec::as_slice), Some(&b"last"[..]));
+    }
+
+    /// The connection's reader over a pair of connected sockets (spec 011, rows CG30 to CG35).
+    #[cfg(unix)]
+    mod incoming {
+        use std::io::{BufRead, BufReader, Write};
+        use std::net::Shutdown;
+        use std::os::unix::net::UnixStream;
+        use std::thread;
+        use std::time::{Duration, Instant};
+
+        use super::super::{Incoming, LOOKAHEAD_BYTES, read_line};
+        use crate::mcp::MAX_LINE_BYTES;
+        use crate::service::Presence;
+
+        /// Only a guard against a hang.
+        const PATIENCE: Duration = Duration::from_secs(30);
+
+        fn pair() -> (UnixStream, UnixStream) {
+            let (service, peer) = UnixStream::pair().expect("a pair");
+            service
+                .set_read_timeout(Some(PATIENCE))
+                .expect("a guard against a hang");
+            (service, peer)
+        }
+
+        fn next(reader: &mut Incoming<'_>) -> Option<String> {
+            read_line(reader)
+                .expect("read")
+                .map(|line| String::from_utf8(line).expect("text"))
+        }
+
+        #[test]
+        fn cg30_the_end_is_seen() {
+            let (service, peer) = pair();
+            let mut reader = Incoming::new(&service);
+            drop(peer);
+            assert!(reader.gone());
+            assert!(reader.gone());
+            assert_eq!(next(&mut reader), None);
+            assert!(reader.gone());
+        }
+
+        #[test]
+        fn cg31_a_half_closed_peer() {
+            let (service, peer) = pair();
+            let mut reader = Incoming::new(&service);
+            peer.shutdown(Shutdown::Write).expect("shut down");
+            assert!(reader.gone());
+            (&service).write_all(b"denied\n").expect("written");
+            let mut reply = String::new();
+            BufReader::new(&peer).read_line(&mut reply).expect("read");
+            assert_eq!(reply, "denied\n");
+        }
+
+        #[test]
+        fn cg32_a_silent_peer() {
+            let (service, mut peer) = pair();
+            let mut reader = Incoming::new(&service);
+            let asked = Instant::now();
+            assert!(!reader.gone());
+            assert!(asked.elapsed() < Duration::from_secs(5));
+            // Blocking again: a read waits for what comes later.
+            let later = thread::spawn(move || {
+                thread::sleep(Duration::from_millis(100));
+                peer.write_all(b"later\n").expect("written");
+                peer
+            });
+            assert_eq!(next(&mut reader).as_deref(), Some("later"));
+            drop(later.join().expect("the peer"));
+        }
+
+        #[test]
+        fn cg33_nothing_is_lost() {
+            let (service, mut peer) = pair();
+            let mut reader = Incoming::new(&service);
+            peer.write_all(b"one\ntwo\nthree\nfo").expect("written");
+            assert!(!reader.gone());
+            assert_eq!(next(&mut reader).as_deref(), Some("one"));
+            peer.write_all(b"ur\n").expect("written");
+            drop(peer);
+            assert!(reader.gone());
+            for line in ["two", "three", "four"] {
+                assert_eq!(next(&mut reader).as_deref(), Some(line));
+            }
+            assert_eq!(next(&mut reader), None);
+        }
+
+        #[test]
+        fn cg34_the_look_ahead_bound() {
+            let (service, mut peer) = pair();
+            let mut reader = Incoming::new(&service);
+            let lines = (LOOKAHEAD_BYTES + 20_000) / 100;
+            // On a thread of its own: a socket holds less than this.
+            let sending = thread::spawn(move || {
+                let line = [&[b'a'; 99][..], b"\n"].concat();
+                for _ in 0..lines {
+                    peer.write_all(&line).expect("written");
+                }
+            });
+            let started = Instant::now();
+            while reader.unread() <= LOOKAHEAD_BYTES {
+                assert!(!reader.gone());
+                assert!(started.elapsed() < PATIENCE);
+            }
+            assert!(!reader.gone());
+            assert!(
+                reader.unread() <= LOOKAHEAD_BYTES + 8192,
+                "{}",
+                reader.unread()
+            );
+            for _ in 0..lines {
+                assert_eq!(next(&mut reader).map(|line| line.len()), Some(99));
+            }
+            sending.join().expect("all was sent");
+            assert!(reader.gone());
+            assert_eq!(next(&mut reader), None);
+        }
+
+        #[test]
+        fn cg36_the_bound_itself() {
+            for (sent, seen) in [(LOOKAHEAD_BYTES, true), (LOOKAHEAD_BYTES + 1, false)] {
+                let (service, mut peer) = pair();
+                let mut reader = Incoming::new(&service);
+                // The peer sends all of it, no line feed among it, and closes.
+                let sending = thread::spawn(move || {
+                    peer.write_all(&vec![b'a'; sent]).expect("written");
+                });
+                let started = Instant::now();
+                while reader.unread() < sent {
+                    reader.gone();
+                    assert!(started.elapsed() < PATIENCE);
+                }
+                sending.join().expect("all was sent");
+                assert_eq!(reader.gone(), seen, "{sent}");
+                assert_eq!(next(&mut reader).map(|line| line.len()), Some(sent));
+                assert!(reader.gone());
+            }
+        }
+
+        #[test]
+        fn cg35_the_line_bound_survives() {
+            let (service, mut peer) = pair();
+            let mut reader = Incoming::new(&service);
+            let sending = thread::spawn(move || {
+                let mut input = vec![b'a'; MAX_LINE_BYTES + 500];
+                input.extend_from_slice(b"\nnext\n\nlast");
+                peer.write_all(&input).expect("written");
+            });
+            let mut lengths = Vec::new();
+            let mut last = None;
+            loop {
+                reader.gone();
+                let Some(line) = next(&mut reader) else {
+                    break;
+                };
+                lengths.push(line.len());
+                last = Some(line);
+            }
+            sending.join().expect("all was sent");
+            assert_eq!(lengths, [MAX_LINE_BYTES + 1, 4, 0, 4]);
+            assert_eq!(last.as_deref(), Some("last"));
+        }
     }
 }

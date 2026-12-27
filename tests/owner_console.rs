@@ -666,6 +666,20 @@ fn oc14_a_service_that_misbehaves() {
     );
 }
 
+/// CG25, spec 011: the sixth reason of a `closed` line; anything else is still OC14's
+/// misbehaving service.
+#[test]
+fn cg25_the_sixth_reason() {
+    assert_eq!(
+        shown(&[r#"{"closed":{"id":"a-1","why":"caller_gone"}}"#.to_owned()]),
+        "closed a-1: caller_gone\n"
+    );
+    assert_eq!(
+        shown(&[r#"{"closed":{"id":"a-1","why":"caller_left"}}"#.to_owned()]),
+        "(unreadable line from the service)\n"
+    );
+}
+
 #[test]
 fn oc15_ending() {
     // The end of the owner's input.

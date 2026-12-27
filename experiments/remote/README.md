@@ -40,10 +40,11 @@ cargo clippy --manifest-path experiments/remote/Cargo.toml --all-targets --all-f
 A `tools/call` sent by hand needs the headers `MCP-Protocol-Version: 2026-07-28`,
 `Mcp-Method: tools/call` and `Mcp-Name: <tool>`.
 
-Two things behave differently from what you might expect: a read that waits for the owner stays
-waiting after its caller has gone, and approving it reads the message although nobody receives it
-([#89](https://github.com/get2knowio/sammy/issues/89)); and an argument key given twice is
+One thing behaves differently from what you might expect: an argument key given twice is
 refused locally but not remotely ([#27](https://github.com/get2knowio/sammy/issues/27)).
+
+A read that waits for the owner is closed when its caller goes away
+([spec 011](../../specs/011-no-orphaned-work/); until then it stayed waiting, #89).
 
 Running it by hand: `specs/009-paired-remote-device/quickstart.md`. What was observed, and what
 was not: `docs/verification/remote.md`. The design: `specs/009-paired-remote-device/`.

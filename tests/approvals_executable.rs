@@ -32,6 +32,8 @@ mod unix {
     use std::os::unix::fs::PermissionsExt;
     use std::os::unix::net::UnixStream;
     use std::path::{Path, PathBuf};
+    use std::thread::sleep;
+    use std::time::{Duration, Instant};
 
     use sammy::approvals::ApprovalId;
     use sammy::owner::{self, Command};
@@ -147,6 +149,14 @@ mod unix {
         fn tell(&mut self, command: Command) -> Value {
             self.send(&owner::encode(command));
             self.line()
+        }
+
+        /// The next line, which says `id` closed with `why`.
+        fn closed(&mut self, id: ApprovalId, why: &str) {
+            assert_eq!(
+                self.line(),
+                json!({ "closed": { "id": id.to_string(), "why": why } })
+            );
         }
     }
 
@@ -513,6 +523,8 @@ mod unix {
         assert!(missing(&paths.endpoint));
     }
 
+    /// Amended by spec 011: before it, the request stayed waiting and the approval was
+    /// accepted and read for nobody.
     #[test]
     fn x29_a_caller_that_leaves() {
         let paths = Paths::new();
@@ -523,9 +535,225 @@ mod unix {
         let id = owner.pending();
         // Killed and reaped.
         drop(bridge);
-        assert_eq!(owner.tell(Command::Approve(id))["ok"], "approve");
-        assert_eq!(owner.line()["closed"]["why"], "approved");
+        owner.closed(id, "caller_gone");
+        assert_eq!(
+            owner.tell(Command::List),
+            json!({ "ok": "list", "count": 0 })
+        );
+        assert_eq!(
+            owner.tell(Command::Approve(id)),
+            json!({ "error": "not_pending" })
+        );
         let reply = through_bridge(&paths.endpoint, &[&default_request("3")]).remove(0);
+        assert_eq!(ids(&crate::support::json(&reply)), five());
+        calls_counted(&stopped(service), 1);
+
+        let records = paths.records();
+        let of_the_read: Vec<[&str; 4]> = records
+            .iter()
+            .filter(|record| record["approval"] == "a-1")
+            .map(|record| {
+                ["event", "decision", "reason", "outcome"]
+                    .map(|member| record[member].as_str().unwrap_or("-"))
+            })
+            .collect();
+        assert_eq!(
+            of_the_read,
+            [
+                ["approval_requested", "ask", "awaiting_owner", "-"],
+                ["call", "ask", "caller_gone", "abandoned"],
+            ]
+        );
+        assert_eq!(paths.events("approval_answered"), 0);
+        assert!(
+            !records
+                .iter()
+                .any(|r| r["tool"] == "mail.read" && r["outcome"] == "served")
+        );
+    }
+
+    /// Spec 011: the approval sent at once, without waiting to be told.
+    #[test]
+    fn cg40_the_approval_at_once() {
+        const ROUNDS: usize = 50;
+        let paths = Paths::new();
+        let service = paths.serve();
+        let mut owner = Owner::greet(&paths);
+        let (mut accepted, mut refused) = (0, 0);
+        for round in 0..ROUNDS {
+            let mut bridge = spawn_bridge(&paths.endpoint, &[]);
+            bridge.send(&default_read("40"));
+            let id = owner.pending();
+            drop(bridge);
+            owner.send(&owner::encode(Command::Approve(id)));
+            // The answer and the `closed` line arrive in either order.
+            let (mut ok, mut why) = (None, None);
+            while ok.is_none() || why.is_none() {
+                let line = owner.line();
+                if line["ok"] == "approve" {
+                    ok = Some(true);
+                } else if line["error"] == "not_pending" {
+                    ok = Some(false);
+                } else {
+                    assert_eq!(line["closed"]["id"], id.to_string(), "{line}");
+                    why = line["closed"]["why"].as_str().map(str::to_owned);
+                }
+            }
+            let expected = if ok == Some(true) {
+                accepted += 1;
+                "approved"
+            } else {
+                refused += 1;
+                "caller_gone"
+            };
+            assert_eq!(why.as_deref(), Some(expected), "round {round}");
+        }
+        println!("CG40: {ROUNDS} rounds, ok {accepted}, not_pending {refused}");
+        // Each call's record is written by its own thread.
+        let started = Instant::now();
+        while paths.events("call") < ROUNDS {
+            assert!(started.elapsed() < PATIENCE, "{}", paths.events("call"));
+            sleep(Duration::from_millis(5));
+        }
+        calls_counted(&stopped(service), 0);
+        let records = paths.records();
+        assert!(!records.iter().any(|record| record["outcome"] == "served"));
+        let abandoned = records
+            .iter()
+            .filter(|record| record["outcome"] == "abandoned")
+            .count();
+        assert_eq!(abandoned, ROUNDS);
+    }
+
+    /// Spec 011: a caller that ends its input and goes on reading is treated as gone.
+    #[test]
+    fn cg41_input_ended_still_reading() {
+        let paths = Paths::new();
+        let service = paths.serve();
+        let mut owner = Owner::greet(&paths);
+        let mut bridge = spawn_bridge(&paths.endpoint, &[]);
+        bridge.send(&default_read("41"));
+        bridge.close_input();
+        let ended = bridge.wait();
+        assert_eq!(ended.status, 0, "{:?}", ended.stderr);
+        assert_eq!(ended.stdout.len(), 1);
+        denied(&ended.stdout[0]);
+        owner.send(&owner::encode(Command::List));
+        loop {
+            let line = owner.line();
+            if line["ok"] == "list" {
+                assert_eq!(line["count"], 0);
+                break;
+            }
+            assert!(
+                line["pending"].is_object() || line["closed"]["why"] == "caller_gone",
+                "{line}"
+            );
+        }
+        calls_counted(&stopped(service), 0);
+    }
+
+    /// Spec 011: a request behind the waiting one, and the caller killed. The read is closed;
+    /// its reply cannot be written, which ends the connection (contracts/
+    /// abandoned-requests.md §2), so the search behind it is not run for a caller that has
+    /// gone.
+    #[test]
+    fn cg42_the_next_request_behind_it() {
+        let paths = Paths::new();
+        let service = paths.serve();
+        let mut owner = Owner::greet(&paths);
+        let mut bridge = spawn_bridge(&paths.endpoint, &[]);
+        bridge.send(&default_read("42"));
+        bridge.send(&default_request("43"));
+        let id = owner.pending();
+        drop(bridge);
+        owner.closed(id, "caller_gone");
+        let reply = through_bridge(&paths.endpoint, &[&default_request("3")]).remove(0);
+        assert_eq!(ids(&crate::support::json(&reply)), five());
+        calls_counted(&stopped(service), 1);
+        let calls: Vec<Value> = paths
+            .records()
+            .into_iter()
+            .filter(|record| record["event"] == "call")
+            .collect();
+        assert_eq!(calls.len(), 2, "{calls:?}");
+        assert_eq!(calls[0]["outcome"], "abandoned");
+        assert_eq!(calls[1]["caller"], "local-2");
+    }
+
+    /// Spec 011: what a caller that stays sends behind its waiting read, half a line included,
+    /// is answered after it, in order and once.
+    #[test]
+    fn cg44_what_is_sent_meanwhile_is_served_once() {
+        let paths = Paths::new();
+        let service = paths.serve();
+        let mut owner = Owner::greet(&paths);
+        let mut caller = UnixStream::connect(&paths.endpoint).expect("a connection");
+        caller.set_read_timeout(Some(PATIENCE)).expect("a guard");
+        let mut lines = BufReader::new(caller.try_clone().expect("a second handle"));
+        writeln!(caller, "{}", default_read("1")).expect("written");
+        let id = owner.pending();
+        writeln!(caller, "{}", default_request("2")).expect("written");
+        writeln!(caller, "{}", default_request("3")).expect("written");
+        let last = default_request("4");
+        let (head, tail) = last.split_at(40);
+        caller.write_all(head.as_bytes()).expect("written");
+        // Several steps of the wait, each of which reads ahead.
+        sleep(Duration::from_millis(100));
+        assert_eq!(owner.tell(Command::Approve(id))["ok"], "approve");
+        writeln!(caller, "{tail}").expect("written");
+        let mut reply = || {
+            let mut line = String::new();
+            lines.read_line(&mut line).expect("a reply");
+            line
+        };
+        served_read(&reply());
+        for id in 2..=4 {
+            let reply = crate::support::json(&reply());
+            assert_eq!(reply["id"], id);
+            assert_eq!(ids(&reply), five());
+        }
+        caller.shutdown(std::net::Shutdown::Write).expect("ended");
+        assert_eq!(reply(), "", "nothing more");
+        calls_counted(&stopped(service), 4);
+    }
+
+    /// Spec 011: sixteen callers wait and all leave; their places are free again.
+    #[test]
+    fn cg43_all_sixteen() {
+        let paths = Paths::new();
+        let service = paths.serve();
+        let mut owner = Owner::greet(&paths);
+        let mut bridges = Vec::new();
+        for _ in 0..16 {
+            let mut bridge = spawn_bridge(&paths.endpoint, &[]);
+            bridge.send(&default_read("43"));
+            owner.pending();
+            bridges.push(bridge);
+        }
+        drop(bridges);
+        let mut closed: Vec<String> = (0..16)
+            .map(|_| {
+                let line = owner.line();
+                assert_eq!(line["closed"]["why"], "caller_gone", "{line}");
+                line["closed"]["id"].to_string()
+            })
+            .collect();
+        closed.sort();
+        closed.dedup();
+        assert_eq!(closed.len(), 16);
+        // A place is given back a moment after the request is closed; until then a new
+        // connection is closed without a reply.
+        let started = Instant::now();
+        let reply = loop {
+            let mut bridge = spawn_bridge(&paths.endpoint, &[]);
+            bridge.send(&default_request("44"));
+            let mut ended = bridge.finish();
+            if let Some(reply) = ended.stdout.pop() {
+                break reply;
+            }
+            assert!(started.elapsed() < PATIENCE, "no place was given back");
+        };
         assert_eq!(ids(&crate::support::json(&reply)), five());
         stopped(service);
     }

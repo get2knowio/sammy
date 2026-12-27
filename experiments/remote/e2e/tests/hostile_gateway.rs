@@ -1,10 +1,9 @@
 //! RG: a gateway that misbehaves, against a real connector and service
 //! (contracts/scenario-matrix.md §5).
 //!
-//! **Observed difference** (RG09, RG13): the product does not close a waiting approval when its
-//! caller's connection closes, so the owner still sees the request after the connector has
-//! killed its bridge, and an approval given then makes the service read the message once. No
-//! reply reaches anyone. See `docs/verification/remote.md`.
+//! When the connector kills the bridge of a waiting read, the product closes the request, so an
+//! approval given then is `not_pending` and nothing is read: RG09 and RG13 assert it (spec 011;
+//! until then the request stayed waiting, #89). See `docs/verification/remote.md`.
 
 #![cfg(unix)]
 
@@ -334,14 +333,12 @@ fn rg09_a_request_out_of_time_is_refused() {
     let (id, _) = owner.pending();
     assert_eq!(rig.session.refused(&rid(1)), Why::Expired);
     device_saw(&mut rig.device, "request outcome=expired");
-    // Observed, against the design: the request still waits for the owner.
-    assert_eq!(owner.waiting(), 1);
-    owner.approve(&id);
+    owner.caller_gone(&id, "approve");
     // Nothing for it arrives: the next frame answers the next request.
     rig.session.list(&rid(2));
     rig.session.result(&rid(2));
     let provider_calls = rig.stop().1;
-    assert_eq!(provider_calls, 1, "the approved read is made and discarded");
+    assert_eq!(provider_calls, 0, "nothing is read for it");
 }
 
 #[test]
@@ -394,16 +391,16 @@ fn rg13_a_cancelled_request_gets_no_answer() {
     let (id, _) = owner.pending();
     rig.session.send(&Frame::Cancel { id: rid(1) });
     device_saw(&mut rig.device, "request outcome=cancelled");
-    // Observed, against the design: the request still waits for the owner.
-    assert_eq!(owner.waiting(), 1);
-    owner.approve(&id);
+    owner.caller_gone(&id, "approve");
     rig.session.list(&rid(2));
     rig.session.result(&rid(2));
-    assert_eq!(rig.stop().1, 1, "the approved read is made and discarded");
+    assert_eq!(rig.stop().1, 0, "nothing is read for it");
 }
 
 /// RG13's other half: the pairing record goes while a read waits. No cancel arrives and the
-/// bridge lives, so only the last check keeps the reply back.
+/// bridge lives, so only the last check keeps the reply back. Spec 011 changes nothing here:
+/// the connector's connection to the service stays open, so its caller has not gone, and the
+/// approved read is made and discarded.
 #[test]
 fn rg13_a_reply_is_not_sent_once_the_pairing_is_gone() {
     let mut rig = rig(&ServiceSetup::default());

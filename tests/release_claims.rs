@@ -630,6 +630,7 @@ mod served {
     use std::ffi::OsString;
     use std::os::unix::fs::PermissionsExt;
     use std::path::Path;
+    use std::time::{Duration, Instant};
 
     use serde_json::{Map, Value, json};
 
@@ -1597,6 +1598,163 @@ mod served {
         client.receive(id).refused_with(expect::denied());
         client.close();
         service.stop(0);
+    }
+
+    // ----- A caller that leaves (VA17 to VA19, VL10, VN14; spec 011) ---------------------
+
+    /// The audit file holds `count` call records: each is written by its call's own thread.
+    fn wait_for_calls(service: &Service, count: usize) {
+        let started = Instant::now();
+        loop {
+            let audit = std::fs::read_to_string(service.audit_path()).expect("the audit file");
+            if audit.matches("\"event\":\"call\"").count() >= count {
+                return;
+            }
+            assert!(started.elapsed() < Duration::from_secs(60), "{audit}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// VA17 and, on the audit file it leaves, VL10: a client that is killed while its read
+    /// waits takes the request with it.
+    #[test]
+    fn va17_vl10_a_caller_that_leaves_takes_its_request_with_it() {
+        let _rows = rows(
+            "va17_vl10_a_caller_that_leaves_takes_its_request_with_it",
+            &["VA17", "VL10"],
+        );
+        let service = Service::start(Config::Ref);
+        let mut owner = service.owner();
+        let mut client = service.bridge();
+        client.send("tools/call", read("personal-inbox", "p-receipt-06"));
+        assert_eq!(owner.pending()["id"], "a-1");
+        // Kills the bridge and waits for its end.
+        drop(client);
+        assert_eq!(
+            owner.next(),
+            json!({"closed": {"id": "a-1", "why": "caller_gone"}})
+        );
+        assert_eq!(owner.ask("list"), json!({"ok": "list", "count": 0}));
+        assert_eq!(owner.ask("approve a-1"), json!({"error": "not_pending"}));
+        wait_for_calls(&service, 1);
+
+        // VL10: the request, then the call, and no answer between them (AUD §4).
+        let records = service.records();
+        assert!(of_event(&records, "approval_answered").is_empty());
+        let of_a1: Vec<&Value> = records.iter().filter(|r| r["approval"] == "a-1").collect();
+        assert_eq!(of_a1.len(), 2, "{of_a1:?}");
+        assert_eq!(of_a1[0]["event"], "approval_requested");
+        assert_eq!(of_a1[1]["event"], "call");
+        assert_eq!(of_a1[1]["tool"], "mail.read");
+        decided(of_a1[1], "ask", "caller_gone", "abandoned");
+        service.stop(0);
+    }
+
+    /// VA18: an approval sent the moment the client is gone, twenty times. Whichever of the
+    /// approval and the closing comes first, nothing is read.
+    #[test]
+    fn va18_an_approval_racing_a_departure_reads_nothing() {
+        const ROUNDS: usize = 20;
+        let _rows = rows(
+            "va18_an_approval_racing_a_departure_reads_nothing",
+            &["VA18"],
+        );
+        let service = Service::start(Config::Ref);
+        let mut owner = service.owner();
+        let (mut accepted, mut refused) = (0, 0);
+        for round in 1..=ROUNDS {
+            let id = format!("a-{round}");
+            let mut client = service.bridge();
+            client.send("tools/call", read("personal-inbox", "p-receipt-06"));
+            assert_eq!(owner.pending()["id"], id.as_str());
+            drop(client);
+            owner.send(&format!("approve {id}"));
+            let [first, second] = owner.answer_and_closed();
+            let parse = |line: &str| serde_json::from_str::<Value>(line).expect("JSON");
+            let (mut answer, mut closed) = (parse(&first), parse(&second));
+            if closed["closed"].is_null() {
+                std::mem::swap(&mut answer, &mut closed);
+            }
+            let why = if answer["error"] == "not_pending" {
+                refused += 1;
+                "caller_gone"
+            } else {
+                assert_eq!(answer, json!({"ok": "approve", "id": id}));
+                accepted += 1;
+                "approved"
+            };
+            assert_eq!(closed, json!({"closed": {"id": id, "why": why}}));
+        }
+        println!("VA18: {ROUNDS} rounds, ok {accepted}, not_pending {refused}");
+        wait_for_calls(&service, ROUNDS);
+        let records = service.records();
+        for record in calls(&records) {
+            decided(record, "ask", "caller_gone", "abandoned");
+        }
+        service.stop(0);
+    }
+
+    /// VA19: a client whose input has ended is gone, although it still reads.
+    #[test]
+    fn va19_a_read_from_a_client_whose_input_has_ended_waits_for_nobody() {
+        let _rows = rows(
+            "va19_a_read_from_a_client_whose_input_has_ended_waits_for_nobody",
+            &["VA19"],
+        );
+        let service = Service::start(Config::Ref);
+        let mut owner = service.owner();
+        let mut client = service.bridge();
+        let id = client.send("tools/call", read("personal-inbox", "p-receipt-06"));
+        client.end_input();
+        client.receive(id).refused_with(expect::denied());
+        client.close();
+        // The departure may have been seen before the owner was asked, or after.
+        let before = owner_lines_before_a_list(&mut owner);
+        assert!(
+            before
+                .iter()
+                .all(|line| line["pending"].is_object() || line["closed"]["why"] == "caller_gone"),
+            "{before:?}"
+        );
+        service.stop(0);
+    }
+
+    /// Asks for the list and returns what came before its count, which must be 0.
+    #[track_caller]
+    fn owner_lines_before_a_list(owner: &mut Owner) -> Vec<Value> {
+        owner.send("list");
+        let mut lines = owner.until(|line| line["ok"] == "list");
+        let count = lines.pop().expect("the count");
+        assert_eq!(count, json!({"ok": "list", "count": 0}));
+        lines
+    }
+
+    /// VN14: the script's own time limit, as far as it can be seen without a Mac: its text.
+    /// The rows that run it are in `crates/sammy-mail-apple/` (S12, S13, SL01, and SL03 to
+    /// SL06 on macOS against a stand-in) and `tests/apple_mail_provider.rs` (SL02). Against
+    /// Mail it is **not observed** (docs/verification/macos.md, N23 to N25).
+    #[test]
+    fn vn14_the_apple_mail_script_carries_its_own_time_limit() {
+        let _rows = rows(
+            "vn14_the_apple_mail_script_carries_its_own_time_limit",
+            &["VN14"],
+        );
+        let source = |file: &str| {
+            std::fs::read_to_string(repository().join("crates/sammy-mail-apple/src").join(file))
+                .expect("a source file")
+        };
+        let script = source("script.rs");
+        assert!(
+            source("lib.rs").contains("DEADLINE: Duration = Duration::from_secs(30);"),
+            "the runner's deadline"
+        );
+        let entry = "return Application('com.apple.mail'); }, 30000); }";
+        assert!(
+            script.contains(entry),
+            "the entry line gives the same limit"
+        );
+        let check = "if (late(started, limit)) { return answer('error timed-out'); }";
+        assert_eq!(script.matches(check).count(), 10);
     }
 
     // ----- Revocation (VR) --------------------------------------------------------------

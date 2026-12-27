@@ -232,7 +232,7 @@ recorded deviation.
 | `aws-lc-sys` does not build on a macOS leg | red CI | Pre-authorized switch to `ring` with a recorded `#[expect(deprecated)]` |
 | A hosted runner refuses loopback listeners | rows cannot run there | Recorded "not observed" for that leg, with the leg and the cause |
 | Rebinding the same port after a gateway restart is refused (RD08) | a flaky row | Retry the bind for a bounded time, waiting on the bind's own result and never a fixed sleep; if still refused, record RD08 as not observed on that leg |
-| Killing a bridge does not close a waiting request as the 006 contract says | RG09, RG13, RC02, RD07 fail | That would be a product finding: record it, file an issue, do not paper over it in the connector |
+| Killing a bridge does not close a waiting request as the 006 contract says | RG09, RG13, RC02, RD07 fail | That would be a product finding: record it, file an issue, do not paper over it in the connector. *Amended by spec 011 (2026-12-27): the risk came true, was filed as #89 and is settled by [spec 011](../011-no-orphaned-work/); the matrix is unchanged* |
 | A socket path too long for the platform | services do not start | Short names in a short temporary directory, as `tests/harness/process.rs` |
 | Build time of the experiment on CI | slower runs | The cache lines of ci-and-layout.md §3 |
 | The prototype is read as "federation works" | a false claim | The record's first paragraph, the documents' wording, and no change of verdict |

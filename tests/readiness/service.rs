@@ -603,6 +603,13 @@ impl Bridge {
         self.ask("tools/call", params)
     }
 
+    /// Ends the client's input and leaves the bridge running: it shuts down its writing half
+    /// and goes on copying replies.
+    pub fn end_input(&mut self) {
+        note("> <end of input>");
+        self.process.close_input();
+    }
+
     /// Ends the client's side: the bridge must end with status 0, having written nothing
     /// more on either stream.
     #[track_caller]

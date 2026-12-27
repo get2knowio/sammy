@@ -4,19 +4,21 @@ mod harness;
 mod support;
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 use std::thread;
 
-use harness::clock::START_UNIX;
+use harness::clock::{ManualClock, START_UNIX};
+use harness::leaving::{Hooked, Leaver, start_leaving};
 use harness::owner::{Waiting, attached, await_pending, start, tell};
 use harness::{
-    Gate, Gated, HostWith, MARKER, Rig, ScriptedRead, Sink, WAIT_MS, call, call_with, default_read,
-    default_request, discover, engine, forbidden_text, json, line, list, meta, read, read_of,
-    request, rig, rig_of, search, send, send_as, store, tool_error,
+    Gate, Gated, HostWith, MARKER, PATIENCE, Rig, ScriptedRead, Sink, Spy, WAIT_MS, call,
+    call_with, default_read, default_request, discover, engine, forbidden_text, json, line, list,
+    meta, read, read_of, request, rig, rig_of, search, send, send_as, store, tool_error,
 };
 use sammy::approvals::ApprovalId;
-use sammy::audit::{Actor, Event, ReasonCode, Record};
+use sammy::audit::{Actor, AnyWriter, AuditLog, Event, OutcomeCode, ReasonCode, Record};
 use sammy::control::Session;
-use sammy::service::{Arguments, CallReply, CallerTag};
+use sammy::service::{Arguments, CallReply, CallerTag, Service, Setup};
 use sammy::{bodies_file, store_file};
 use sammy_core::{
     Call, Caller, ClaimedMetadata, Decision, Engine, Field, MailError, MailProvider, OsPermission,
@@ -519,6 +521,32 @@ fn l10_the_closed_set() {
     }
 }
 
+/// CG21, L10 extended by spec 011: the two words of an abandoned request, in the code and in the
+/// contract.
+#[test]
+fn cg21_the_closed_sets_hold_the_abandoned_words() {
+    let reasons: Vec<&str> = ReasonCode::ALL.iter().map(|r| r.name()).collect();
+    assert!(reasons.contains(&"caller_gone"), "{reasons:?}");
+    let outcomes: Vec<&str> = OutcomeCode::ALL.iter().map(|o| o.name()).collect();
+    assert_eq!(
+        outcomes,
+        ["served", "refused", "failed", "suppressed", "abandoned"]
+    );
+    // §3 lists the values of `outcome`; §6 has the row of an abandoned call.
+    let section = |start: &str, end: &str| {
+        let from = CONTRACT.find(start).expect("the section");
+        let length = CONTRACT[from..].find(end).expect("the next section");
+        CONTRACT[from..from + length].to_owned()
+    };
+    for text in [section("\n## 3.", "\n## 4."), section("\n## 6.", "\n## 7.")] {
+        assert!(text.contains("`abandoned`"), "{text}");
+        assert!(text.contains("`caller_gone`"), "{text}");
+    }
+    for name in outcomes {
+        assert!(CONTRACT.contains(&format!("`{name}`")), "{name}");
+    }
+}
+
 #[test]
 fn l11_the_tool() {
     let rig = rig("example");
@@ -594,6 +622,122 @@ fn l14_appending() {
     let text = rig.audit.text();
     let after = text.strip_prefix(held).expect("kept");
     assert_eq!(support::json(after.trim_end())["seq"], 1);
+}
+
+// ---------------------------------------------------------------------------------------------
+// CG20 and CG22: an abandoned request (spec 011)
+// ---------------------------------------------------------------------------------------------
+
+/// How a caller of a read that asks leaves.
+#[derive(Clone, Copy, PartialEq)]
+enum Leaves {
+    /// Before the owner is asked: row A.
+    BeforeAsking,
+    /// While the request waits: row B.
+    Waiting,
+    /// After the owner's approval, before the read: row C.
+    Approved,
+}
+
+/// The audit text of one read `request` under `store`, whose caller leaves as told, with the
+/// clock at nine seconds past the start.
+fn abandoned(leaves: Leaves, store: sammy_mail_memory::MemoryStore, request: &str) -> String {
+    let caller = Leaver::default();
+    let leaving = caller.clone();
+    let sink = Sink::default();
+    let writer = Hooked {
+        sink: sink.clone(),
+        hook: move |line: &str| {
+            if leaves == Leaves::Approved && line.contains("\"approval_answered\"") {
+                leaving.leave();
+            }
+            Ok(())
+        },
+    };
+    let clock = Arc::new(ManualClock::new());
+    clock.set_unix(START_UNIX + 9);
+    let service = Arc::new(Service::new(
+        engine("example"),
+        Spy::new(MemoryProvider::new(store)),
+        HostWith::ready(),
+        Setup {
+            clock: clock as _,
+            audit: AuditLog::new(Box::new(writer) as AnyWriter),
+            approval_wait_ms: WAIT_MS,
+        },
+    ));
+    assert!(service.owner_port().attach());
+    if leaves == Leaves::BeforeAsking {
+        caller.leave();
+    }
+    let call = start_leaving(&service, 1, &caller, request);
+    if leaves != Leaves::BeforeAsking {
+        await_pending(&service, 1);
+        if leaves == Leaves::Waiting {
+            caller.leave();
+        } else {
+            assert!(service.owner_port().approve(id(1)));
+        }
+    }
+    call.recv_timeout(PATIENCE).expect("the call ends");
+    assert_eq!(service.provider().reads(), 0);
+    harness::abandoned_means_caller_gone(&sink.text());
+    sink.text()
+}
+
+#[test]
+fn cg20_the_three_orders() {
+    let attached = r#"{"v":1,"seq":1,"time":"2026-12-24T10:00:09Z","event":"owner_attached","caller":"owner","tool":null,"decision":null,"reason":"attached","outcome":null,"error":null,"rule":null,"revision":null,"approval":null}"#;
+    let requested = r#"{"v":1,"seq":2,"time":"2026-12-24T10:00:09Z","event":"approval_requested","caller":"local-1","tool":"mail.read","decision":"ask","reason":"awaiting_owner","outcome":null,"error":null,"rule":"read-asks-each-time","revision":1,"approval":"a-1"}"#;
+    let answered = r#"{"v":1,"seq":3,"time":"2026-12-24T10:00:09Z","event":"approval_answered","caller":"owner","tool":"mail.read","decision":null,"reason":"approved","outcome":null,"error":null,"rule":null,"revision":null,"approval":"a-1"}"#;
+    let call = |seq: u8, approval: &str| {
+        format!(
+            r#"{{"v":1,"seq":{seq},"time":"2026-12-24T10:00:09Z","event":"call","caller":"local-1","tool":"mail.read","decision":"ask","reason":"caller_gone","outcome":"abandoned","error":null,"rule":"read-asks-each-time","revision":1,"approval":{approval}}}"#
+        )
+    };
+    let lines = |lines: &[&str]| {
+        lines
+            .iter()
+            .map(|line| format!("{line}\n"))
+            .collect::<String>()
+    };
+    let text = |leaves| abandoned(leaves, store(), &default_read("1"));
+    assert_eq!(
+        text(Leaves::BeforeAsking),
+        lines(&[attached, &call(2, "null")])
+    );
+    assert_eq!(
+        text(Leaves::Waiting),
+        lines(&[attached, requested, &call(3, r#""a-1""#)])
+    );
+    assert_eq!(
+        text(Leaves::Approved),
+        lines(&[attached, requested, answered, &call(4, r#""a-1""#)])
+    );
+}
+
+/// L12's scan over the records of an abandoned request: a claimed name and version, the request
+/// identifier and the message's own text are seeded.
+#[test]
+fn cg22_nothing_of_the_caller() {
+    let claims = meta(Some((&seed("claimed-name"), &seed("claimed-version"))));
+    let request = call_with(
+        &Value::from(seed("request-id")).to_string(),
+        "mail.read",
+        harness::READ_ARGUMENTS,
+        &claims,
+    );
+    for leaves in [Leaves::BeforeAsking, Leaves::Waiting, Leaves::Approved] {
+        let text = abandoned(leaves, seeded_store(), &request);
+        assert!(text.contains("\"abandoned\""), "{text}");
+        assert!(!text.contains(MARKER), "{text}");
+        for value in forbidden_text() {
+            assert!(!text.contains(&value), "{text}");
+        }
+        for value in ["personal-inbox", "p-receipt-06", "sammy-test"] {
+            assert!(!text.contains(value), "{value}: {text}");
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------------------------

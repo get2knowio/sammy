@@ -66,8 +66,11 @@ macOS CI legs without Mail; N01 observes them on the native host.
 
 ### 3.1 Entry (the only text that names an application)
 
+Amended by spec 011 (2026-12-27): the entry gives the body a third value, the script's time limit in milliseconds, and
+the body below holds the check ([spec 011](../../011-no-orphaned-work/)).
+
 ```javascript
-function run(argv) { return main(argv, function () { return Application('com.apple.mail'); }); }
+function run(argv) { return main(argv, function () { return Application('com.apple.mail'); }, 30000); }
 ```
 
 ### 3.2 Body (never run against Mail)
@@ -99,36 +102,51 @@ function only(list, wanted) {
   }
   return found;
 }
-function main(argv, locate) {
-  var mail, account, mailbox, at, boxes, box, messages, before, after, subjects, senders, dates, i, ms, out;
+function late(started, limit) {
+  var spent = Date.now() - started;
+  return spent < 0 || spent > limit;
+}
+function main(argv, locate, limit) {
+  var mail, account, mailbox, at, boxes, box, messages, before, after, subjects, senders, dates, i, ms, out, started;
   try {
+    started = Date.now();
     if (argv.length !== 2 || argv[0].slice(0, 2) !== 'a:' || argv[1].slice(0, 2) !== 'm:') {
       return answer('error internal');
     }
     account = argv[0].slice(2);
     mailbox = argv[1].slice(2);
+    if (late(started, limit)) { return answer('error timed-out'); }
     try {
       mail = locate();
       if (mail.running() !== true) { return answer('error not-running'); }
     } catch (absent) {
       return answer('error no-application');
     }
+    if (late(started, limit)) { return answer('error timed-out'); }
     at = only(mail.accounts.id(), account);
     if (at === -1) { return answer('error account-missing'); }
     if (at === -2) { return answer('error account-ambiguous'); }
     boxes = mail.accounts.byId(account).mailboxes;
+    if (late(started, limit)) { return answer('error timed-out'); }
     at = only(boxes.name(), mailbox);
     if (at === -1) { return answer('error mailbox-missing'); }
     if (at === -2) { return answer('error mailbox-ambiguous'); }
     box = boxes.at(at);
+    if (late(started, limit)) { return answer('error timed-out'); }
     if (String(box.name()) !== mailbox) { return answer('error changed'); }
     messages = box.messages;
+    if (late(started, limit)) { return answer('error timed-out'); }
     before = messages.id();
     if (before.length > 5000) { return answer('error too-many'); }
+    if (late(started, limit)) { return answer('error timed-out'); }
     subjects = messages.subject();
+    if (late(started, limit)) { return answer('error timed-out'); }
     senders = messages.sender();
+    if (late(started, limit)) { return answer('error timed-out'); }
     dates = messages.dateReceived();
+    if (late(started, limit)) { return answer('error timed-out'); }
     after = messages.id();
+    if (late(started, limit)) { return answer('error timed-out'); }
     if (only(boxes.name(), mailbox) !== at) { return answer('error changed'); }
     if (after.length !== before.length || subjects.length !== before.length ||
         senders.length !== before.length || dates.length !== before.length) {
@@ -166,12 +184,19 @@ mean another mailbox, and every list would then agree with the others while comi
 the scope. The answer is given only if the bound name is still found once, at the same position,
 after the last header was read; otherwise it is `changed`.
 
+Amended by spec 011 (2026-12-27): the body has a time limit of its own. `main` notes the start, and before each of its
+ten requests of Mail asks `late(started, limit)`; if the time has passed, or the clock stands
+before the start, it answers `error timed-out` and makes no further request. The limit is read
+between requests only: **a request Mail never answers is not interrupted by it**, and is ended by
+the runner alone, while the runner's process lives. Nothing about this has been run against Mail
+([spec 011](../../011-no-orphaned-work/)).
+
 The body is correct only if the cuts are safe: 512 UTF-16 units hold at least the first 255
 characters of a subject; 1,024 units hold a 255-character name, a 320-character address and their
 punctuation in all but pathological senders (a longer sender is split after the cut; stated as a
 limit).
 
-### 3.3 Structure rules (enforced by rows S01 to S11 on every platform)
+### 3.3 Structure rules (enforced by rows S01 to S13 on every platform)
 
 Rules are applied to identifier tokens, not substrings (`sender` contains `send`).
 
@@ -208,6 +233,16 @@ Rules are applied to identifier tokens, not substrings (`sender` contains `send`
     or another account's mailboxes would use only listed terms, so rule 2 alone does not stop it.
 11. The script is, character for character, the text of §3.1 and §3.2 and of
     `docs/verification/macos.md`: a change to it is a change to what was reviewed.
+12. There are ten requests of Mail (`running`, `id`, `name`, `subject`, `sender` and
+    `dateReceived`, each as a call). `main` notes `started = Date.now()`, and after it the
+    statement `if (late(started, limit)) { return answer('error timed-out'); }` stands before the
+    first request and between every two.
+13. The only number over 5,000 is the entry's limit, and it is `DEADLINE` in milliseconds.
+    `Date` occurs only as `Date.now()`.
+
+Amended by spec 011 (2026-12-27): rules 12 and 13 are new. Rules 2, 6 and 9 also allow what the limit needs: the
+language member `now`; the literal `error timed-out`; the names `Date`, `late`, `limit`, `spent`
+and `started`.
 
 ## 4. The answer
 
@@ -237,7 +272,7 @@ end
 | `<subject>` | `-` (absent), `=` (empty) or hex text of 1 to 512 code units. |
 | `<sender>` | `-`, `=` or hex text of 1 to 1,024 code units. |
 | hex text | Groups of four lowercase hexadecimal digits, one group per UTF-16 code unit, no separator. |
-| `<kind>` | `not-running`, `no-application`, `account-missing`, `account-ambiguous`, `mailbox-missing`, `mailbox-ambiguous`, `too-many`, `changed`, `internal`, or `event ` followed by an optional `-` and 1 to 10 decimal digits. |
+| `<kind>` | `not-running`, `no-application`, `account-missing`, `account-ambiguous`, `mailbox-missing`, `mailbox-ambiguous`, `too-many`, `changed`, `internal`, `timed-out` (Amended by spec 011 (2026-12-27)), or `event ` followed by an optional `-` and 1 to 10 decimal digits. |
 
 The four fields of a message line are separated by exactly one space. The parser accepts exactly
 this grammar. Anything else (another header, a missing `end`, a wrong count, an upper-case digit,
@@ -267,6 +302,7 @@ The same native identifier twice in one answer, or two messages with one digest,
 | `TransportError::TimedOut` | `Unavailable` | decision 02 §5 ("did not answer in time") |
 | `TransportError::TooLarge`, kind `too-many` | `Unsupported` | decision 02 §12 (matching and ordering cannot be met) |
 | kind `not-running`, `no-application` | `Unavailable` | decision 02 §5 |
+| kind `timed-out` | `Unavailable` | as `TransportError::TimedOut`. Amended by spec 011 (2026-12-27) |
 | kind `event -1743` | `PermissionRequired` | S5 (the constant); that Mail's refusal arrives as this number is unverified |
 | kind `event -1744` | `PermissionRequired` | unverified (N10) |
 | kind `event -600`, `event -1712` | `Unavailable` | S4 |
@@ -304,7 +340,7 @@ after returning.
 | --- | --- | --- |
 | `MAX_MESSAGES` | 5,000 | A guess; tuned after N18. The same number is in the script. |
 | `MAX_ANSWER_BYTES` | 32 MiB (33,554,432) | 5,000 lines of at most about 6.4 KiB |
-| `DEADLINE` | 30 seconds | Research R14 |
+| `DEADLINE` | 30 seconds | Research R14. Amended by spec 011 (2026-12-27): the script carries the same number (§3.3, rule 13) |
 | Script arguments | 2, each at most 2 + 256 characters | `MAX_TARGET` of the policy core |
 
 ## 9. The host

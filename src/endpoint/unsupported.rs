@@ -14,6 +14,13 @@ pub const SUPPORTED: bool = false;
 #[derive(Debug)]
 pub enum Stream {}
 
+impl Stream {
+    /// Cannot be called: there is no value.
+    pub fn set_nonblocking(&self, _: bool) -> io::Result<()> {
+        match *self {}
+    }
+}
+
 /// No listener exists here.
 #[derive(Debug)]
 pub enum Listener {}

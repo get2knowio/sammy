@@ -60,6 +60,14 @@ path. `mail.read` waits for the owner (45 s unless `--approval-wait` says
 otherwise) and is denied when nobody can answer. One approval releases one body,
 once. Approval cannot be given through MCP or by any argument a client sends.
 
+A waiting request whose caller has gone is closed: it leaves your list and can no
+longer be approved, and nothing is read. A caller has gone when its connection's
+input has ended, so a client must keep its input open while it waits: a read that
+needs approval and is piped in as `printf … | sammy bridge` is denied. There is a
+last check after your approval; a caller that leaves after it still has the
+message read once. A caller cannot cancel one request and stay connected
+([#106](https://github.com/get2knowio/sammy/issues/106)).
+
 The owner's commands:
 
 | Command | Effect |
@@ -72,7 +80,8 @@ The owner's commands:
 | `quit` | Leave; waiting requests are refused |
 
 A result that was already returned to a client is not recalled by a later
-`revoke`.
+`revoke`. The same holds for a caller that leaves after the last check: the
+message is read and the audit log says `served`.
 
 **Apple Mail (unverified).** With `--apple-mail` in place of `--store`,
 `mail.search` asks Apple Mail through `/usr/bin/osascript` and one fixed,
@@ -80,7 +89,9 @@ read-only script, over the account and mailbox your policy binds to the alias.
 `mail.read` is unsupported. It has never been run against Apple Mail; try it
 only with a test profile that holds synthetic mail, following
 [the checklist](docs/verification/macos.md). On Linux the service starts and
-answers `unsupported`.
+answers `unsupported`. The script has a 30 second limit of its own and asks
+Mail nothing further once it has passed; this too has not been observed against
+Mail, and it does not end a single request that Mail never answers.
 
 **Classic Outlook (unverified).** With `--outlook <profile>` in place of
 `--store`, `mail.search` asks the running classic Outlook, through Windows
@@ -95,7 +106,9 @@ starts and answers `unsupported`. See
 **The audit log.** `--audit` is required. The service appends one JSON line per
 call and per owner action, and refuses calls it cannot record. The file is
 created readable and writable by the owner's account only, and the service
-refuses a file that others can access. It holds no message content, sender,
+refuses a file that others can access. A request dropped because its caller left
+is recorded as `abandoned`. `served` means the core released the answer towards
+the caller's connection, not that anyone received it. The log holds no message content, sender,
 subject, search term, message identifier or client name. It is **not rotated**
 and **not tamper-evident**: any process running as the owner's account can edit
 or remove it.

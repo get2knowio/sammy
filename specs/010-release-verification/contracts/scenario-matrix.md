@@ -141,6 +141,9 @@ than `p-receipt-03` only because the fake provider uses the labels as identifier
 | VA14 | `REF` | (a) a connection to the owner's endpoint sends `hello 1` and 64 zeros; (b) attach, then a second connection greets with the real key; (c) run `sammy owner --control <dir>/o` with its input not a terminal | (a) closed with nothing sent; one audit `owner_rejected`; (b) `{"error":"busy"}` then closed; (c) `sammy: owner terminal required`, exit 77 | OWN §5, §6 | C08 | A | — |
 | VA15 | `CAN` | three connections send the identical read of `rc-p-01`; the owner sends `approve a-1` twice in one write and leaves; another owner's connection sends `approve a-1` to `a-4` | one body, to the first; `not_pending` for the second `approve`; the other two are `DENIED` when the owner leaves; `not_pending` four times; the provider is asked once | README ("one approval releases one body, once"; "denied when nobody can answer"); OWN §5, §7 | C06, C09 | A, D | — |
 | VA16 | `CAN` | an approved read; stop; start again in the same directory over the same audit file; `approve a-1`; the same read | `not_pending`; the read asks again and, denied, is `DENIED` | README; OWN §7 | C06, C09 | A | — |
+| VA17 | `REF` | attach; client reads `personal-inbox` / `p-receipt-06`; while it waits the client's bridge is killed; owner sends `list`, then `approve a-1`; stop. *Added by spec 011 (2026-12-27).* | `closed` `caller_gone`; nothing listed; `not_pending`; `provider_calls=0` | 006 `owner-interface.md` §5, §7 as amended by spec 011 | C41 | D, A | uns |
+| VA18 | `REF` | as VA17, twenty times, `approve` sent the moment the bridge is gone. *Added by spec 011 (2026-12-27).* | each round: `not_pending` and `closed` `caller_gone`, or `ok` and `closed` `approved`; `provider_calls=0`; no `served` record | as VA17 | C41 | D, A | — |
+| VA19 | `REF` | attach; a bridge is given a read and its input is ended at once. *Added by spec 011 (2026-12-27).* | the client receives `DENIED`; the owner is not left with a waiting request; `provider_calls=0` | spec 011 research R1 | C41 | D | — |
 
 ## 5. Revocation (VR)
 
@@ -169,6 +172,7 @@ than `p-receipt-03` only because the fake provider uses the labels as identifier
 | VL07 | every | the service's standard output over the whole run | empty | AUD §1 ("never written to standard output or standard error") | C14 | D | same |
 | VL08 | — | **class R only** (research R6): `tests/audit_log.rs` L08, L09, re-run | pass in the re-run | AUD §2 "Failure" | C16 | | — |
 | VL09 | `REF` | the audit section of the reference scenario | equals the committed transcript's audit section with `time` written as `<time>` | AUD §7; [evidence-format.md](./evidence-format.md) §3 | C13 | | — |
+| VL10 | `REF` | the audit file after VA17. *Added by spec 011 (2026-12-27).* | `approval_requested`, then `call` with `decision` `ask`, `reason` `caller_gone`, `outcome` `abandoned`, the same `approval`; no `approval_answered`; every line passes the suite's format check with the two new words | AUD §3, §6 as amended by spec 011 | C41, C13 | | — |
 
 ## 7. A shared client identity (VI)
 
@@ -326,6 +330,7 @@ shows them as `not observed`.
 | VN11 | a prepared Mac | revocation and the audit file with Apple Mail serving | as VR01 to VR03, VL01 to VL03 | | **not observed**; #13 |
 | VN12 | — | the transport itself is the maintainer's open decision | | | owner decision: #65 |
 | VN13 | every | `mail.read` for Apple Mail | `UNSUPPORTED` (VN02); a real body read is **not built** | SEL §5 | not built; #70 |
+| VN14 | every | the Apple Mail script's own time limit, from its text. *Added by spec 011 (2026-12-27).* The rows that run the script are S12, S13, SL01 to SL06 of spec 011 | the entry line gives the body `DEADLINE` in milliseconds and a check stands before each of the ten requests; against Mail **not observed** | spec 011 research R8 | check; native not observed |
 
 ## 16. Classic Outlook (VO)
 
@@ -392,9 +397,9 @@ rows recorded in the readiness record, and the change reverted:
 | VC | 9 | 5 in the suite (VC04, VC05, VC07, VC08; VC09 on Linux); 4 by the entry command (VC01, VC02, VC03, VC06) |
 | VD | 6 | 6 |
 | VS | 10 | 10 |
-| VA | 16 | 16 |
+| VA | 19 | 19 |
 | VR | 9 | 7 (VR07 re-run, VR08 documented) |
-| VL | 9 | 8 (VL08 re-run) |
+| VL | 10 | 9 (VL08 re-run) |
 | VI | 9 | 9 |
 | VU | 11 | 11 |
 | VT | 8 | 8 |
@@ -403,7 +408,7 @@ rows recorded in the readiness record, and the change reverted:
 | VB | 9 | 5 (VB03 is VI09; VB07 to VB09 not observed) |
 | VP | 7 | VP01 here; VP02 to VP06 from CI; VP07 a check |
 | VE | 3 | 3 |
-| VN | 13 | 4 checks (VN01 to VN04), 1 re-run, 6 not observed, 1 owner decision, 1 not built |
+| VN | 14 | 5 checks (VN01 to VN04, VN14), 1 re-run, 6 not observed, 1 owner decision, 1 not built |
 | VO | 13 | 4 checks (VO01, VO08 to VO10); 1 re-run, 4 not observed, 1 unsupported, 1 documented, 1 owner decision, 1 not built |
 | VF | 8 | 1 check; 7 not built |
 | VX | 3 | 3 |

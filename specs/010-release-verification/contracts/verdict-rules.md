@@ -136,7 +136,10 @@ Every `go` sentence has this form, with nothing left out:
 | #40, #39 read contract and narrowing | residual RR7 (C40) |
 | #17 identifiers and ties | a note on VS01 |
 | #59 wait or "ask again" | a note on VA04 |
-| #13, #19, #66, #67, #68, #69, #70, #72 | AM rows `not observed` → rule 4 |
+| #13, #19, #66, #67, #68, #69, #70, #72 | AM rows `not observed` → rule 4. *Added by spec 011 (2026-12-27).* #72 is settled in part: the script has a limit of its own (VN14); a single request Mail never answers, and every native observation, remain |
+| #89 a waiting request is not closed when its caller goes | *Added by spec 011 (2026-12-27).* settled by spec 011: claim C41, rows VA17 to VA19 and VL10 |
+| #105 the classic Outlook script has no limit of its own | *Added by spec 011 (2026-12-27).* OL rows unchanged; referenced only |
+| #106 a `notifications/cancelled` message is not acted on | *Added by spec 011 (2026-12-27).* residual RR10 |
 | #65 the transport to Mail | owner decision that precedes AM's native checklist |
 | #14, #20 | OL rows `not observed` → rule 4 |
 | #15 | new Outlook: excluded |
@@ -163,6 +166,7 @@ Each has a reason, a concrete next test and an issue. Fixed identifiers:
 | G10 | federation | SP-009 on synthetic data and a private test network | #5, #8, #35 |
 | G11 | a read rule cannot be scoped to a mailbox (C40) | the maintainer's decision | #40, #39, or proposed NI-2 |
 | G12 | no network connection is made (C25) beyond static evidence | run the suite under a network-namespace or system-call trace on Linux and observe no socket other than the two local ones | proposed NI-5 |
+| G16 | *Added by spec 011 (2026-12-27).* the Apple Mail script's own limit has not been observed against Mail | steps N23 to N25 of `docs/verification/macos.md` on a prepared Mac with a synthetic profile | #72 |
 
 ## 9. Residual risks
 
@@ -179,6 +183,7 @@ Stated in the record whatever the verdicts are. A `go` lists them by number.
 | RR7 | A `mail.read` rule covers every mailbox the policy binds: binding a second mailbox for any purpose puts its messages behind "ask". | 006 `mail-read.md` §2 |
 | RR8 | Availability: a service whose diagnostics are not read stalls; idle connections hold places; a killed service leaves files that block the next start. | #52, #53, #49 |
 | RR9 | The verification itself: it ran as the administrator account in a container, against synthetic data, with the repository's own client; the decisions it verifies against are not yet accepted. | research, assumptions |
+| RR10 | *Added by spec 011 (2026-12-27).* A caller that leaves after the last check, which follows the owner's approval, still has the message read once, recorded `served`; a caller that sent more than 65,536 bytes behind a waiting request is not noticed, so an approval reads the message once; a `notifications/cancelled` message is not acted on. | spec 011 research R4; #106 |
 
 ## 10. Reading the rules against what is known today
 

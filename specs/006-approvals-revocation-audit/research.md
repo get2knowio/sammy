@@ -249,6 +249,13 @@ exactly one finds it waiting; the rest get `not_pending`. The asking thread is t
 can take its entry's grant, and it removes the entry as it does. An entry whose asker has gone
 (its connection closed) is removed when its wait ends; a grant left in it is dropped unused.
 
+**Corrected by spec 011 (2026-12-27): the last sentence above was wrong.** Until spec 011 the asking thread did not notice that
+its caller's connection had closed: on an approval it took the grant and read the message, for
+nobody ([#89](https://github.com/get2knowio/sammy/issues/89), observed 2026-12-26). From spec 011
+a waiting request whose caller's input has ended is closed with the reason `caller_gone`, the
+sixth closing reason of the table above, and the last check is made after an approval, before the
+read ([spec 011](../../011-no-orphaned-work/)).
+
 Identifiers are `a-<n>`, `n` counting from 1 in this run. They are not secrets: the owner's
 endpoint is what is protected (R8).
 

@@ -58,12 +58,26 @@ mod tests {
     /// How long each run of a diagnosis has.
     const DIAGNOSIS: Duration = Duration::from_secs(30);
 
-    /// The entry of the harness, in place of the script's.
-    const ENTRY: &str =
-        "function run(argv) { return main(argv, function () { return standIn(); }); }";
+    /// The entry of the harness, in place of the script's, giving the body this limit in
+    /// milliseconds.
+    fn entry(limit: u64) -> String {
+        format!(
+            "function run(argv) {{ return main(argv, function () {{ return standIn(); }}, {limit}); }}"
+        )
+    }
+
+    /// The limit of the rows that are not about it: far longer than a run takes.
+    const LIMIT: u64 = 60_000;
 
     /// The stand-in: the members of the mail program that the body uses, over `DATA`.
     const STAND_IN: &str = r"
+var REQUESTS = 0;
+function asked() {
+  var from = Date.now();
+  REQUESTS += 1;
+  if (DATA.slowAt && REQUESTS > DATA.slowAt && DATA.stopAfter) { throw { errorNumber: -9999 }; }
+  if (REQUESTS === DATA.slowAt) { while (Date.now() - from < DATA.slowMs) {} }
+}
 function pick(list, key) { return list.map(function (entry) { return entry[key]; }); }
 function messagesOf(box) {
   var reads = 0, list = box.messages, i;
@@ -75,14 +89,16 @@ function messagesOf(box) {
   }
   return {
     id: function () {
+      asked();
       var ids = pick(list, 'id');
       reads += 1;
       if (box.changing && reads > 1) { ids.reverse(); }
       return ids;
     },
-    subject: function () { return pick(list, 'subject'); },
-    sender: function () { return pick(list, 'sender'); },
+    subject: function () { asked(); return pick(list, 'subject'); },
+    sender: function () { asked(); return pick(list, 'sender'); },
     dateReceived: function () {
+      asked();
       return list.map(function (entry) { return entry.ms === null ? null : new Date(entry.ms); });
     }
   };
@@ -91,6 +107,7 @@ function mailboxesOf(boxes) {
   var reads = 0;
   return {
     name: function () {
+      asked();
       var names = pick(boxes, 'name');
       reads += 1;
       if (DATA.shifting && reads > 1) { names.unshift('New'); }
@@ -98,16 +115,17 @@ function mailboxesOf(boxes) {
     },
     at: function (i) {
       var box = boxes[i];
-      return { name: function () { return box.name; }, messages: messagesOf(box) };
+      return { name: function () { asked(); return box.name; }, messages: messagesOf(box) };
     }
   };
 }
 function standIn() {
   if (DATA.absent) { throw new Error('absent'); }
   return {
-    running: function () { return DATA.running; },
+    running: function () { asked(); return DATA.running; },
     accounts: {
       id: function () {
+        asked();
         if (DATA.thrown !== null) { throw DATA.thrown; }
         return pick(DATA.accounts, 'id');
       },
@@ -180,6 +198,13 @@ function standIn() {
         shifting: bool,
         /// JavaScript to throw when the accounts are first asked for.
         thrown: &'static str,
+        /// The limit the entry gives the body, in milliseconds.
+        limit: u64,
+        /// The request, counted from 1, that takes `slow_ms`; 0 for none.
+        slow_at: u32,
+        slow_ms: u64,
+        /// Whether a request after the slow one throws, so that one made is seen.
+        stop_after: bool,
         accounts: Vec<(String, Vec<Mailbox>)>,
     }
 
@@ -190,6 +215,10 @@ function standIn() {
                 absent: false,
                 shifting: false,
                 thrown: "null",
+                limit: LIMIT,
+                slow_at: 0,
+                slow_ms: 0,
+                stop_after: false,
                 accounts: vec![(account.to_owned(), mailboxes)],
             }
         }
@@ -228,18 +257,22 @@ function standIn() {
                 })
                 .collect();
             format!(
-                "var DATA = {{running:{},absent:{},shifting:{},thrown:{},accounts:[{}]}};",
+                "var DATA = {{running:{},absent:{},shifting:{},thrown:{},slowAt:{},slowMs:{},\
+                 stopAfter:{},accounts:[{}]}};",
                 self.running,
                 self.absent,
                 self.shifting,
                 self.thrown,
+                self.slow_at,
+                self.slow_ms,
+                self.stop_after,
                 accounts.join(",")
             )
         }
 
         fn script(&self) -> String {
             let body = FixedScript::search().body();
-            format!("{}{STAND_IN}{body}\n{ENTRY}", self.data())
+            format!("{}{STAND_IN}{body}\n{}", self.data(), entry(self.limit))
         }
 
         /// Runs the body for this account and mailbox.
@@ -522,6 +555,55 @@ function standIn() {
             ]
         );
         // The empty environment is the runner's doing (T05), and these tests use the runner.
+    }
+
+    /// A mailbox whose script's `request`th request of Mail takes `slow_ms`, under `limit`.
+    fn slow(limit: u64, request: u32, slow_ms: u64) -> Mail {
+        let mut mail = Mail::holding("personal", vec![inbox(personal())]);
+        mail.limit = limit;
+        mail.slow_at = request;
+        mail.slow_ms = slow_ms;
+        mail
+    }
+
+    /// SL03, spec 011: the body ends by itself, long before its starter's patience.
+    #[test]
+    fn sl03_the_script_ends_by_itself() {
+        let mail = slow(300, 1, 600);
+        let started = Instant::now();
+        assert_eq!(
+            mail.ask("personal", "INBOX"),
+            Answer::Failed(Kind::TimedOut)
+        );
+        assert!(started.elapsed() < Duration::from_secs(10));
+    }
+
+    /// SL04: under a limit that is not reached, the answers are as before. H01 to H07 run
+    /// under [`LIMIT`] too.
+    #[test]
+    fn sl04_a_prompt_stand_in_with_a_limit_answers_as_before() {
+        let mail = Mail::holding("personal", vec![inbox(personal())]);
+        assert_eq!(mail.limit, LIMIT);
+        assert_records(&records(mail.ask("personal", "INBOX")), &personal());
+    }
+
+    /// SL05: nothing is checked after the last request, the tenth.
+    #[test]
+    fn sl05_slow_only_at_the_last_request_gives_the_messages() {
+        let mail = slow(3_000, 10, 3_500);
+        assert_records(&records(mail.ask("personal", "INBOX")), &personal());
+    }
+
+    /// SL06: after a slow fifth request nothing further is asked: a sixth would throw, and the
+    /// answer would be that event.
+    #[test]
+    fn sl06_nothing_is_asked_after_the_limit() {
+        let mut mail = slow(3_000, 5, 3_500);
+        mail.stop_after = true;
+        assert_eq!(
+            mail.ask("personal", "INBOX"),
+            Answer::Failed(Kind::TimedOut)
+        );
     }
 
     /// The assumptions about the runner alone, apart from the script's logic. If this fails,

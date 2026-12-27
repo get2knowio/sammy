@@ -245,12 +245,11 @@ fn rp09_the_link_carries_no_owner_command_and_no_second_pairing() {
         session.send_line(line.as_bytes());
         assert!(session.closed().is_empty(), "{line}");
         device_saw(&mut device, "link down");
-        // Still waiting: closing the link's bridge does not close the request (see the record).
-        assert_eq!(owner.waiting(), 1, "{line}");
-        owner.deny(&id);
+        // Closing the link's bridge closes the request: it is never approved (spec 011).
+        owner.caller_gone(&id, "approve");
     }
     drop(device);
-    assert_eq!(sammy.stop(), 0);
+    assert_eq!(sammy.stop(), 0, "nothing was read");
 }
 
 #[test]

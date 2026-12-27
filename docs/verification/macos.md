@@ -76,10 +76,13 @@ input, standard error discarded unread, a 30 second deadline and a 32 MiB bound 
 Six arguments: `-l`, `JavaScript`, `-e`, the script's text, `a:<account>`, `m:<mailbox>`. The
 account and mailbox are the authorized binding's; nothing of the request is passed.
 
-The script, in full (entry line, a line feed, body):
+The script, in full (entry line, a line feed, body). Amended by spec 011 (2026-12-27): the script now carries the
+30 second limit itself and ends before its next request of Mail once it has passed; it does not
+interrupt a request already made. The text below is the new one, and has not been run against
+Mail ([spec 011](../../specs/011-no-orphaned-work/)).
 
 ```javascript
-function run(argv) { return main(argv, function () { return Application('com.apple.mail'); }); }
+function run(argv) { return main(argv, function () { return Application('com.apple.mail'); }, 30000); }
 function hex(text) {
   var out = '', i, unit;
   for (i = 0; i < text.length; i += 1) {
@@ -106,36 +109,51 @@ function only(list, wanted) {
   }
   return found;
 }
-function main(argv, locate) {
-  var mail, account, mailbox, at, boxes, box, messages, before, after, subjects, senders, dates, i, ms, out;
+function late(started, limit) {
+  var spent = Date.now() - started;
+  return spent < 0 || spent > limit;
+}
+function main(argv, locate, limit) {
+  var mail, account, mailbox, at, boxes, box, messages, before, after, subjects, senders, dates, i, ms, out, started;
   try {
+    started = Date.now();
     if (argv.length !== 2 || argv[0].slice(0, 2) !== 'a:' || argv[1].slice(0, 2) !== 'm:') {
       return answer('error internal');
     }
     account = argv[0].slice(2);
     mailbox = argv[1].slice(2);
+    if (late(started, limit)) { return answer('error timed-out'); }
     try {
       mail = locate();
       if (mail.running() !== true) { return answer('error not-running'); }
     } catch (absent) {
       return answer('error no-application');
     }
+    if (late(started, limit)) { return answer('error timed-out'); }
     at = only(mail.accounts.id(), account);
     if (at === -1) { return answer('error account-missing'); }
     if (at === -2) { return answer('error account-ambiguous'); }
     boxes = mail.accounts.byId(account).mailboxes;
+    if (late(started, limit)) { return answer('error timed-out'); }
     at = only(boxes.name(), mailbox);
     if (at === -1) { return answer('error mailbox-missing'); }
     if (at === -2) { return answer('error mailbox-ambiguous'); }
     box = boxes.at(at);
+    if (late(started, limit)) { return answer('error timed-out'); }
     if (String(box.name()) !== mailbox) { return answer('error changed'); }
     messages = box.messages;
+    if (late(started, limit)) { return answer('error timed-out'); }
     before = messages.id();
     if (before.length > 5000) { return answer('error too-many'); }
+    if (late(started, limit)) { return answer('error timed-out'); }
     subjects = messages.subject();
+    if (late(started, limit)) { return answer('error timed-out'); }
     senders = messages.sender();
+    if (late(started, limit)) { return answer('error timed-out'); }
     dates = messages.dateReceived();
+    if (late(started, limit)) { return answer('error timed-out'); }
     after = messages.id();
+    if (late(started, limit)) { return answer('error timed-out'); }
     if (only(boxes.name(), mailbox) !== at) { return answer('error changed'); }
     if (after.length !== before.length || subjects.length !== before.length ||
         senders.length !== before.length || dates.length !== before.length) {
@@ -237,6 +255,28 @@ about `osascript`, macOS or Mail.
 | D10 to D14 | the structure tests | observed, Linux |
 | J1 to J5 | across the rows above | observed, Linux |
 
+Amended by spec 011 (2026-12-27), the script's own time limit ([spec 011](../../specs/011-no-orphaned-work/)). Nothing was run against Mail.
+
+| Rows | Where | State |
+| --- | --- | --- |
+| S01 amended, S12, S13, and the added forbidden additions | `tests/script.rs` | observed, Linux |
+| SL01 | `answer.rs` | observed, Linux |
+| SL02 | `tests/apple_mail_provider.rs` | observed, Linux |
+| SL03 to SL06 | `transport/system.rs` | **not yet observed: CI** (they compile under the macOS cross lint; the stand-in only, never Mail) |
+| N23 to N25 | §3 | not observed |
+
+What the limit bounds, and what it does not:
+
+| Situation | Bound by the script's limit |
+| --- | --- |
+| The service is alive | 30 s, by the runner, as before |
+| The service has gone; Mail answers each request, slowly | no request is started after 30 s of the script's own time (shown only against stand-ins) |
+| The service has gone; Mail never answers one request | **none** |
+
+The script cannot check anything while it is inside a request. What ends a request Mail never
+answers is not known from any retrieved source; from familiarity, **unverified**, a request to an
+application times out after about two minutes with error `-1712`.
+
 ## Breakages
 
 Each was made alone, the named tests failed, and the change was reverted and compared byte for
@@ -337,7 +377,7 @@ familiarity with macOS, not from a retrieved source.
    accounts must not be connected to any real mail service that holds other mail.
 3. The repository at the commit under test, built on that Mac: `cargo build --locked`
    and `cargo build --examples --locked`.
-4. You have read steps N01 to N22 and the stop conditions.
+4. You have read steps N01 to N25 and the stop conditions.
 
 Loading the messages (issue #19, unsettled). Two methods are suggested; **both are untested**.
 Record which you used.
@@ -394,6 +434,9 @@ Do not paste message text other than fixture text.
 | N19 | Identifier stability | Run `... -- ids <personal-id> INBOX` twice in one run of the tool (the tool searches twice and compares), then run the tool again | Same within a run (expected yes); across runs (expected no) | not observed |
 | N20 | What else the consent allows | From N02's dictionary: list the commands and writable properties the same grant would permit (sending, deleting, body text). **Do not exercise any** | The list. It is the size of what the fixed script withholds | not observed |
 | N21 | The served path | In one terminal: `./target/debug/sammy serve --endpoint /tmp/sammy-apple/s --policy /tmp/sammy-apple/policy.json --apple-mail --device demo-device --audit /tmp/sammy-apple/audit.jsonl`. In another, from the repository: the `printf ... \| ./target/debug/sammy bridge` command of `specs/005-local-mcp-search/quickstart.md` §3 with `work-inbox` changed to `personal-inbox` and `/tmp/sammy-demo/s` to `/tmp/sammy-apple/s` | The reply for the five-result search, by subject; the audit record's outcome | not observed |
+| N23 | Spec 011: Mail suspended, the starter alive. Synthetic profile only; run N23 to N25 **before** N22, with the snapshot of N10 taken again before them and compared as N12 after | With Mail running: `kill -STOP "$(pgrep -x Mail)"` *(unverified)*; the N04 command; wait for its line; `kill -CONT "$(pgrep -x Mail)"` *(unverified)*; `ps -axo pid,etime,command \| grep '[o]sascript'` *(unverified)* | The line (expected `unavailable` at about 30 s) and whether `osascript` is gone afterwards. The snapshot comparison | not observed |
+| N24 | Spec 011: Mail suspended, the starter killed | As N23, but start the N04 command, kill the comparison tool two seconds later, leave Mail suspended, and run the `ps` line every ten seconds for five minutes; then `kill -CONT` | Whether `osascript` ends by itself, after how many seconds, and what it would have answered if that can be seen. **This is the observation the feature cannot make here** | not observed |
+| N25 | Spec 011: an orderly stop during a search | With Mail running normally, start the service of N21 with `--exit-when-stdin-closes` added, send the search of N21 and end the service's standard input at once; then run the `ps` line *(unverified)* | Whether `osascript` remains, and for how long | not observed |
 | N22 | Clean-up | Delete the test accounts' messages and the test user account, or keep the profile for the next run; `tccutil reset AppleEvents` | What was left in place | not observed |
 
 ### 4. The policy for these steps
@@ -449,8 +492,9 @@ and N06, N08, N09, N11 and N12 gave their expected results; otherwise it says wh
 - Identifiers last only for one run of the service (#17).
 - The OS permission is reported as granted and consent is found at dispatch; the first prompt
   runs against the 30 second deadline (#69).
-- If the service ends during a search, nothing ends the script runner: it goes on until Mail
-  answers (#72).
+- If the service ends during a search, nothing but the script itself ends the script runner:
+  from spec 011 it starts no further request after 30 s, but one request Mail never answers is
+  not bounded (#72). *Amended by spec 011 (2026-12-27).*
 - Between the check that Mail is running and the first question, Mail may be quit; that question
   may then start Mail (inferred, unverified).
 - One call to Mail at a time, so queued calls can each wait the whole deadline (#53).
@@ -517,6 +561,9 @@ and N06, N08, N09, N11 and N12 gave their expected results; otherwise it says wh
 | `src/diag.rs` unit test | the quoted usage line is the new one; one row for the new diagnostic |
 | `tests/executable.rs` | the `USAGE` constant is the new usage line |
 
+Amended by spec 011 (2026-12-27): `tests/script.rs` S01 expects the entry line with the limit; its lists gained the names the
+limit needs, and S12 and S13 were added.
+
 No test was weakened, skipped or removed. `tests/support/mod.rs` and `tests/harness/` are
 unchanged; `experiments/mcp/` is unchanged.
 
@@ -537,7 +584,8 @@ unchanged; `experiments/mcp/` is unchanged.
 
 ## Skipped checks
 
-- Every native row, N01 to N22: no Mac, no Apple Mail, no profile.
+- Every native row, N01 to N22: no Mac, no Apple Mail, no profile. Amended by spec 011 (2026-12-27): N23 to N25 are added
+  and not observed either, so N01 to N25.
 - The snapshot script: never run (only parsed by Node for syntax).
 - Loading the `.eml` files into any mail program: never tried (#19).
 - The gate that task T005 asks for right after the crate was set up was not run as a separate
@@ -556,6 +604,9 @@ transport), #66 (which program holds the consent), #67 (large mailboxes), #68 (l
 identifiers, local mailboxes), #69 (host permission and first prompt), #70 (`mail.read`), #72
 (stopping the service during a search).
 **#13 stays open**, and nothing was closed.
+
+Amended by spec 011 (2026-12-27): #72 is settled in part by the script's own limit; #105 (opened with spec 011) records that
+the classic Outlook script has no such limit.
 
 No deferral marker is left: this search, which excludes this record because it quotes the
 pattern, printed nothing.

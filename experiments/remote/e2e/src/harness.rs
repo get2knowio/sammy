@@ -414,6 +414,17 @@ impl Owner {
         assert_eq!(self.line()["closed"]["why"], "denied_by_owner");
     }
 
+    /// The service closes `id` because its caller has gone (spec 011): it is no longer listed,
+    /// and `command` for it (`approve` or `deny`) is answered `not_pending`.
+    pub fn caller_gone(&mut self, id: &str, command: &str) {
+        let closed = self.line();
+        assert_eq!(closed["closed"]["id"], id, "{closed}");
+        assert_eq!(closed["closed"]["why"], "caller_gone", "{closed}");
+        assert_eq!(self.waiting(), 0);
+        let answer = self.tell(&format!("{command} {id}"));
+        assert_eq!(answer["error"], "not_pending", "{answer}");
+    }
+
     /// Whether a request is still waiting.
     pub fn waiting(&mut self) -> u64 {
         self.send("list");

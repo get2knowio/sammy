@@ -1,8 +1,10 @@
 //! The requests that wait for the owner (data-model.md §3).
 //!
 //! An entry is **waiting**, then **approved** or **closed**, and only the thread that registered
-//! it takes it out: a grant is handed to one call and no other. Every transition happens under
-//! one lock. The registry can deny; it cannot grant, because a grant is made only by
+//! it takes it out: a grant is handed to one call and no other. That thread also closes its own
+//! entry, as `caller_gone`, when the caller it serves has left (spec 011). Every transition
+//! happens under one lock, so that of an approval and such a closing exactly one finds the entry
+//! waiting. The registry can deny; it cannot grant, because a grant is made only by
 //! [`Engine::approve`] from the pending request the entry holds.
 //!
 //! **Lock order: engine, then registry, then audit.** A caller of [`Registry::approve`] holds
@@ -21,9 +23,10 @@ use sammy_core::{
 };
 
 use crate::clock::Clock;
+use crate::service::Presence;
 
-/// The longest a wait goes without reading the clock, and the longest [`Registry::changes`]
-/// blocks.
+/// The longest a wait goes without reading the clock and asking for its caller, and the longest
+/// [`Registry::changes`] blocks.
 const STEP: Duration = Duration::from_millis(25);
 
 /// The number of a waiting request, printed `a-<n>`. It is not a secret.
@@ -63,6 +66,8 @@ pub enum Closed {
     Revoked,
     /// The policy changed.
     PolicyChanged,
+    /// The caller's input ended or its connection failed (spec 011).
+    CallerGone,
 }
 
 impl Closed {
@@ -74,6 +79,7 @@ impl Closed {
             Self::Unavailable => "approval_unavailable",
             Self::Revoked => "revoked",
             Self::PolicyChanged => "policy_changed",
+            Self::CallerGone => "caller_gone",
         }
     }
 }
@@ -135,6 +141,8 @@ struct Entry {
     state: State,
     shown: Shown,
     deadline: u64,
+    /// Whether [`Registry::waiting`] has given it out.
+    listed: bool,
 }
 
 #[derive(Default)]
@@ -153,7 +161,19 @@ impl Inner {
         match self.entries.get_mut(&id) {
             Some(entry) if matches!(entry.state, State::Waiting(_)) => {
                 entry.state = State::Closed(why);
-                self.events.push(Event::Closed(id, why));
+                // A caller can come and go far faster than an interface that takes nothing, such
+                // as a console whose terminal is held, and what is untold must not pile up: of a
+                // request it has not been told of, it is told nothing.
+                let untold = self
+                    .events
+                    .iter()
+                    .rposition(|event| matches!(event, Event::Pending(n, _) if *n == id));
+                match untold {
+                    Some(at) if why == Closed::CallerGone && !entry.listed => {
+                        self.events.remove(at);
+                    }
+                    _ => self.events.push(Event::Closed(id, why)),
+                }
                 self.version += 1;
                 true
             }
@@ -261,6 +281,7 @@ impl Registry {
                 state: State::Waiting(Box::new(pending)),
                 shown,
                 deadline,
+                listed: false,
             },
         );
         inner.version += 1;
@@ -269,9 +290,17 @@ impl Registry {
     }
 
     /// Blocks until `id` is approved or closed, and takes it out. Only the thread that
-    /// registered it calls this.
-    pub fn wait(&self, id: ApprovalId, clock: &dyn Clock) -> Result<Grant, Closed> {
+    /// registered it calls this. After each step `presence` is asked, with the lock released; a
+    /// caller that has gone closes the entry if it is still waiting. The deadline is looked at
+    /// first.
+    pub fn wait(
+        &self,
+        id: ApprovalId,
+        clock: &dyn Clock,
+        presence: &mut dyn Presence,
+    ) -> Result<Grant, Closed> {
         let mut inner = self.lock().ok_or(Closed::Unavailable)?;
+        let mut gone = false;
         loop {
             let Some(entry) = inner.entries.get(&id) else {
                 return Err(Closed::Unavailable);
@@ -279,15 +308,22 @@ impl Registry {
             if matches!(entry.state, State::Waiting(_)) {
                 if clock.now().as_millis() >= entry.deadline {
                     inner.close(id, Closed::Timeout);
-                    self.changed.notify_all();
+                } else if gone {
+                    inner.close(id, Closed::CallerGone);
                 } else {
                     inner = self
                         .changed
                         .wait_timeout(inner, STEP)
                         .map_err(|_| Closed::Unavailable)?
                         .0;
+                    // The look at the caller is input, so it is made without the lock. What
+                    // became of the entry meanwhile is read again above.
+                    drop(inner);
+                    gone = presence.gone();
+                    inner = self.lock().ok_or(Closed::Unavailable)?;
                     continue;
                 }
+                self.changed.notify_all();
             }
             inner.version += 1;
             self.changed.notify_all();
@@ -368,14 +404,17 @@ impl Registry {
 
     /// The requests waiting now, oldest first.
     pub fn waiting(&self) -> Vec<(ApprovalId, Shown)> {
-        let Some(inner) = self.lock() else {
+        let Some(mut inner) = self.lock() else {
             return Vec::new();
         };
         inner
             .entries
-            .iter()
+            .iter_mut()
             .filter(|(_, entry)| matches!(entry.state, State::Waiting(_)))
-            .map(|(id, entry)| (*id, entry.shown.clone()))
+            .map(|(id, entry)| {
+                entry.listed = true;
+                (*id, entry.shown.clone())
+            })
             .collect()
     }
 

@@ -20,7 +20,7 @@ use harness::{
 use sammy::approvals::{ApprovalId, Closed, Registry, Shown};
 use sammy::audit::{AnyWriter, AuditLog};
 use sammy::control::VERIFIED;
-use sammy::service::{Host, Service, Setup};
+use sammy::service::{Host, Present, Service, Setup};
 use sammy_core::{
     Call, ClaimedMetadata, Decision, HostState, MailError, MailProvider, OsPermission,
     ProviderSupport, RawValue,
@@ -651,5 +651,8 @@ fn q10_an_answer_at_the_deadline_with_nothing_else_looking() {
     clock.advance(WAIT_MS);
     assert!(!registry.approve(&engine, id, &clock, |_| panic!("approved")));
     assert!(!registry.deny(id, &clock, |_| panic!("denied")));
-    assert!(matches!(registry.wait(id, &clock), Err(Closed::Timeout)));
+    assert!(matches!(
+        registry.wait(id, &clock, &mut Present),
+        Err(Closed::Timeout)
+    ));
 }

@@ -12,9 +12,15 @@
 //! The preview is one lookup made before any answer: it shows the owner the message's account,
 //! sender and subject, and never its body. It is counted apart from a read.
 //!
-//! **The last recheck** is inside `run`, after the provider returns and before the result
-//! leaves the core. A reply made from a result that `run` had already released is not
+//! **The last recheck** of the policy is inside `run`, after the provider returns and before the
+//! result leaves the core. A reply made from a result that `run` had already released is not
 //! recalled, and neither is one already written.
+//!
+//! **A caller that leaves** (spec 011). A call the policy asks about asks [`Presence`] before
+//! the owner is asked, on every step of the wait, and once more after an approval and before the
+//! grant is redeemed. **That is the last check for a departed caller.** A caller that leaves
+//! after it, while the message is read or the reply written, gets the message read once, and the
+//! record says `served`, which means released towards the connection, not delivered.
 
 use std::fmt;
 use std::sync::{Arc, PoisonError, RwLock, RwLockReadGuard};
@@ -103,6 +109,30 @@ impl From<Disclosure> for CallReply {
     }
 }
 
+/// Whether the caller of one call is still there. Only the code that holds the connection can
+/// know; the service only asks (spec 011, contracts/abandoned-requests.md §1).
+pub trait Presence {
+    /// True once the caller's input has ended or its connection has failed. It never becomes
+    /// false again. Asking does no more than one bounded, non-blocking look.
+    fn gone(&mut self) -> bool;
+}
+
+/// A caller that is always there: one that has no connection, as in process.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Present;
+
+impl Presence for Present {
+    fn gone(&mut self) -> bool {
+        false
+    }
+}
+
+/// The connection a call arrived on: which it is, and whether its caller is still there.
+struct Asker<'a> {
+    tag: CallerTag,
+    presence: &'a mut dyn Presence,
+}
+
 /// Which connection a call arrived on: the service's own count, from 1. Nothing a client sends
 /// is in it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -180,6 +210,13 @@ impl Note {
     fn refused(&mut self, reason: impl Into<ReasonCode>) {
         self.0.reason = reason.into();
         self.0.outcome = Some(OutcomeCode::Refused);
+    }
+
+    /// The caller has gone: the reason and the outcome are set together, so that neither is
+    /// written without the other.
+    fn abandoned(&mut self) {
+        self.0.reason = ReasonCode::CallerGone;
+        self.0.outcome = Some(OutcomeCode::Abandoned);
     }
 
     /// A denial of the core: its reason, rule and revision.
@@ -278,6 +315,7 @@ impl<P: MailProvider, H: Host> Service<P, H> {
         claimed: &ClaimedMetadata,
         tool: &str,
         arguments: Arguments<'_>,
+        presence: &mut dyn Presence,
     ) -> CallReply {
         if self.audit.failed() {
             return CallReply::Denied;
@@ -290,7 +328,8 @@ impl<P: MailProvider, H: Host> Service<P, H> {
         note.0.tool = Some(Tool::of(tool));
         let reply = match arguments {
             Arguments::Written(arguments) => {
-                self.decide(&mut note, tag, caller, claimed, tool, arguments)
+                let asker = Asker { tag, presence };
+                self.decide(&mut note, asker, caller, claimed, tool, arguments)
             }
             Arguments::Repeated(field) => self.repeated(&mut note, caller, claimed, tool, field),
         };
@@ -340,7 +379,7 @@ impl<P: MailProvider, H: Host> Service<P, H> {
     fn decide(
         &self,
         note: &mut Note,
-        tag: CallerTag,
+        asker: Asker<'_>,
         caller: &Caller,
         claimed: &ClaimedMetadata,
         tool: &str,
@@ -384,7 +423,7 @@ impl<P: MailProvider, H: Host> Service<P, H> {
             }
             Decision::Ask(pending) => {
                 drop(engine);
-                self.ask(note, tag, call, pending)
+                self.ask(note, asker, call, pending)
             }
         }
     }
@@ -393,7 +432,7 @@ impl<P: MailProvider, H: Host> Service<P, H> {
     fn ask(
         &self,
         note: &mut Note,
-        tag: CallerTag,
+        asker: Asker<'_>,
         call: Call<'_>,
         pending: PendingApproval,
     ) -> CallReply {
@@ -403,7 +442,12 @@ impl<P: MailProvider, H: Host> Service<P, H> {
             note.refused(ReasonCode::ApprovalUnavailable);
             return CallReply::Denied;
         }
-        let shown = match self.shown(tag, &pending) {
+        // Nobody is asked, and nothing looked up, for a caller that has already gone.
+        if asker.presence.gone() {
+            note.abandoned();
+            return CallReply::Denied;
+        }
+        let shown = match self.shown(asker.tag, &pending) {
             Ok(shown) => shown,
             Err(PreviewError::Failed(error)) => {
                 note.0.error = Some(error);
@@ -452,8 +496,12 @@ impl<P: MailProvider, H: Host> Service<P, H> {
             return CallReply::Denied;
         }
         drop(engine);
-        let grant = match self.registry.wait(id, self.clock.as_ref()) {
+        let grant = match self.registry.wait(id, self.clock.as_ref(), asker.presence) {
             Ok(grant) => grant,
+            Err(Closed::CallerGone) => {
+                note.abandoned();
+                return CallReply::Denied;
+            }
             Err(closed) => {
                 note.refused(reason_of(closed));
                 return CallReply::Denied;
@@ -463,6 +511,12 @@ impl<P: MailProvider, H: Host> Service<P, H> {
         // An answer that could not be recorded, or any failure since the request, authorizes
         // nothing. The call cannot be recorded either.
         if self.audit.failed() {
+            return CallReply::Denied;
+        }
+        // The owner may have answered a moment before the departure was noticed. The grant is
+        // then not redeemed.
+        if asker.presence.gone() {
+            note.abandoned();
             return CallReply::Denied;
         }
         let Some(engine) = self.engine() else {
@@ -566,6 +620,7 @@ fn reason_of(closed: Closed) -> ReasonCode {
         Closed::Unavailable => ReasonCode::ApprovalUnavailable,
         Closed::Revoked => ReasonCode::Revoked,
         Closed::PolicyChanged => Reason::PolicyChanged.into(),
+        Closed::CallerGone => ReasonCode::CallerGone,
     }
 }
 
@@ -607,7 +662,22 @@ impl<P: MailProvider, H: Host> CallerPort<'_, P, H> {
         tool: &str,
         arguments: Arguments<'_>,
     ) -> CallReply {
-        self.service.call(tag, caller, claimed, tool, arguments)
+        self.call_watching(tag, caller, claimed, tool, arguments, &mut Present)
+    }
+
+    /// As [`CallerPort::call`], for a caller that may leave: a call the policy asks about is
+    /// closed, and nothing is read for it, once `presence` says the caller has gone.
+    pub fn call_watching(
+        &self,
+        tag: CallerTag,
+        caller: &Caller,
+        claimed: &ClaimedMetadata,
+        tool: &str,
+        arguments: Arguments<'_>,
+        presence: &mut dyn Presence,
+    ) -> CallReply {
+        self.service
+            .call(tag, caller, claimed, tool, arguments, presence)
     }
 }
 

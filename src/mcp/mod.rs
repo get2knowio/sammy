@@ -11,7 +11,7 @@ use std::fmt;
 use sammy_core::{Caller, ClaimedMetadata, Field, MailProvider, Operation, RawArguments, RawValue};
 use serde_json::Value;
 
-use crate::service::{Arguments, CallReply, CallerPort, CallerTag, Host};
+use crate::service::{Arguments, CallReply, CallerPort, CallerTag, Host, Presence, Present};
 use wire::{Node, Shape};
 
 const PROTOCOL_KEY: &str = "io.modelcontextprotocol/protocolVersion";
@@ -139,6 +139,16 @@ impl<'s, P: MailProvider, H: Host> Server<'s, P, H> {
     /// empty line, JSON, the shape of the message, the older handshake, the method, the
     /// parameters, the revision.
     pub fn handle_line(&self, caller: &Caller, line: &[u8]) -> Reply {
+        self.handle_line_watching(caller, line, &mut Present)
+    }
+
+    /// As [`Server::handle_line`], for a caller that may leave while its call waits.
+    pub fn handle_line_watching(
+        &self,
+        caller: &Caller,
+        line: &[u8],
+        presence: &mut dyn Presence,
+    ) -> Reply {
         if line.len() > MAX_LINE_BYTES {
             return answer(reply::error(None, reply::INVALID_REQUEST));
         }
@@ -151,11 +161,20 @@ impl<'s, P: MailProvider, H: Host> Server<'s, P, H> {
         match wire::classify(&tree) {
             Shape::Notification | Shape::Response => silence(),
             Shape::Invalid { id } => answer(reply::error(id.as_ref(), reply::INVALID_REQUEST)),
-            Shape::Request { id, method, tree } => self.request(caller, &id, method, tree),
+            Shape::Request { id, method, tree } => {
+                self.request(caller, &id, method, tree, presence)
+            }
         }
     }
 
-    fn request(&self, caller: &Caller, id: &Value, method: &str, tree: &Node) -> Reply {
+    fn request(
+        &self,
+        caller: &Caller,
+        id: &Value,
+        method: &str,
+        tree: &Node,
+        presence: &mut dyn Presence,
+    ) -> Reply {
         let params = tree.get("params");
         let invalid = || answer(reply::error(Some(id), reply::INVALID_PARAMS));
         let method = match method {
@@ -204,7 +223,7 @@ impl<'s, P: MailProvider, H: Host> Server<'s, P, H> {
         match (method, call) {
             (Method::Discover, _) => answer(reply::discover(id)),
             (Method::Call, Some((name, arguments))) => {
-                let outcome = self.call(caller, &claimed(meta), name, arguments);
+                let outcome = self.call(caller, &claimed(meta), name, arguments, presence);
                 let (line, class) = reply::call(id, &outcome);
                 Reply {
                     line: Some(line),
@@ -224,9 +243,13 @@ impl<'s, P: MailProvider, H: Host> Server<'s, P, H> {
         claimed: &ClaimedMetadata,
         name: &str,
         arguments: &[(String, Node)],
+        presence: &mut dyn Presence,
     ) -> CallReply {
         let repeated = wire::repeated_keys(arguments);
-        let call = |written| self.port.call(self.tag, caller, claimed, name, written);
+        let mut call = |written| {
+            self.port
+                .call_watching(self.tag, caller, claimed, name, written, presence)
+        };
         if !repeated.is_empty() {
             // Neither occurrence is used and the core is not asked to decide what was sent.
             let names = argument_names(Operation::parse(name).unwrap_or(Operation::MailSearch));

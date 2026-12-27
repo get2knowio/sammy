@@ -58,7 +58,10 @@ Values of specs 004 and 005 that are not listed are unchanged.
 - Every arrow is taken under the registry's one lock.
 - `approve` calls `Engine::approve(pending, clock.now())` inside that lock; if the engine refuses (the policy changed a moment before), the entry becomes `closed(policy_changed)` and the owner is told `not_pending`.
 - Only the thread that registered an entry removes it. An entry is never handed to another call.
-- Reasons: `denied_by_owner`, `approval_timeout`, `approval_unavailable`, `revoked`, `policy_changed`.
+- Reasons: `denied_by_owner`, `approval_timeout`, `approval_unavailable`, `revoked`, `policy_changed`,
+  `caller_gone`.
+  *Amended by spec 011 (2026-12-27): `caller_gone` is the sixth, entered by the asking thread when its caller's input has
+  ended while the entry waits ([spec 011](../../011-no-orphaned-work/)).*
 
 ## 4. One call
 

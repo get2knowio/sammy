@@ -52,5 +52,6 @@ pub const MAX_MESSAGES: usize = 5_000;
 /// The most bytes read of an answer.
 pub const MAX_ANSWER_BYTES: usize = 32 * 1024 * 1024;
 
-/// How long the script runner has for one call.
+/// How long the script runner has for one call. The script carries the same number and ends
+/// itself once it has passed, before its next request of Mail (spec 011).
 pub const DEADLINE: Duration = Duration::from_secs(30);
