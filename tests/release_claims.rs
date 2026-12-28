@@ -2761,7 +2761,35 @@ mod served {
                 60,
                 control,
             );
-            let process = Process::start_limited(placement.units, directory.path(), &arguments);
+            // With the control endpoint the service writes its key file before the start
+            // record, so the limit cannot be zero: it stands at the end of the filler, and
+            // the start record is the first write on a descriptor just opened for appending.
+            // A host that lets such a write through cannot be made to fail this record from
+            // outside (macOS x86_64, CI run 52353739503: the file ended one record past the
+            // limit). There this half is written down as not caused and is not judged; the
+            // half without the control endpoint is, under a limit of zero, which no write of
+            // any length can be within wherever the host counts the write from.
+            let units = if control {
+                let refused =
+                    limit::first_append_refused().unwrap_or_else(|why| row.not_caused(&why));
+                if !refused {
+                    evidence::append(
+                        "faults.tsv",
+                        &format!(
+                            "VL13\tSB\t1\tunit={unit}\tlimit={}\tcontrol=true\tnot caused: \
+                             this host lets a first append past a limit at the end of the \
+                             file\n",
+                            placement.limit
+                        ),
+                    );
+                    println!("VL13 control=true not caused: first append is let through here");
+                    continue;
+                }
+                placement.units
+            } else {
+                0
+            };
+            let process = Process::start_limited(units, directory.path(), &arguments);
             let ended = process.finish_or_signal().unwrap_or_else(|signal| {
                 row.not_caused(&format!(
                     "the service was ended by signal {signal}: SIGXFSZ was not ignored"
@@ -2770,7 +2798,8 @@ mod served {
             evidence::append(
                 "faults.tsv",
                 &format!(
-                    "VL13\tSB\t1\tunit={unit}\tlimit={}\tcount=-\towner=-\n",
+                    "VL13\tSB\t1\tunit={unit}\tlimit={}\tfiller={}\tcontrol={control}\tcount=-\towner=-\n",
+                    units * unit,
                     placement.limit
                 ),
             );

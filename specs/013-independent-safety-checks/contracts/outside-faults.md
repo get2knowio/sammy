@@ -87,6 +87,9 @@ Scenario **SB** (`CAN`): the owner attaches; a search; a read of `rc-p-01`; the 
 | VL12 | SB, each of the placements below | as the table below; in every one the diagnostic is written exactly once and the run added exactly the records before the placement, whole | AUD §2 "Failure"; `owner-interface.md` §5 for the owner's lines | C16 |
 | VL13 | SB, `service_started` (record 1), with `--control` and without | `sammy: audit write failed`; status 73; no `sammy: serving`; after the process ends `<dir>` holds only `a`, with the filler unchanged: no socket, no key file | AUD §2 "Failure"; `owner-interface.md` §4 (the start-up order) | C16 |
 
+*Amended 2026-12-28 after the first CI run of pull request 121:* VL13 without `--control` runs under a limit of zero (the filler stays, and must be unchanged). VL13 with `--control` keeps the limit at the end of the filler, because the key file is written first; a host that lets a first append past a limit at the end of the file (asked by a probe, seen on macOS x86_64) cannot be made to fail that record from outside, and there that half is recorded as `not caused` in `faults.tsv` and not judged. This is the one case in which a fault that cannot be caused does not fail the test: the host's answer is a measured property, not a missed attempt, and the other half of the row is still judged.
+
+
 VL12's placements:
 
 | Placement | The owner | The calls | Count |

@@ -1,15 +1,15 @@
 # Independent safety checks: record
 
 **Feature**: `specs/013-independent-safety-checks` (issues #100, #101) | **Date**: 2026-12-28 (UTC)
-| **Branch**: `013-independent-safety-checks`, over `2aa2c09`
+| **Branch**: `013-independent-safety-checks`, over `2aa2c09` | **Cited run**: commit `19f5689` (section 3)
 
 Written by an AI coding agent in a Linux container. All data is synthetic. **The product is
 unchanged**: no file under `src/` or `crates/*/src`, no manifest and no lock file differs from
 `2aa2c09`, and no lever, feature flag or test hook was added.
 
-**Nothing here is a cited run.** What is under "Observed" was seen while the feature was being
-implemented, on an uncommitted tree, on one host. The CI job `trace` and the six test legs have
-**not run**. The cited run of [readiness.md](./readiness.md) has none of these rows.
+**The cited run is the one in section 3**, the run that [readiness.md](./readiness.md) cites. What
+is under "Observed during implementation" (section 4) was seen on an uncommitted tree and is not
+evidence of it. No result of the CI job `trace` or of the six test legs is recorded here yet.
 
 ## 1. What was added
 
@@ -49,16 +49,51 @@ and research.
 Changing what the program may open means changing this table, the one in the network-trace
 contract, rows VC05 and VC11, and `SECURITY.md`.
 
-## 3. Outcomes per platform
+## 3. The cited run, and outcomes per platform
+
+Commit `19f56893c8452212b37f3764d4be09e85e523425`, branch `013-independent-safety-checks`, tree
+clean, `sh docs/verification/readiness.sh`, 2026-12-28T17:59:07Z, Linux x86_64 (uid 0, rustc
+1.101.0, `strace` 6.8). Exit status 0; every step exit 0. Suite: 103 passed, 0 failed, 1 ignored
+(VC11, run by step 4u: 1 passed). Row records: 195, none other than `pass`. Later commits on the
+branch change records only.
 
 | Platform | VR10, VR11 | VL11 to VL13 | VC11 | VC10, VX04, VX05 |
 | --- | --- | --- | --- | --- |
-| Linux x86_64 | not observed in a cited run | not observed in a cited run | not observed in a cited run | not observed in a cited run |
+| Linux x86_64 | pass (cited run) | pass (cited run) | pass (cited run) | pass (cited run) |
 | Linux aarch64 | not observed | not observed | not observed | not observed |
 | macOS aarch64, x86_64 | not observed | not observed | not built (#110) | not observed |
 | Windows x86_64, aarch64 | not selected | not selected | not selected | not observed |
 
-## 4. Observed
+The `Trace` CI job: not observed.
+
+**The race** (`race.tsv`). `T` is the middle time of three undisturbed calls.
+
+| Row | Attempts | `suppressed` | `served` | `refused` | `served` after `revoked` | `T` | Seconds |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| VR10 (search) | 52 | 25 | 24 | 3 | 0 | 840 µs | 0.1 |
+| VR11 (approved read) | 45 | 25 | 20 | 0 | 0 | 1008 µs | 0.1 |
+
+The documents: a store of 999,882 bytes with 4,254 messages; bodies of 999,997 bytes.
+
+**The audit write failure** (`faults.tsv`). The measured unit of `ulimit -f` was 512 bytes. The
+count is the program's own `provider_calls`.
+
+| Row | Scenario, placement | Limit (bytes) | Count | What the owner was answered |
+| --- | --- | --- | --- | --- |
+| VL11 | SA, 3 | 512 | 2 | no owner line recorded |
+| VL13 | SB, 1 (two runs) | 512 | none (nothing served) | no owner line recorded |
+| VL12 | SB, 2 | 512 | 0 | the greeting, `ok` |
+| VL12 | SB, 4 | 1024 | 1 | the greeting, `ok` |
+| VL12 | SB, 5 | 1024 | 1 | the greeting and `approve a-1`, `ok` |
+| VL12 | SB, 6 | 1536 | 2 | the greeting and `approve a-1`, `ok` |
+| VL12 | SB, 7 | 1536 | 3 | the greeting and `approve a-1`, `ok` |
+| VL12 | SB, 8 | 1536 | 3 | the greeting and `approve a-1`, `ok` |
+
+**The trace** (`trace.txt`). 284 judged processes (173 `bridge`, 109 `serve`, 1 `owner`, 1 other);
+377 sockets created and 597 addresses named, all `AF_UNIX`; 7 calls lost at exit; the control, a
+TCP socket the suite itself opens, seen; no finding.
+
+## 4. Observed during implementation (not cited)
 
 Linux x86_64 (kernel 6.18, 4 processors, uid 0, `/bin/sh` = dash, `strace` 6.8, rustc 1.101.0),
 on the uncommitted tree.
@@ -115,7 +150,7 @@ review made BK1, BK2, BK4, BK6 and BK8 again with the release build: each failed
 
 ## 6. Untested and not shown
 
-- Anything on macOS, Windows or Linux aarch64. Whether `ulimit -f` and the race behave on GitHub's
+- The new rows on macOS, Windows or Linux aarch64 (no result recorded). Whether `ulimit -f` and the race behave on GitHub's
   runners.
 - A revocation at every instant of the window: the race samples it.
 - A write that fails for another reason than the file's length.

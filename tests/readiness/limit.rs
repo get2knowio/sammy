@@ -59,6 +59,47 @@ fn probe() -> Result<u64, String> {
     Ok(reached)
 }
 
+/// Whether this host refuses the first write on a descriptor just opened for appending when
+/// the file already ends at the limit. Linux does. One macOS host was seen to let such a write
+/// through (CI run 52353739503: under a limit at the end of the filler the start record, the
+/// first write of the service, was added in full and the next record failed). The question is
+/// asked of the host the same way the service is started: a shell under `ulimit -f 1` with
+/// `SIGXFSZ` ignored appends one byte to a file of exactly one unit.
+pub fn first_append_refused() -> Result<bool, String> {
+    static REFUSED: OnceLock<Result<bool, String>> = OnceLock::new();
+    REFUSED
+        .get_or_init(|| {
+            let unit = unit()?;
+            let directory = filled_directory(unit);
+            let file = directory.path().join("a");
+            let output = Command::new("/bin/sh")
+                .arg("-c")
+                .arg(
+                    "trap \"\" XFSZ; ulimit -f 1 || exit 3; \
+                     exec /bin/sh -c 'printf x >>\"$0\"; exit 0' \"$0\"",
+                )
+                .arg(&file)
+                .output()
+                .map_err(|e| format!("/bin/sh could not be run: {e}"))?;
+            match output.status.code() {
+                None => {
+                    return Err("the shell was ended by a signal: SIGXFSZ was not ignored".into());
+                }
+                Some(0) => {}
+                Some(code) => return Err(format!("the shell ended with status {code}")),
+            }
+            let length = std::fs::metadata(&file).map_or(0, |m| m.len());
+            let refused = length == unit;
+            note(&format!(
+                "a first append to a file that ends at the limit is {} here ({length} bytes \
+                 after it, {unit} before)",
+                if refused { "refused" } else { "let through" }
+            ));
+            Ok(refused)
+        })
+        .clone()
+}
+
 /// The two scenarios of §2.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scenario {
