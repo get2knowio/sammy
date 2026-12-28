@@ -12,6 +12,15 @@ pub const USAGE: &str = "sammy: usage: sammy serve --endpoint <path> --policy <f
 [--http-endpoint <path>] \
 | sammy bridge --endpoint <path> | sammy owner --control <path>";
 
+/// D03 §6 "Protocol errors": no `data` member.
+pub fn unknown_tool() -> serde_json::Value {
+    serde_json::json!({"code": -32602, "message": "Unknown tool"})
+}
+/// D03 §6 check 3.
+pub fn denied() -> serde_json::Value {
+    serde_json::json!({"error": {"code": "denied"}})
+}
+
 /// CLI §3 and OWN §2, status 69.
 #[cfg(not(unix))]
 pub const UNSUPPORTED_PLATFORM: &str = "sammy: unsupported on this platform";
@@ -26,17 +35,9 @@ mod served {
     /// D03 §6 "Methods".
     pub const REVISION: &str = "2026-07-28";
 
-    /// D03 §6 "Protocol errors": no `data` member.
-    pub fn unknown_tool() -> Value {
-        json!({"code": -32602, "message": "Unknown tool"})
-    }
     /// D03 §6.
     pub fn no_method() -> Value {
         json!({"code": -32601, "message": "Method not found"})
-    }
-    /// D03 §6 check 3.
-    pub fn denied() -> Value {
-        json!({"error": {"code": "denied"}})
     }
     /// D02 §5 "Errors"; D03 §6 check 2.
     pub fn invalid(field: &str) -> Value {

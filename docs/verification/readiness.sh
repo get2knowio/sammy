@@ -6,6 +6,8 @@
 # Run at the repository root, on Linux or macOS. Contract:
 # specs/010-release-verification/contracts/evidence-format.md. It needs no account, key, model or
 # mail application, publishes nothing, and writes only in its build and evidence directories.
+# On Linux with `strace` installed it also runs the suite under a system-call trace and checks it
+# (spec 013); elsewhere those two steps are recorded `skipped`.
 #
 # Every step runs, whatever the one before it did. The status is 0 only if every step passed and
 # the working tree was the same at the end. On a tree with uncommitted changes it still runs, says
@@ -13,7 +15,7 @@
 # evidence for a commit.
 
 set -u
-unset SAMMY_READINESS_OUT
+unset SAMMY_READINESS_OUT SAMMY_READINESS_TRACE
 
 if [ "$#" -gt 1 ]; then
     echo "usage: sh docs/verification/readiness.sh [evidence-directory]" >&2
@@ -96,6 +98,7 @@ warn_tree
     say packages "$(packages Cargo.lock)"
     say sammy_version "$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version = "\([^"]*\)".*/\1/p' Cargo.toml)"
     say experiments_packages "$(packages experiments/mcp/Cargo.lock)"
+    say strace "$(strace -V 2>/dev/null | sed -n 1p)"
 } >"$evidence/environment.txt"
 
 # ----- the steps ------------------------------------------------------------------------------
@@ -128,14 +131,53 @@ step() {
 }
 
 suite='cargo test --release --locked --test release_claims'
+# The calls that are traced (spec 013, contracts/network-trace.md): no call that carries what is
+# sent or received, so that no key and no message text is in the trace. `?`: aarch64 has no `fork`
+# or `vfork`, and a name the tracer does not know is an error.
+traced_calls='trace=socket,socketpair,connect,bind,listen,accept,accept4,io_uring_setup,execve,execveat,clone,clone3,?fork,?vfork'
+
+# Row VC11 on the trace of step 4t; it fails unless exactly one test ran and passed.
+check_trace() {
+    env CARGO_TARGET_DIR="$build" SAMMY_READINESS_TRACE="$evidence/trace-raw.txt" \
+        SAMMY_READINESS_OUT="$evidence" \
+        cargo test --release --locked --test release_claims -- --ignored --nocapture vc11_ \
+        >"$build/vc11.txt" 2>&1
+    vc11=$?
+    cat "$build/vc11.txt"
+    [ "$vc11" -eq 0 ] &&
+        grep -q '^test result: ok. 1 passed; 0 failed; 0 ignored' "$build/vc11.txt"
+}
+
+# untraced <reason>: steps 4t and 4u did not run
+untraced() {
+    echo "$1" >"$evidence/traced.txt"
+    echo "$1" >"$evidence/trace-check.txt"
+    record 4t "$suite, under strace" "$1" 0
+    record 4u "$suite -- --ignored vc11_" "$1" 0
+}
 if step 3 build.txt 'CARGO_TARGET_DIR=<build> cargo build --release --locked' \
     env CARGO_TARGET_DIR="$build" cargo build --release --locked; then
     step 4 independent.txt "CARGO_TARGET_DIR=<build> SAMMY_READINESS_OUT=<evidence> $suite" \
         env CARGO_TARGET_DIR="$build" SAMMY_READINESS_OUT="$evidence" \
         cargo test --release --locked --test release_claims
+    if [ "$(uname -s)" != Linux ]; then
+        untraced 'skipped: not Linux'
+    elif ! command -v strace >/dev/null 2>&1; then
+        untraced 'skipped: strace not installed'
+    else
+        step 4t traced.txt \
+            "CARGO_TARGET_DIR=<build> SAMMY_READINESS_OUT=<evidence>/traced strace -f -s 16 --seccomp-bpf -o <evidence>/trace-raw.txt -e $traced_calls $suite" \
+            env CARGO_TARGET_DIR="$build" SAMMY_READINESS_OUT="$evidence/traced" \
+            strace -f -s 16 --seccomp-bpf -o "$evidence/trace-raw.txt" -e "$traced_calls" \
+            cargo test --release --locked --test release_claims
+        step 4u trace-check.txt \
+            "SAMMY_READINESS_TRACE=<evidence>/trace-raw.txt SAMMY_READINESS_OUT=<evidence> $suite -- --ignored vc11_" \
+            check_trace
+    fi
 else
     echo 'not run: build failed' >"$evidence/independent.txt"
     record 4 "$suite" 'not run: build failed' 0
+    untraced 'not run: build failed'
 fi
 
 step 5a rerun.txt 'cargo fmt --all -- --check' \
@@ -197,6 +239,11 @@ lines() {
     say row_records "$(lines "$evidence/rows.tsv")"
     say row_records_not_pass "$(awk -F '\t' '$3 != "pass"' "$evidence/rows.tsv" 2>/dev/null | wc -l | tr -d ' ')"
     say leak_scan_lines "$(lines "$evidence/leak-scan.txt")"
+    if [ -f "$evidence/trace.txt" ]; then
+        say trace "$(grep -E '^(judged_processes|findings):' "$evidence/trace.txt" | join '; ')"
+    else
+        say trace skipped
+    fi
 } >"$evidence/counts.txt"
 
 if [ ! -s "$evidence/rows.tsv" ]; then

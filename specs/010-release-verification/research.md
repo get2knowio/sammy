@@ -249,7 +249,8 @@ the single unsupported observation.
 ### R6. Claims that may rest on re-run evidence alone: a list fixed now — Review
 
 Two asserted claims cannot be reached from outside the program with the in-memory provider,
-because they need a gate inside the provider or a failing writer:
+because they need a gate inside the provider or a failing writer (*amended 2026-12-28:
+superseded for C11 and C16 by spec 013, research R1 to R5*):
 
 | Claim | Why not from outside | Existing tests cited (class R) |
 | --- | --- | --- |

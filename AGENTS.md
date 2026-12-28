@@ -78,9 +78,14 @@ build on Linux, macOS and Windows (x86_64 and aarch64), so code gated to one
 OS is only checked there: keep it behind `#[cfg(target_os = ...)]` attributes
 and keep every platform building. One Linux job also runs `cargo check` on the
 declared minimum Rust (`rust-version`), which rejects syntax that stable accepts.
+The `trace` job runs the release-claims suite under `strace` on both Linux
+architectures and fails on a socket of the program that is not Unix-domain;
+changing what the program may open means changing the table in
+`specs/013-independent-safety-checks/contracts/network-trace.md` §3 with it.
 
 The release verification is `sh docs/verification/readiness.sh`; its record is
-`docs/verification/readiness.md`.
+`docs/verification/readiness.md`, with the record of the checks that cause faults
+from outside and trace the program in `docs/verification/independent-checks.md`.
 
 ## Hard rules
 

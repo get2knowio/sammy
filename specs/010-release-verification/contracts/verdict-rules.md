@@ -6,6 +6,12 @@
 adjusted to them. A change to this file after the first run of the suite is a finding that the
 readiness record must report, with the reason.
 
+**Amended 2026-12-28 by spec 013 (issue #100).** The rows VR10, VR11 and VL11 to VL13 now cause
+the two faults from outside, so class R alone is a fallback for a platform, not the rule; the
+outcome `not observed` is defined for a fault that could not be caused; and the clause of the
+`go` sentence is written only where the fallback applies. What §4 and §6 replaced is quoted where
+they changed. The record lists this as deviation D25.
+
 ## 1. Outcomes
 
 Every row of the scenario matrix has, per implementation and per platform, exactly one:
@@ -18,6 +24,14 @@ Every row of the scenario matrix has, per implementation and per platform, exact
 | `skipped` | could have been run there and was not | the reason |
 | `not built` | the implementation does not exist | the check that pins its absence (VO01, VF01) |
 | `not observed` | needs a host, an application or a person this run did not have | the concrete next test and its issue |
+
+*Amended by spec 013.* A row that must first cause a fault (VR10, VR11, VL11 to VL13) may also
+end `not observed`: the test ran and failed with `not caused:`, because the host did not let the
+suite cause the fault within its bounds. It counts as **no evidence** for the claim on that
+platform: never as `pass`, never as `fail`. A hunt of VR10 or VR11 in which nothing was suppressed
+and 25 or more results were served after the revocation is not this case: it is `fail` (spec 013
+`contracts/outside-faults.md` §5.2). The record says of a `not caused:` in VR10 or VR11 that it may
+be a regression.
 
 `pass` is never inferred: not from a neighbouring platform, not from a re-run of existing tests
 for a row that is a check of this suite, not from documentation.
@@ -52,14 +66,18 @@ line for it (VO07, issue #15) and no verdict.
 
 ## 4. Claims that may rest on class R alone
 
-Fixed here; no other claim may.
+Fixed here; no other claim may. *Amended by spec 013:* C11 and C16 may rest on class R **on a
+platform only where every outside row of the claim is `not observed` on that platform** (VR10,
+VR11; VL11 to VL13). Where an outside row passed, the claim's class there is `I` or `CI`. Where
+one failed, it is a failure. (It replaces: C11 and C16 may rest on class R, on any platform.)
 
 | Claim | Rows |
 | --- | --- |
 | C11: a result not yet released when revocation lands is suppressed | VR07 |
 | C16: a failed audit write denies calls | VL08 |
 
-A verdict that depends on either names it: "…with C11 and C16 accepted on the existing tests".
+A verdict that depends on either names it and the platform: "…with C<n> accepted on the existing
+tests on <platform>". (Before spec 013: "…with C11 and C16 accepted on the existing tests".)
 If either re-run fails, the claim's blocking class decides (§6).
 
 ## 5. Which rows count
@@ -107,8 +125,13 @@ Every `go` sentence has this form, with nothing left out:
 > **Go** for local synthetic use at commit `<sha>`: the in-memory provider over synthetic
 > fixtures, on `<platforms observed>` (pending: `<platforms>`), for an agent that reaches Sammy
 > only through its MCP tools and cannot run code, write the owner's files or drive the desktop
-> (decision 01, TM-L), driven by this repository's own client; with C11 and C16 accepted on the
-> existing tests. Not covered: `<the residual risks by number>`; `<the gaps by number>`.
+> (decision 01, TM-L), driven by this repository's own client; with C<n> accepted on the existing
+> tests on <platform>. Not covered: `<the residual risks by number>`; `<the gaps by number>`.
+
+*Amended by spec 013:* the clause "with C<n> accepted on the existing tests on <platform>" is
+written only for the claims and platforms to which the fallback of §4 applies, and is left out,
+with its semicolon, where no claim rests on it. (It replaces the fixed clause "with C11 and C16
+accepted on the existing tests".)
 
 ### What a verdict is not
 

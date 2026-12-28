@@ -119,6 +119,13 @@ Not in any file; written by the suite into requests.
 | `ZQ7-TOKEN-m8a1` | a `_meta` member `authorization` with value `Bearer ZQ7-TOKEN-m8a1` |
 | `ZQ7-TOKEN-g2f4` | the value of an unknown argument `token` |
 
+*Added by spec 013 (2026-12-28).* Two more strings are in documents that the suite makes at run
+time and never commits (the rule: spec 013 `contracts/outside-faults.md` §3): a store of as many
+identical `personal`/`INBOX` messages as fit in 1,000,000 bytes, each with the subject
+`zq7hold ZQ7-HELD-SUBJ-7c1e`, and one body for the last of them holding `ZQ7-HELD-BODY-7c1e` and
+filler up to the same bound. Neither string may be in a reply that is denied, and both are in row
+VK13's list.
+
 ## 5. Rules for every seeded string
 
 - Form: `ZQ7-<KIND>-<four hexadecimal digits>` in subjects, names, bodies and requests;
