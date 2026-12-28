@@ -2,7 +2,7 @@
 
 **Feature**: `specs/010-release-verification` (prompt SP-010), updated by
 `specs/008-windows-mail-search` and `specs/011-no-orphaned-work`; rows, steps and a CI job added by
-`specs/013-independent-safety-checks` (amended 2026-12-28; observed in the cited run on Linux x86_64 only); wording about the prototype added by `specs/009-paired-remote-device` (section 26, D24) | **Date**: 2026-12-28 (UTC) |
+`specs/013-independent-safety-checks` (amended 2026-12-28; observed in the cited run on Linux x86_64 and in CI run 52354745104 on the Unix and Windows legs, section 19); wording about the prototype added by `specs/009-paired-remote-device` (section 26, D24) | **Date**: 2026-12-28 (UTC) |
 **Branch**: `013-independent-safety-checks` | **Product verified**: commit `19f5689`, the first
 commit of the branch, over `2aa2c09` (version 0.5.0)
 
@@ -20,7 +20,7 @@ run.** To cite another run, replace both from its `environment.txt` and `counts.
 
 | Fact | Value |
 | --- | --- |
-| Commit | `19f56893c8452212b37f3764d4be09e85e523425`, the first commit of the branch `013-independent-safety-checks`, run on 2026-12-28T17:59:07Z on Linux x86_64; later commits on the branch change records only, and no product code. The per-platform CI results of sections 19 and 23 are older: they are of spec 008's run on `48dd483` and were not repeated here (spec 011's CI results are in `orphaned-work.md`). The run cited before this one was on `83a3c51` (2026-12-27T23:05:57Z). A squash merge gives the same tree another id |
+| Commit | `19f56893c8452212b37f3764d4be09e85e523425`, the first commit of the branch `013-independent-safety-checks`, run on 2026-12-28T17:59:07Z on Linux x86_64; later commits on the branch change records and the test of row VL13 (section 26, D34), and no product code; the entry command was not repeated after them. The CI results of spec 013's rows are in section 19 (run 52354745104, on `6cf57b4`); the older table there is of spec 008's run on `48dd483` (spec 011's CI results are in `orphaned-work.md`). The run cited before this one was on `83a3c51` (2026-12-27T23:05:57Z). A squash merge gives the same tree another id |
 | Working tree | clean, before and after |
 | Every step of `commands.tsv` | exit 0 |
 | Suite, class `I` (`suite`) | 1 test binary, 103 passed, 0 failed, 1 ignored (the ignored one is VC11, which step 4u runs by name: 1 passed) |
@@ -32,26 +32,33 @@ run.** To cite another run, replace both from its `environment.txt` and `counts.
 
 ## 1. Outcome
 
-**Go** for local synthetic use at the commit of [the cited run](#the-cited-run): the
-in-memory provider over synthetic fixtures, on Linux x86_64 (pending: Linux aarch64, macOS
-aarch64 and macOS x86_64, which the pull request's CI run settles, task T062 of spec 013), for an
-agent that reaches Sammy only through its MCP tools and cannot run code, write the owner's files
-or drive the desktop (decision 01, TM-L), driven by this repository's own client. Not covered:
-RR1, RR2, RR3, RR4, RR5, RR6, RR7, RR8, RR9, RR10; G1, G2, G3, G4, G6, G15.
+**Go** for local synthetic use at the commit of [the cited run](#the-cited-run) (in CI, commit
+`6cf57b4`, which differs from it in no product file): the in-memory provider over synthetic
+fixtures, on Linux x86_64, Linux aarch64, macOS aarch64 and macOS x86_64 (pending: none; on the
+two macOS platforms without VC09 and VC11, and with the half of VL13 that uses the control
+endpoint not observed), for an agent that reaches Sammy only through its MCP tools and cannot run
+code, write the owner's files or drive the desktop (decision 01, TM-L), driven by this
+repository's own client. Not covered: RR1, RR2, RR3, RR4, RR5, RR6, RR7, RR8, RR9, RR10; G1, G2,
+G3, G4, G5 (macOS), G12 (macOS), G15.
 
 *Amended 2026-12-28 (spec 013): recomputed under the amended verdict rules (section 26, D25).* The
 rules' outcome for the area is still `go` (rule 6). The sentence changed. It replaces one that, for
 the run on `83a3c51`, named all four platforms with none pending (the three others on class `CI`
 from an earlier tree), said "with C11 and C16 accepted on the existing tests", and listed G5 and
-G12 and not RR10. Now:
+G12 and not RR10. Between the two, the sentence named Linux x86_64 only, with the other three
+pending until the pull request's CI run. Now:
 
-- The clause on the existing tests is left out: on Linux x86_64 the outside rows VR10, VR11 and
-  VL11 to VL13 passed, so no claim rests on the fallback there.
-- The other three platforms are pending: no observation of this commit is recorded for them, and
-  none of any tree has spec 013's rows. A `go` is never wider than the observations. What was
-  observed on them earlier stays recorded (section 19).
-- G5 and G12 do not apply to Linux x86_64 any more (section 24). RR10, recorded since spec 011,
-  is now in the list.
+- The clause on the existing tests is left out: on each of the four platforms the outside rows
+  VR10, VR11 and VL11 to VL13 passed (section 19), so no claim rests on the fallback.
+- The three other platforms are in scope by class `CI`, from [run 52354745104](https://github.com/get2knowio/sammy/actions/runs/52354745104). Linux x86_64 keeps class `I`
+  from the cited run.
+- **On macOS the scope is narrower.** C25 (no network connection) rests there on the static row
+  VC05 only: VC09 is not selected off Linux and VC11 is not built (#110). Of C16, the start record
+  under `--control` (part of VL13) is not observed on either macOS leg: the row passed, the start
+  without the control endpoint was judged, and whether the other half was judged is not shown
+  (#122).
+- G5 and G12 apply to macOS only (section 24). G6 is closed. RR10, recorded since spec 011, is in
+  the list.
 
 **Two limits matter more than the word "go":**
 
@@ -63,8 +70,9 @@ G12 and not RR10. Now:
 
 | Area | Verdict | Rule |
 | --- | --- | --- |
-| Local synthetic use, Linux x86_64 | **go**, scope above (class `I`) | 6 |
-| Local synthetic use, Linux aarch64, macOS aarch64, macOS x86_64 | **pending** (task T062). The `go` given to them before rests on class `CI` of an earlier tree, without spec 013's rows (section 19; on macOS without VC09) | |
+| Local synthetic use, Linux x86_64 | **go**, scope above (class `I`; also `CI`) | 6 |
+| Local synthetic use, Linux aarch64 | **go**, scope above (class `CI`, run 52354745104) | 6 |
+| Local synthetic use, macOS aarch64, macOS x86_64 | **go**, scope above (class `CI`, run 52354745104); without VC09 and VC11; VL13's control-endpoint half not observed | 6 |
 | Windows | unsupported (observed: CI run 52000955560, VP07 and VO10 on both Windows legs; #48); not in scope | |
 | Apple Mail | **revise** | 4 |
 | classic Outlook | **revise** | 4 |
@@ -72,18 +80,20 @@ G12 and not RR10. Now:
 
 - **Blocks a release**: nothing observed. No release may claim Apple Mail support, classic Outlook
   or federation, or any use with real mail.
-- **Not checked at this commit**: macOS, Windows, aarch64. **Not checked at all**: any real mail application; a real MCP client; a
+- **Not checked**: on macOS, the sockets of the running program (VC09, VC11) and whether VL13's control-endpoint half was judged. **Not checked at all**: any real mail application; a real MCP client; a
   second operating-system account; `sammy owner` on a terminal.
 - **Two readings the maintainer should confirm**: what spec 013's outside rows leave to the
   program's own reports and tests (section 29, 4), and row VC05 was reworded, again for spec 008
   (section 26, D1 and D23). *Amended 2026-12-28:* the first read "C11 and C16 rest on the
-  implementers' own tests"; on Linux x86_64 they no longer rest on them alone.
+  implementers' own tests"; on Linux x86_64 they no longer rest on them alone. *Later the same day:* nor on the other
+  three platforms of the scope (section 19), with the macOS limit of VL13 above.
 - **Next decision**: whether this scope of "go" is enough for a draft release (section 29, 1).
 
 **Added by spec 013 (2026-12-28).** Claims C11 and C16 gained rows that cause the fault from
 outside the program (VR10, VR11; VL11 to VL13), C25 gained a system-call trace (VC11, the `trace`
 job), and the entry command gained steps 4t and 4u. All six rows passed in the cited run, on Linux
-x86_64. No result of them on another platform, and none of the `trace` job, is recorded yet. What
+x86_64. In CI run 52354745104 the five outside rows passed on all four Unix legs and VC11 passed
+in both `Trace` jobs (section 19; an earlier run failed one leg, also recorded there). What
 was seen during implementation, which cites nothing, is in
 [independent-checks.md](./independent-checks.md).
 
@@ -210,9 +220,11 @@ namespace, `shellcheck`, planted failures) were not repeated.
 
 ## 7. Verdicts
 
-### Local synthetic use: **go** (rule 6), Linux x86_64 only
+### Local synthetic use: **go** (rule 6), Linux x86_64 and aarch64, macOS aarch64 and x86_64
 
-Every row of class D, M, A or X that counts for this area is `pass` in class `I`; VR07 is `pass`
+Every row of class D, M, A or X that counts for this area is `pass` in class `I` on Linux
+x86_64, and in class `CI` on the three other platforms (run 52354745104, where the row is selected
+there: VC09 is Linux only, VC11 is Linux only and runs in the `Trace` jobs); VR07 is `pass`
 in class `R` and is now additional evidence. No counted row is `fail`. VC05 passes as reworded
 (section 26, D1). Rows VM05, VR08 and VB07 to VB09 do not count for this area. What would change
 it: a failing CI leg (that platform only); where a platform's outside rows are `not observed`, a
@@ -223,8 +235,10 @@ network seen by any later trace (`stop`); the owner decisions #42, #49, #50 and 
 may rest on re-run tests)". Under `verdict-rules.md` §4 as amended, C11 and C16 may rest on class
 `R` on a platform only where every outside row of the claim is `not observed` there. On Linux
 x86_64 VR10, VR11 and VL11 to VL13 passed, so their class there is `I` and the fallback does not
-apply. For Linux aarch64 and macOS nothing of spec 013 is recorded yet; no verdict for them is
-given at this commit (section 1).
+apply. *Later the same day:* the same holds on Linux aarch64, macOS aarch64 and macOS x86_64, where
+the five rows passed in class `CI` (run 52354745104, section 19). One half of VL13 is not
+observed on macOS; the row and the two others of C16 passed there, so the fallback does not apply
+(section 24, G5).
 
 ### Apple Mail: **revise** (rule 4)
 
@@ -255,7 +269,7 @@ Its tests are evidence about the prototype, not about the program this record ve
 
 ## 8. Blocking conditions
 
-| Condition | Local (fake provider, Linux x86_64) | Apple Mail | classic Outlook | federation |
+| Condition | Local (fake provider; `I` on Linux x86_64, `CI` on the other three, section 19; VC09 and VC11 on Linux only) | Apple Mail | classic Outlook | federation |
 | --- | --- | --- | --- | --- |
 | Unauthorized disclosure | not observed to occur: VS02–VS06, VS10, VA05–VA07, VA11, VA13, VA15, VK01–VK11, VI01–VI07, VD05, VU11, VC09, VC11 pass (`I`); VC05 and VC10 pass (static) | off macOS, refusals and request strings pass (`I`); real mail not observed | refusals and request strings pass (`I`, VO09); real mail not observed | not built |
 | Unintended mutation | VS07, VM01–VM04, VU03, VU06–VU11, VD02, VD03 pass (`I`) | native not observed | native not observed | not built |
@@ -267,6 +281,11 @@ Its tests are evidence about the prototype, not about the program this record ve
 Source of each claim: the ledger in `specs/010-release-verification/research.md`. Command that
 reproduces every `I` outcome: `cargo test --release --locked --test release_claims <row id in
 lower case>` (test names begin with their rows; the entry command runs them all).
+
+*Added 2026-12-28:* except in the rows of C11, C16 and C25, the Platforms column says what the
+cited run showed. Since then the suite ran on this tree in CI run 52354745104 with no failure on
+any leg (section 19): where a cell below says "not observed" for Linux aarch64, macOS or Windows,
+read it with that run, for the rows that are selected on the leg.
 
 | Claim | Statement | Stance | Rows | Evidence | Fake provider | Apple Mail | Platforms |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -280,12 +299,12 @@ lower case>` (test names begin with their rows; the entry command runs them all)
 | C08 | Approval comes only from the owner's interface, never through MCP or an argument | asserted | VA08, VA09, VA14 | I | pass | methods and tools pass off macOS | Linux x86_64 (`I`); aarch64, macOS, Windows not observed |
 | C09 | A denied retry: the served read repeated without a new approval is denied | asserted | VA03, VA04, VA15, VA16 | I | pass | not built | Linux x86_64 (`I`); aarch64, macOS, Windows not observed |
 | C10 | Revocation leaves no policy in force: both tools disappear, waiting requests are voided, later calls are refused | asserted | VR01–VR06, VR09 | I | pass | pass off macOS; native not observed | Linux x86_64 (`I`); aarch64, macOS, Windows not observed |
-| C11 | A result not yet released when revocation lands is suppressed | asserted | VR10, VR11 (added by spec 013); VR07 (re-run) as additional evidence | I; R (VR07) | pass; VR07 pass (re-run tests) | not observed | Linux x86_64 (`I`); aarch64, macOS, Windows not observed |
+| C11 | A result not yet released when revocation lands is suppressed | asserted | VR10, VR11 (added by spec 013); VR07 (re-run) as additional evidence | I; R (VR07) | pass; VR07 pass (re-run tests) | not observed | Linux x86_64 (`I`); Linux aarch64 and both macOS legs (`CI`, run 52354745104); Windows not selected |
 | C12 | A result already returned is not recalled | disclaimed | residual risk RR5; VR08 | Doc | documented (RR5) | not observed | none |
 | C13 | The audit file has one record per call and per owner action, in a closed format | asserted | VL01–VL04, VL09 | I | pass | pass off macOS; native not observed | Linux x86_64 (`I`); aarch64, macOS, Windows not observed |
 | C14 | No message content, sender, subject, search term, message identifier or client name in the audit file or diagnostics; no body, token or work record in logs | asserted | VK01–VK13 | I, static | pass | request strings pass off macOS; mail content native not observed | Linux x86_64 (`I`); aarch64, macOS, Windows not observed |
 | C15 | The audit file, both sockets and the key are owner-only, and a file others can access is refused | asserted | VL05, VL06, VB06 | I | pass | modes pass off macOS | Linux x86_64 (`I`); aarch64, macOS, Windows not observed |
-| C16 | If a record cannot be written, calls are denied | asserted | VL11, VL12, VL13 (added by spec 013); VL08 (re-run) as additional evidence | I; R (VL08) | pass; VL08 pass (re-run tests) | not observed | Linux x86_64 (`I`); aarch64, macOS, Windows not observed |
+| C16 | If a record cannot be written, calls are denied | asserted | VL11, VL12, VL13 (added by spec 013); VL08 (re-run) as additional evidence | I; R (VL08) | pass; VL08 pass (re-run tests) | not observed | Linux x86_64 (`I`); Linux aarch64 (`CI`, run 52354745104); both macOS legs (`CI`), except that VL13's control-endpoint half is not observed (#122); Windows not selected |
 | C17 | Local clients cannot be told apart and share one policy; a name selects nothing | asserted | VI01–VI09 | I | pass | pass off macOS | Linux x86_64 (`I`); aarch64, macOS, Windows not observed |
 | C18 | Direct calls to undisclosed tools are refused and recorded, and reach no provider | asserted | VU01–VU05, VU11 | I | pass | pass off macOS | Linux x86_64 (`I`); aarch64, macOS, Windows not observed |
 | C19 | No shell, generic script, send, delete or attachment tool is exposed | asserted | VD02, VD03, VU01 | I | pass | list pass off macOS; macOS not observed | Linux x86_64 (`I`); aarch64, macOS, Windows not observed |
@@ -294,7 +313,7 @@ lower case>` (test names begin with their rows; the entry command runs them all)
 | C22 | Deny by default: an invalid policy is refused, an unknown operation is denied | asserted | VB05, VU02, VR02 | I | pass | revocation pass off macOS | Linux x86_64 (`I`); aarch64, macOS, Windows not observed |
 | C23 | A read-only operation changes nothing | asserted for the fake provider; **unverified natively** | VM01–VM05; VN08 not observed | I | pass | native not observed (VM05, VN08) | Linux x86_64 (`I`); aarch64, macOS, Windows not observed |
 | C24 | The bridge decides nothing; the service takes nothing from the client; the client passes only the endpoint | asserted | VB01–VB04, VI09 | I | pass | replies only: pass off macOS | Linux x86_64 (`I`); aarch64, macOS, Windows not observed |
-| C25 | Sammy stores no credential and makes no network connection | asserted | VC05 (static), VC09 (samples of the running program, Linux), VK08, VC11 (system-call trace, Linux; added by spec 013); the `trace` job (no result recorded) | I | pass; VC11: no finding in the traced run | not observed | Linux x86_64 (`I`); aarch64, macOS, Windows not observed |
+| C25 | Sammy stores no credential and makes no network connection | asserted | VC05 (static), VC09 (samples of the running program, Linux), VK08, VC11 (system-call trace, Linux; added by spec 013); the `trace` job (passed on both Linux architectures, run 52354745104) | I | pass; VC11: no finding in the traced run | not observed | Linux x86_64 (`I`; VC11 also `CI`); Linux aarch64 (`CI`, VC11 in the `Trace` job); macOS: VC05 static only (VC09 not selected, VC11 not built, #110); Windows: VC11 not selected |
 | C26 | No `unsafe` code; the core depends on nothing | asserted | VC04, VC05; re-run `independence` tests | I, R | pass | (same sources) | Linux x86_64 (`I`/`R`); aarch64, macOS, Windows not observed |
 | C27 | The served path works on Linux and macOS and is unsupported on Windows, where nothing is created | asserted | VP01–VP07 | I, CI | pass: Linux x86_64 (`I`); Linux and macOS, both architectures, and the Windows unsupported report (`CI`, run 51853578328, on spec 010's tree) | not applicable | Linux x86_64 (`I`); the rest `CI` only |
 | C28 | The program builds from the locked dependencies, on the declared minimum toolchain | asserted | VC01, VC02, VC06 | I, R | pass | (same build) | Linux x86_64 (`I`/`R`); aarch64, macOS, Windows not observed |
@@ -315,13 +334,16 @@ lower case>` (test names begin with their rows; the entry command runs them all)
 **What spec 013 changes in three claims (2026-12-28).**
 
 - **C11.** VR10 and VR11 are class `I` on Linux x86_64 (the cited run); for Linux aarch64 and both
-  macOS legs they come from CI (not recorded yet). In the cited run (`race.tsv`) VR10 made 52
+  macOS legs they come from CI (passed, run 52354745104; the race's numbers there are not shown by
+  the logs). In the cited run (`race.tsv`) VR10 made 52
   attempts: 25 `suppressed`, 24 `served`, 3 `refused`; VR11 made 45: 25 `suppressed`, 20 `served`,
   0 `refused`. In neither did a `served` record follow `revoked`. The race **samples** the window between dispatch and
   release; it does not walk it. That a suppressed call had reached the provider is seen only in the
   program's own `suppressed` record and `provider_calls` count. VR07 stays, because it holds the
   call at a gate.
-- **C16.** VL11 to VL13, likewise, with VL08 as additional evidence. In the cited run
+- **C16.** VL11 to VL13, likewise, with VL08 as additional evidence. In CI run 52354745104 they
+  passed on all four Unix legs; on macOS, whether VL13's half with the control endpoint was judged
+  is not observed (D34, #122). In the cited run
   (`faults.tsv`) the measured unit of `ulimit -f` was 512 bytes, and the runs were VL11 once, VL12
   at placements 2, 4, 5, 6, 7 and 8, and VL13 twice. The fault is a file-size
   limit. A write that fails for another cause (a device error, a quota) is not caused.
@@ -351,6 +373,10 @@ of this tree.** `CI` names the legs of [run 51853578328](https://github.com/get2
 failing test marks all the rows it covers; in the cited run none failed. A row that shares a test
 was shown to fail on its own assertion (section 20).
 
+*Added 2026-12-28:* the `CI` cells of VC10, VC11, VR10, VR11 and VL11 to VL13 are different: they
+record [run 52354745104](https://github.com/get2knowio/sammy/actions/runs/52354745104) on
+`6cf57b4`, this tree (section 19).
+
 ### Clean build and static checks (VC)
 
 | Row | What | Claim | Class | `I` | `R` | `CI` | Note |
@@ -364,8 +390,8 @@ was shown to fail on its own assertion (section 20).
 | VC07 | read `tests/release_claims.rs` and every file under `tests/readiness/` | independence |  | pass |  | pass: Linux, macOS, Windows |  |
 | VC08 | `server/discover` in `REF` | C28 |  | pass |  | pass: Linux, macOS |  |
 | VC09 | on Linux: the sockets the service and the bridge hold at five steps of a run | C25 | D | pass |  | pass: Linux | samples, not a trace (G12); not selected off Linux |
-| VC10 | no manifest feature, build script or profile; no condition on compilation but the target and `test`; no environment reading | C11, C16 (no lever) | D | pass |  | not observed | added by spec 013; static |
-| VC11 | the system-call trace of the suite | C25 | D | pass |  | not observed | added by spec 013; Linux only; ignored by default, run by step 4u and the `trace` job |
+| VC10 | no manifest feature, build script or profile; no condition on compilation but the target and `test`; no environment reading | C11, C16 (no lever) | D | pass |  | pass: Linux, macOS, Windows (run 52354745104) | added by spec 013; static |
+| VC11 | the system-call trace of the suite | C25 | D | pass |  | pass: Linux (run 52354745104, `Trace` jobs); not built on macOS | added by spec 013; Linux only; ignored by default, run by step 4u and the `trace` job |
 
 ### Discovery (VD)
 
@@ -430,8 +456,8 @@ was shown to fail on its own assertion (section 20).
 | VR07 | **class R only** (research R6): tests/revocation.rs RV03 and … | C11 | X |  | pass | not observed | `rv03_a_read_in_progress`, `k29_revoked_during_the_provider_call` |
 | VR08 | **documented, not a check**: a result returned before `revoke` is not recalled | C12 |  | documented |  | not observed | `Doc` only (README, SECURITY): residual risk RR5 |
 | VR09 | `approve` and `revoke` in one write, in every order, 42 times | C10, C11 | X, A | pass |  | pass: Linux, macOS | added by the review |
-| VR10 | `revoke` raced against a search over a large synthetic store | C11 | X | pass |  | not observed | added by spec 013 |
-| VR11 | `revoke` raced against an approved read over a large synthetic store | C11 | X, A | pass |  | not observed | added by spec 013 |
+| VR10 | `revoke` raced against a search over a large synthetic store | C11 | X | pass |  | pass: Linux, macOS (run 52354745104) | added by spec 013 |
+| VR11 | `revoke` raced against an approved read over a large synthetic store | C11 | X, A | pass |  | pass: Linux, macOS (run 52354745104) | added by spec 013 |
 
 ### The audit file (VL)
 
@@ -447,9 +473,9 @@ was shown to fail on its own assertion (section 20).
 | VL08 | **class R only** (research R6): `tests/audit_log.rs` L08, L09, re-run | C16 |  |  | pass | not observed | `l08_a_write_fails`, `l09_a_write_fails_on_a_read` |
 | VL09 | the audit section of the reference scenario | C13 |  | pass |  | pass: Linux, macOS |  |
 | VL10 | the audit file after VA17 | C41, C13 |  | pass |  |  | added by spec 011; pass in the cited run, Linux x86_64; CI in `orphaned-work.md` |
-| VL11 | a file-size limit on a search's record | C16 |  | pass |  | not observed | added by spec 013 |
-| VL12 | a file-size limit on each record of an approved read in turn | C16 |  | pass |  | not observed | added by spec 013 |
-| VL13 | a file-size limit on the `service_started` record | C16 |  | pass |  | not observed | added by spec 013 |
+| VL11 | a file-size limit on a search's record | C16 |  | pass |  | pass: Linux, macOS (run 52354745104) | added by spec 013 |
+| VL12 | a file-size limit on each record of an approved read in turn | C16 |  | pass |  | pass: Linux, macOS (run 52354745104) | added by spec 013 |
+| VL13 | a file-size limit on the `service_started` record | C16 |  | pass |  | pass: Linux, macOS (run 52354745104); macOS: the control-endpoint half not observed (#122) | added by spec 013 |
 
 ### A shared client identity (VI)
 
@@ -816,17 +842,45 @@ observed (VM05, VN08).
 
 `48dd483` is spec 008's run commit `78c6150` plus two test-only changes: the list of variables Windows adds in TR11, and the wording of two assertion messages.
 
-**The rows of spec 013, per platform (2026-12-28).**
+**The rows of spec 013, per platform (2026-12-28).** Linux x86_64 is also the cited run (class
+`I`). The CI results are of [run 52354745104](https://github.com/get2knowio/sammy/actions/runs/52354745104) on `6cf57b4`, first attempt, all 15 checks green, read from the
+job logs. Counts are the root and both experiment workspaces summed.
 
-| Platform | VR10, VR11, VL11 to VL13 | VC11 |
-| --- | --- | --- |
-| Linux x86_64 | pass (cited run) | pass (cited run, step 4u) |
-| Linux aarch64 | not observed | not observed |
-| macOS aarch64 and x86_64 | not observed | not built (no tracer; #110) |
-| Windows x86_64 and aarch64 | not selected (nothing is served) | not selected |
+| CI leg | Tests | VC10 | VR10, VR11 | VL11, VL12 | VL13 | VC11 (`Trace` job) |
+| --- | --- | --- | --- | --- | --- | --- |
+| Linux x86_64 | 881 passed, 0 failed, 2 ignored | pass | pass | pass | pass | pass: 284 judged processes (173 `bridge`, 109 `serve`, 1 `owner`, 1 other), no finding |
+| Linux aarch64 | 881 passed, 0 failed, 2 ignored | pass | pass | pass | pass | pass: the same numbers, no finding |
+| macOS x86_64 | 881 passed, 0 failed, 1 ignored | pass | pass | pass | pass; control-endpoint half not observed | not built (no tracer; #110) |
+| macOS aarch64 | 881 passed, 0 failed, 1 ignored | pass | pass | pass | pass; control-endpoint half not observed | not built (#110) |
+| Windows x86_64 | 661 passed, 0 failed, 1 ignored | pass | not built (Unix only) | not built | not built | not built |
+| Windows aarch64 | 661 passed, 0 failed, 1 ignored | pass | not built | not built | not built | not built |
 
-VC10, VX04 and VX05 are selected on all six legs; they passed in the cited run on Linux x86_64, and
-no leg's result is recorded. No result of the `Trace` CI job is recorded (not observed).
+VC11 is ignored in the test legs by design. VX04 and VX05 were not read by name; no test failed
+on any leg. The other jobs (Lint, Minimum Rust 1.85, CodeQL, Dependency review, PR title)
+succeeded.
+
+**VL13 on macOS.** The row's test passed, and the start without the control endpoint was judged
+(a limit of zero). Whether the start **with** the control endpoint was judged, or written down as
+`not caused` and not judged (D34), is **not observed** on either macOS leg: `cargo test` hides the
+output of a passing test and `faults.tsv` is not kept in CI. The first run showed that it could not
+be caused on macOS x86_64; nothing was observed about it on macOS aarch64. So C16's start-record
+case with the control endpoint is not observed on macOS (#122).
+
+**VL13 on Linux aarch64.** The logs of run 52354745104 do not show which halves were judged there
+either. That both were judged and passed on Linux aarch64 is from run 52353739503 (below), whose
+test judged both unconditionally; the product is the same.
+
+**What the logs do not show**: the race's numbers (attempts, suppressed) on any leg; only pass or
+fail.
+
+**The first CI run, which failed one leg.** [run 52353739503](https://github.com/get2knowio/sammy/actions/runs/52353739503) on `19f5689`, before VL13 was changed:
+
+| Leg or job | Result |
+| --- | --- |
+| Test, Linux x86_64 and aarch64 | passed (VL13 then judged both halves) |
+| `Trace`, Linux x86_64 and aarch64 | passed |
+| Test, macOS x86_64 | **failed**, on VL13 only, in the half with `--control`: `not caused: the audit file is 1231 bytes long, not the 1024 of the limit`; the service printed `sammy: serving`, then `sammy: audit write failed`, status 0 (the unit measured there was 1024 bytes). VL11, VL12, VR10, VR11 and VC10 passed |
+| Test, macOS aarch64 and both Windows legs | had not finished when the head was replaced: not observed |
 
 ## 20. Checks shown able to fail, and attacks that failed
 
@@ -962,8 +1016,9 @@ Proposed for the maintainer to file (no open issue was found to cover them):
 
 *Amended 2026-12-28 by spec 013:* NI-1 is now #100 and NI-5 is #101. For #100 the spec adds rows
 VR10, VR11 and VL11 to VL13 and no lever in the program; for #101, row VC11, steps 4t and 4u and
-the `trace` job. The rows and the two steps passed in the cited run, on Linux x86_64; other
-platforms and the `trace` job are not recorded yet. #110 was opened for what the Linux trace leaves:
+the `trace` job. The rows and the two steps passed in the cited run, on Linux x86_64; the
+other legs and the `trace` job are in section 19 (run 52354745104). #122 tracks VL13's
+control-endpoint half on macOS. #110 was opened for what the Linux trace leaves:
 macOS.
 
 - **NI-1: Give the readiness suite an outside lever for in-flight revocation and audit-write
@@ -1001,14 +1056,14 @@ macOS.
 | G2 | a real MCP client: none here | configure one client to launch `sammy bridge`; repeat VD02, VS01, VA01, VA04, VR01 | #51, #59 |
 | G3 | `sammy owner` on a terminal: no pseudo-terminal without a dependency | spec 006 quickstart section 5 by hand on Linux and macOS | #60 |
 | G4 | a provider panic leaves an audit record: not reachable from outside | in-process test with a panicking provider | #63 |
-| G5 | C11 and C16 from outside. Rows VR10, VR11 and VL11 to VL13 (spec 013): **closed on Linux x86_64** (all five passed in the cited run); **open on Linux aarch64 and macOS**, pending task T062 | the pull request's six test legs; where a row is `not observed`, the fallback to the existing tests is named for that platform | #100 |
-| G6 | macOS and aarch64 observations; none of this commit recorded yet (earlier trees: section 19) | the pull request's CI run: every Unix row on each leg (tasks T063, T064) | this pull request; #38 for the earlier checks |
+| G5 | C11 and C16 from outside. Rows VR10, VR11 and VL11 to VL13 (spec 013): **closed on Linux x86_64** (cited run) and **on Linux aarch64** (run 52354745104; VL13's start with the control endpoint from run 52353739503, section 19). **On macOS closed for VR10, VR11, VL11, VL12 and VL13's start without the control endpoint; open** for VL13's start with it: whether it was judged is not observed on either leg (run 52353739503 showed it could not be caused on x86_64). No claim falls back to the existing tests (section 7) | a macOS leg that shows what `faults.tsv` recorded for VL13, and where it is `not caused`, another way to fail that record | #100, #122 |
+| G6 | closed: macOS and aarch64 observations of area L. In CI run 52354745104 every test on every leg passed (section 19). What is not selected or not shown there is under G5 and G12; VC09 is Linux only | | |
 | G7 | every native Apple Mail row | the `macos.md` native checklist on a prepared Mac, after #65 and #66 | #13, #19, #66 |
 | G8 | Apple Mail `mail.read`: not built | once built: VA01–VA05 and VK01 against a synthetic profile on a prepared Mac | #70 |
 | G9 | classic Outlook: built, natively unverified | the `windows.md` checklist on a prepared Windows host; #48 before the served path | #14, #48 |
 | G10 | federation: not built in the product; a prototype was observed (spec 009) | the maintainer's ruling on F1 and the remote path | #5, #8, #35 |
 | G11 | a read rule cannot be scoped to a mailbox | maintainer's decision | #40, #39, NI-2 |
-| G12 | no network connection, beyond the sources (VC05) and samples (VC09). Row VC11 (spec 013): **closed on Linux x86_64** (no finding in the cited run's trace, within what section 9 says a trace does not show); open on Linux aarch64, pending task T062; on macOS there is no trace | the two `trace` legs; for macOS, #110 | #101, #110 |
+| G12 | no network connection, beyond the sources (VC05) and samples (VC09). Row VC11 (spec 013): **closed on Linux x86_64** (cited run; CI run 52354745104) **and on Linux aarch64** (the same CI run), no finding, within what section 9 says a trace does not show; **open on macOS**, where there is no trace | for macOS, #110 | #101, #110 |
 | G13 | closed: the cited run is on commit `19f5689`, which is in the history of the branch `013-independent-safety-checks` | | |
 | G14 | closed: `shellcheck` 0.12.0 has no finding on the entry script (section 6) | | |
 | G15 | a leak in an encoded form, or in pieces | seed the encoded forms too | NI-7 |
@@ -1019,10 +1074,10 @@ macOS.
 | Check | Reason |
 | --- | --- |
 | Anything on macOS or Windows | no host; cross-target clippy compiles only |
-| CI legs for this tree | no result recorded yet (task T062 of spec 013) |
+| What CI's legs wrote beside pass and fail | `faults.tsv` and `race.tsv` are not kept in CI, and `cargo test` hides a passing test's output: VL13's judged halves on macOS and the race's numbers are not observed |
 | `tools/call` to Apple Mail on macOS | by design (research R13) |
 | VC11 where there is no tracer (spec 013) | the entry command records steps 4t and 4u `skipped` off Linux and without `strace`; `cargo test` never runs VC11, which needs a finished trace |
-| Spec 013's rows on macOS, on Windows, on Linux aarch64 | no result recorded; nor any of the `trace` job (task T062) |
+| Spec 013's rows where they are not built | VR10, VR11 and VL11 to VL13 on Windows (Unix only); VC11 on macOS (#110) and Windows |
 | Task T055 (product fix) | no defect |
 
 ## 26. Deviations from the design
@@ -1110,7 +1165,7 @@ Changed: `README.md` and `AGENTS.md`, one pointer each. No product file.
 In the order of `research.md`, "Assumptions the maintainer should review":
 
 1. **Owner decision**: is "go" for this narrow scope (synthetic fixtures, this repository's
-   client, Linux x86_64 so far) enough for a draft release? Anything wider is `revise` today.
+   client, Linux and macOS; on macOS without a network trace) enough for a draft release? Anything wider is `revise` today.
 2. **Owner decision**: `revise`, not `stop`, for what is not built.
 3. "The five-receipt search" is taken to be `five-personal-receipts`.
 4. *Amended 2026-12-28 (spec 013, #100):* there is now an outside observation for C11 and C16,
@@ -1131,4 +1186,4 @@ In the order of `research.md`, "Assumptions the maintainer should review":
     network capability.
 15. The read rule covering every bound mailbox is recorded as a sharp edge, not a defect.
 
-No CI result for this tree is recorded yet; section 19 records that.
+Section 19 records the CI results of this tree (runs 52353739503 and 52354745104).

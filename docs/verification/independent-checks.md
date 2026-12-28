@@ -9,7 +9,7 @@ unchanged**: no file under `src/` or `crates/*/src`, no manifest and no lock fil
 
 **The cited run is the one in section 3**, the run that [readiness.md](./readiness.md) cites. What
 is under "Observed during implementation" (section 4) was seen on an uncommitted tree and is not
-evidence of it. No result of the CI job `trace` or of the six test legs is recorded here yet.
+evidence of it. The results of the two `trace` jobs and the six test legs are in section 3, under "In CI".
 
 ## 1. What was added
 
@@ -55,16 +55,45 @@ Commit `19f56893c8452212b37f3764d4be09e85e523425`, branch `013-independent-safet
 clean, `sh docs/verification/readiness.sh`, 2026-12-28T17:59:07Z, Linux x86_64 (uid 0, rustc
 1.101.0, `strace` 6.8). Exit status 0; every step exit 0. Suite: 103 passed, 0 failed, 1 ignored
 (VC11, run by step 4u: 1 passed). Row records: 195, none other than `pass`. Later commits on the
-branch change records only.
+branch change records and the test of VL13 (`readiness.md` section 26, D34), no product code; the
+entry command was not repeated after them, so the `faults.tsv` table below is of VL13 as it was
+before that change.
 
 | Platform | VR10, VR11 | VL11 to VL13 | VC11 | VC10, VX04, VX05 |
 | --- | --- | --- | --- | --- |
 | Linux x86_64 | pass (cited run) | pass (cited run) | pass (cited run) | pass (cited run) |
-| Linux aarch64 | not observed | not observed | not observed | not observed |
-| macOS aarch64, x86_64 | not observed | not observed | not built (#110) | not observed |
-| Windows x86_64, aarch64 | not selected | not selected | not selected | not observed |
+| Linux aarch64 | pass (CI) | pass (CI) | pass (CI, `Trace` job) | VC10 pass (CI) |
+| macOS aarch64, x86_64 | pass (CI) | pass (CI); VL13's control-endpoint half not observed | not built (#110) | VC10 pass (CI) |
+| Windows x86_64, aarch64 | not built (Unix only) | not built | not built | VC10 pass (CI) |
 
-The `Trace` CI job: not observed.
+VX04 and VX05 are selected on every leg; they were not read by name in the CI logs, where no test
+failed.
+
+**In CI.** [Run 52354745104](https://github.com/get2knowio/sammy/actions/runs/52354745104) on
+`6cf57b4`, first attempt, all 15 checks green, read from the job logs (root and both experiment
+workspaces summed):
+
+| Job | Result |
+| --- | --- |
+| Test, Linux x86_64 and aarch64 | each 881 passed, 0 failed, 2 ignored; VC10, VL11, VL12, VL13, VR10, VR11 ok; VC11 ignored by design |
+| Test, macOS x86_64 and aarch64 | each 881 passed, 0 failed, 1 ignored; the same six rows ok |
+| Test, Windows x86_64 and aarch64 | each 661 passed, 0 failed, 1 ignored; VC10 ok; VL11 to VL13, VR10, VR11, VC11 not built |
+| Trace, Linux x86_64 and aarch64 | passed; VC11 ok; on each, 284 judged processes (`bridge` 173, `serve` 109, `owner` 1, other 1), no finding |
+| Lint, Minimum Rust (1.85), CodeQL, Dependency review, PR title | success |
+
+On neither macOS leg is it observed whether VL13's start **with** the control endpoint was judged
+or recorded `not caused` (D34): the start without it was judged (limit zero), and the logs show no
+more (`cargo test` hides a passing test's output; `faults.tsv` is not kept). C16's start-record
+case with the control endpoint is therefore not observed on macOS (issue #122). The race's numbers
+on the CI legs are not shown either. On Linux aarch64 the logs of this run do not show the judged
+halves of VL13 either; that both passed there is from the run before it, below.
+
+The run before it, [52353739503](https://github.com/get2knowio/sammy/actions/runs/52353739503) on
+`19f5689`: both Linux test legs and both `Trace` jobs passed; the macOS x86_64 leg **failed** on
+VL13 only (`not caused: the audit file is 1231 bytes long, not the 1024 of the limit`, in the half
+with `--control`; `sammy: serving`, then `sammy: audit write failed`, status 0); its VL11, VL12,
+VR10, VR11 and VC10 passed. The macOS aarch64 and Windows legs had not finished when the head was
+replaced.
 
 **The race** (`race.tsv`). `T` is the middle time of three undisturbed calls.
 
@@ -150,8 +179,8 @@ review made BK1, BK2, BK4, BK6 and BK8 again with the release build: each failed
 
 ## 6. Untested and not shown
 
-- The new rows on macOS, Windows or Linux aarch64 (no result recorded). Whether `ulimit -f` and the race behave on GitHub's
-  runners.
+- VL13's start with the control endpoint on macOS (#122), and VC11 there (#110). The race's numbers
+  and the fault placements on GitHub's runners (only pass or fail is shown).
 - A revocation at every instant of the window: the race samples it.
 - A write that fails for another reason than the file's length.
 - What the trace cannot show: macOS (#110) or Windows; a socket already open when the program was
@@ -167,7 +196,8 @@ program's own reports; a fault that cannot be caused turns the run red and is re
 `not observed`; the owner is answered `ok` for records that could not be written; C16's rows have
 no blocking class; the trace records no payload; VC11 is ignored by default; the trace has a job of
 its own and macOS is #110; the large documents are made at run time; the mechanisms are unverified
-on macOS and on CI.
+on macOS and on CI (*amended 2026-12-28:* since then observed in CI as section 3 says, with VL13's
+limit on macOS).
 
 One more, from the breakages: a product that lost its check after the provider returns (BK1) was at
 first recorded `not observed`. A hunt with nothing `suppressed` and 25 or more results served after
