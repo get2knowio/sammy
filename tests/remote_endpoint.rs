@@ -275,6 +275,11 @@ fn re03_an_answer_is_given_five_seconds_to_be_taken() {
     let body = list(&format!("\"{}\"", "i".repeat(1_000_000)));
     for dripping in [false, true] {
         let mut stream = UnixStream::connect(remote.socket()).expect("a connection");
+        // The guard is set while the service still holds the connection: macOS refuses to set
+        // it on a socket whose other end has gone (seen in CI run 52369169898).
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .expect("a guard");
         stream
             .write_all(&frame(&token, body.as_bytes()))
             .expect("sent");
@@ -283,13 +288,21 @@ fn re03_an_answer_is_given_five_seconds_to_be_taken() {
         while started.elapsed() < Duration::from_millis(7_500) {
             std::thread::sleep(Duration::from_millis(250));
             if dripping {
-                taken += stream.read(&mut [0; 16 * 1024]).expect("taken");
+                taken += match stream.read(&mut [0; 16 * 1024]) {
+                    Ok(count) => count,
+                    Err(e)
+                        if matches!(
+                            e.kind(),
+                            std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                        ) =>
+                    {
+                        0
+                    }
+                    Err(e) => panic!("taken: {e}"),
+                };
             }
         }
         // Whatever the socket still held, and then the end: the rest was given up.
-        stream
-            .set_read_timeout(Some(Duration::from_secs(5)))
-            .expect("a guard");
         let mut rest = Vec::new();
         stream
             .read_to_end(&mut rest)
