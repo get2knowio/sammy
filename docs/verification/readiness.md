@@ -241,7 +241,7 @@ lower case>` (test names begin with their rows; the entry command runs them all)
 | C22 | Deny by default: an invalid policy is refused, an unknown operation is denied | asserted | VB05, VU02, VR02 | I | pass | revocation pass off macOS | Linux x86_64 (`I`); aarch64, macOS, Windows not observed |
 | C23 | A read-only operation changes nothing | asserted for the fake provider; **unverified natively** | VM01–VM05; VN08 not observed | I | pass | native not observed (VM05, VN08) | Linux x86_64 (`I`); aarch64, macOS, Windows not observed |
 | C24 | The bridge decides nothing; the service takes nothing from the client; the client passes only the endpoint | asserted | VB01–VB04, VI09 | I | pass | replies only: pass off macOS | Linux x86_64 (`I`); aarch64, macOS, Windows not observed |
-| C25 | `sammy serve`, `sammy bridge` and `sammy owner` store no mail credential, open no socket of the network and make no network connection, with or without `--http-endpoint` (reworded by spec 012) | asserted | VC05 (static), VC09 (samples of the running program, Linux), VK08; VH01, VH08 (no run cited yet) | I | pass (the cited run, of the earlier wording) | not observed | Linux x86_64 (`I`); aarch64, macOS, Windows not observed |
+| C25 | `sammy serve`, `sammy bridge` and `sammy owner` store no mail credential, open no socket of the network and make no network connection, with or without `--http-endpoint` (reworded by spec 012) | asserted | VC05 (static), VC09 (samples of the running program, Linux), VK08; VH01, VH08 (pass in the run on `48e4ae9`, [http-access.md](http-access.md) §10) | I | pass (the cited run, of the earlier wording) | not observed | Linux x86_64 (`I`); aarch64, macOS, Windows not observed |
 | C26 | No `unsafe` code; the core depends on nothing | asserted | VC04, VC05; re-run `independence` tests | I, R | pass | (same sources) | Linux x86_64 (`I`/`R`); aarch64, macOS, Windows not observed |
 | C27 | The served path works on Linux and macOS and is unsupported on Windows, where nothing is created | asserted | VP01–VP07 | I, CI | pass: Linux x86_64 (`I`); Linux and macOS, both architectures, and the Windows unsupported report (`CI`, run 51853578328, on spec 010's tree) | not applicable | Linux x86_64 (`I`); the rest `CI` only |
 | C28 | The program builds from the locked dependencies, on the declared minimum toolchain | asserted | VC01, VC02, VC06 | I, R | pass | (same build) | Linux x86_64 (`I`/`R`); aarch64, macOS, Windows not observed |
@@ -258,8 +258,8 @@ lower case>` (test names begin with their rows; the entry command runs them all)
 | C39 | The owner sees a message's sender and subject before answering, and a caller learns whether an identifier resolves | disclaimed | VA10, VT07; residual risk RR6 | I | observed as documented (RR6) | not observed | Linux x86_64 (`I`); aarch64, macOS, Windows not observed |
 | C40 | A read rule covers every mailbox the policy binds | documented behaviour | VA13; residual risk RR7 | I | observed as documented (RR7) | not observed | Linux x86_64 (`I`); aarch64, macOS, Windows not observed |
 | C41 | A request whose caller has gone is closed: it leaves the owner's list, a later answer is `not_pending`, nothing is read, and the audit record says `abandoned` | asserted | VA17, VA18, VA19, VL10; residual risk RR10 | I | pass | not observed | added by spec 011; Linux x86_64 (the cited run); CI in `orphaned-work.md` |
-| C44 | With the remote endpoint on, the service keeps a SHA-256 hash of each client token in an owner-only file; no token is stored (added by spec 012) | asserted | CT02, CT08 | re-run tests | no run cited yet | not observed | none cited |
-| C45 | A remote caller is decided by the policy's remote rules only; with none, everything is denied (added by spec 012) | asserted | PR01, PR06 | re-run tests | no run cited yet | not observed | none cited |
+| C44 | With the remote endpoint on, the service keeps a SHA-256 hash of each client token in an owner-only file; no token is stored (added by spec 012) | asserted | CT02, CT08 | re-run tests | pass in the run on `48e4ae9` ([http-access.md](http-access.md) §10) | not observed | Linux x86_64; others not observed |
+| C45 | A remote caller is decided by the policy's remote rules only; with none, everything is denied (added by spec 012) | asserted | PR01, PR06 | re-run tests | pass in the run on `48e4ae9` ([http-access.md](http-access.md) §10) | not observed | Linux x86_64; others not observed |
 
 ## 10. Results by row
 
@@ -516,9 +516,9 @@ was shown to fail on its own assertion (section 20).
 | VF07 | local mode works with the gateway down |  |  | not built |  | not observed | **not built** in the product. Prototype only: `remote.md`, rows RL01 to RL04; local mode working today is **not** reported as a pass |
 | VF08 | the device verifies the remote caller |  |  | not built |  | not observed | next test: #8, #35; the prototype keeps one shared profile |
 
-### HTTP access, the service's half (spec 012; no run cited yet)
+### HTTP access, the service's half (spec 012; run on `48e4ae9`, see http-access.md §10)
 
-None of these rows is part of the cited run, and none is counted in section 1. VH01 and VH08 are
+None of these rows is part of the cited run of this record's header, and none is counted in section 1; they passed in the run on `48e4ae9` written down in http-access.md §10. VH01 and VH08 are
 rows of `tests/release_claims.rs`; the others are ordinary tests of the root workspace (class `R`
 when a run is cited). What has been run, and where, is in [http-access.md](http-access.md).
 The claims C42, C43, C46 and C47 belong to the HTTP program, which does not exist yet.

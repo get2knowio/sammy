@@ -146,3 +146,23 @@ What it changed:
 boundary lengths, 600 random lengths from 0 to 2000, and three of 5 to 8 MiB. All were equal, in a
 build with overflow checks and in an optimized one. The comparison was made once and is not in the
 suite.
+
+## 10. The entry command on the clean commit
+
+`sh docs/verification/readiness.sh <evidence>` was run on commit `48e4ae9`, the first commit of
+this part on the branch `012-http-core`, with a clean tree, on Linux x86_64, on
+2026-12-28T19:27:02Z. It ended with status 0.
+
+| What | Observed |
+| --- | --- |
+| The release suite | 1 test binary, 96 passed, 0 failed, 0 ignored |
+| Root tests | 62 test binaries, 812 passed, 0 failed, 1 ignored (the fixture writer) |
+| `experiments/mcp` tests | 12 test binaries, 29 passed, 0 failed |
+| Row records | 188, none other than `pass`; VH01 and VH08 among them |
+| Lines of the leak scan | 1134 |
+
+The cited run of [readiness.md](readiness.md) is not replaced by this one: that record's header
+is being rewritten by pull request 121, which this branch does not contain. Until the two are
+brought together, this section is where this run is written down. Nothing was run on macOS,
+Windows or Linux aarch64, and no CI result of this commit is recorded yet.
+
