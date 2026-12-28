@@ -5,6 +5,7 @@
 #![allow(dead_code)]
 
 pub mod clock;
+pub mod leaving;
 pub mod matrix;
 pub mod owner;
 pub mod process;
@@ -487,6 +488,18 @@ impl<P: MailProvider> Rig<P> {
     }
 }
 
+/// Spec 011: `abandoned` and `caller_gone` occur together, and only on a `call` record.
+pub fn abandoned_means_caller_gone(audit: &str) {
+    for line in audit
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+    {
+        let abandoned = line["outcome"] == "abandoned";
+        assert_eq!(abandoned, line["reason"] == "caller_gone", "{line}");
+        assert!(!abandoned || line["event"] == "call", "{line}");
+    }
+}
+
 /// The invariants of contracts/scenario-matrix.md §12 that hold of every rig whatever its
 /// test asserts, checked when it ends: J2, that neither the log nor a diagnostic holds the
 /// marker or forbidden text, and J5, that no more bodies were read than were approved or
@@ -496,6 +509,7 @@ impl<P: MailProvider> Drop for Rig<P> {
         if std::thread::panicking() {
             return;
         }
+        abandoned_means_caller_gone(&self.audit.text());
         let mut written = self.audit.text();
         for line in self
             .diagnostics

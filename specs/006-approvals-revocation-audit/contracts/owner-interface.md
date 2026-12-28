@@ -118,7 +118,7 @@ Each is one JSON object with exactly the members shown.
 | `{"ok":"hello","device":<id>,"wait_s":<n>}` | the greeting was accepted and this interface is now attached |
 | `{"error":"busy"}`, then the connection is closed | the key was right and another interface is attached |
 | `{"pending":{…}}` | a request starts waiting; and once per waiting request in answer to `list` |
-| `{"closed":{"id":<id>,"why":<reason>}}` | a waiting request stops waiting; `<reason>` is `approved`, `denied_by_owner`, `approval_timeout`, `revoked` or `policy_changed` |
+| `{"closed":{"id":<id>,"why":<reason>}}` | a waiting request stops waiting; `<reason>` is `approved`, `denied_by_owner`, `approval_timeout`, `revoked`, `policy_changed` or `caller_gone` (Amended by spec 011 (2026-12-27): the sixth, [spec 011](../../011-no-orphaned-work/)) |
 | `{"ok":"list","count":<n>}` | after the `pending` lines of a `list` |
 | `{"ok":"approve","id":<id>}`, `{"ok":"deny","id":<id>}` | the answer was applied |
 | `{"error":"not_pending"}` | `approve` or `deny` named a request that is not waiting: unknown, answered, timed out or closed |
@@ -232,6 +232,12 @@ in the other order.
 4. Wait until answered, closed, or the clock reaches the deadline (`--approval-wait`).
 5. Approved → if an audit record could not be written meanwhile, `denied` without a provider call; else `Engine::redeem` with the same call and the clock's time → `Dispatch::run` → reply. Anything else → `denied`.
 
+Amended by spec 011 (2026-12-27): the service asks three times whether the caller's input has ended: before step 2 (nobody is
+asked), at each step of the wait in step 4 (the request is closed with `caller_gone`), and in
+step 5 after the approval, before `Engine::redeem` (the grant is dropped). In all three the call
+is recorded `caller_gone` / `abandoned`, no message is read, and the reply, if anyone could still
+receive one, is `denied` ([spec 011](../../011-no-orphaned-work/)).
+
 The registry: `approvals::Registry`, with `attach`, `detach`, `register`, `wait`, `approve`,
 `deny`, `close_all(reason)`, `waiting()`. `approve` calls `Engine::approve` while holding the
 registry's lock and stores the grant in the entry; only `wait`, on the thread that registered
@@ -253,3 +259,12 @@ tool names are answered as an unknown tool.
 - A killed service leaves both sockets and the key file; the next start refuses the paths until the owner removes them (#49).
 - A connection to the owner's endpoint that sends nothing holds one of four places (#53).
 - Windows: unsupported (#48).
+- Amended by spec 011 (2026-12-27): a caller that leaves after the last check of §7 still gets the message read once, and the
+  record says `served` (compare #78).
+- Amended by spec 011 (2026-12-27): the service notices a caller's departure by reading ahead on its connection, at most
+  65,536 bytes; a caller that sent more than that behind its request is not noticed, and an
+  approval of that request reads the message once.
+- Amended by spec 011 (2026-12-27): a request whose caller left before its `pending` line was sent gets neither that line nor a
+  `closed` line. Nothing limits how fast a caller can ask and leave (#107).
+- Amended by spec 011 (2026-12-27): a caller cannot withdraw one request and stay connected: a `notifications/cancelled`
+  message is not acted on (#106).

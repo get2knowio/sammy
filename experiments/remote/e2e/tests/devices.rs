@@ -198,9 +198,9 @@ fn rd05_retiring_at_the_gateway_ends_access() {
     );
     let again = world.connector.start_run(&world.sammy.endpoint).wait();
     assert_eq!(again.status, 77, "{again:?}");
-    // Observed: the old request still waits, and approving it releases nothing to anyone.
-    owner.approve(&id);
-    assert_eq!(world.sammy.stop(), 1);
+    // The connector that asked has ended, so the old request is closed (spec 011).
+    owner.caller_gone(&id, "approve");
+    assert_eq!(world.sammy.stop(), 0, "nothing is read for it");
 }
 
 #[test]
@@ -234,15 +234,13 @@ fn rd07_a_killed_connector_leaves_no_answer_behind() {
     let device = world
         .connector
         .run(&mut world.gateway, &world.sammy, &world.paired.pairing);
-    // Observed, against the design: the request of the killed connector's bridge still waits,
-    // and an approval given now makes one read that reaches nobody.
-    assert_eq!(owner.waiting(), 1);
-    owner.approve(&id);
+    // The request of the killed connector's bridge is closed (spec 011).
+    owner.caller_gone(&id, "approve");
     let reply = remote.call(&world.paired.credential, "mail.search", &search_arguments());
     assert!(reply["result"].is_object(), "{reply}");
     let ended = device.finish();
     assert_eq!(device_stopped(&ended), (1, 1), "only the new search");
-    assert_eq!(world.sammy.stop(), 2);
+    assert_eq!(world.sammy.stop(), 1, "the new search alone");
 }
 
 #[test]

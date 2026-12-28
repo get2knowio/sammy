@@ -262,6 +262,7 @@ fn hear(line: &[u8], wait_s: Option<u64>) -> Heard {
                         "approval_timeout",
                         "revoked",
                         "policy_changed",
+                        "caller_gone",
                     ]
                     .contains(why)
                 })?;

@@ -248,7 +248,7 @@ owner's endpoint with the real key file, using `sammy::owner`'s line encoder.
 | X26 | paths in the way | the owner's endpoint path exists; its key file exists: `sammy: control endpoint path exists`, 73; `--control` equal to `--endpoint`: usage |
 | X27 | an orderly stop | both sockets and the key file are gone; the audit file remains and ends with `service_stopped` |
 | X28 | usage | `--approval-wait` 0, 601, `abc`, twice; `owner` with no path, a stray word, `approve a-1`, `--endpoint` |
-| X29 | a caller that leaves | the bridge is killed while its read waits; the test approves; the service keeps serving and the next call is answered |
+| X29 | a caller that leaves | the bridge is killed while its read waits; the owner hears `closed` with `caller_gone`; `approve` is `not_pending`; nothing is read; the service keeps serving and the next call is answered. *Amended by spec 011 (2026-12-27): the row was "the test approves; the service keeps serving". The rows of [spec 011's matrix](../../011-no-orphaned-work/contracts/scenario-matrix.md) add to it.* |
 | X30 | not Unix | `cfg(not(unix))`: `serve` and `owner` report `sammy: unsupported on this platform`, 69 |
 
 By hand, not automated (quickstart.md §5): `sammy owner` on a real terminal.

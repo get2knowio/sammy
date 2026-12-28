@@ -1,8 +1,8 @@
 //! RC: cancelling and deadlines (contracts/scenario-matrix.md §7).
 //!
-//! **Observed difference** (RC02, RC03): a cancelled read stays waiting for the owner, because
-//! the product does not notice that its caller's connection closed, and an approval given then
-//! makes it read the message once. No reply reaches anyone.
+//! A cancelled or expired read ends the connector's bridge, and the product closes the request
+//! that waits for the owner: RC02 and RC03 assert it (spec 011; until then the request stayed
+//! waiting, #89).
 
 #![cfg(unix)]
 
@@ -53,15 +53,10 @@ fn rc02_a_caller_that_leaves_while_a_read_waits() {
     call.abandon();
     world.gateway.saw("request outcome=cancelled");
     device_saw(&mut world.device, "request outcome=cancelled");
-    assert_eq!(
-        owner.waiting(),
-        1,
-        "the product closes it now: update the record"
-    );
-    owner.approve(&id);
+    owner.caller_gone(&id, "approve");
     let reply = remote.call(&credential, "mail.search", &search_arguments());
     assert!(reply["result"].is_object(), "{reply}");
-    assert_eq!(world.sammy.stop(), 2);
+    assert_eq!(world.sammy.stop(), 1, "the search alone");
 }
 
 #[test]
@@ -83,12 +78,7 @@ fn rc03_a_deadline_ends_a_waiting_read() {
     world.device.stderr.until(|line| {
         line.ends_with("request outcome=cancelled") || line.ends_with("request outcome=expired")
     });
-    assert_eq!(
-        owner.waiting(),
-        1,
-        "the product closes it now: update the record"
-    );
-    owner.deny(&id);
+    owner.caller_gone(&id, "deny");
     assert_eq!(world.sammy.stop(), 0);
 }
 

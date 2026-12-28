@@ -432,3 +432,15 @@ For the maintainer, in the order of `research.md`, "Assumptions the maintainer s
 10. With no owner's interface attached, a call that asks is denied at once.
 11. The owner sees an allow-list rendering of text.
 12. Earlier tests and the transcript that said `mail.read` has no contract were changed.
+
+## Amended by spec 011 (2026-12-27)
+
+The dated results above stay. Row X29 as run on 2026-12-24 killed the bridge while its read
+waited, then **approved** the request and checked only that the service kept serving. Expecting
+the approval to be harmless was wrong: the service did not notice that its caller had gone, took
+the grant and read the message ([#89](https://github.com/get2knowio/sammy/issues/89), observed
+2026-12-26 by spec 009).
+
+From [spec 011](../../specs/011-no-orphaned-work/) the request is closed with `caller_gone`, an
+approval afterwards is `not_pending` and nothing is read. X29 asserts that. What was observed,
+and what was not, is in [orphaned-work.md](./orphaned-work.md).

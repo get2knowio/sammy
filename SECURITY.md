@@ -66,6 +66,11 @@ Sammy's MCP tools.
   bound. Reading a message body needs the owner's approval, given at the owner
   console and never through MCP; one approval releases one body, once.
 - Revoking leaves no policy in force and voids waiting requests and grants.
+- A waiting request whose caller has gone (its input has ended) is closed: it
+  cannot be approved and nothing is read, and the log says `abandoned`. A caller
+  that leaves after the last check, which follows your approval, still has the
+  message read once; `served` does not mean delivered. So does one that had sent
+  more than 65,536 bytes behind its request: its leaving is not noticed.
 - Sammy exposes no shell, generic script, send, delete or attachment tool.
 - The audit log records decisions without message contents or search text. If
   a record cannot be written, calls are denied.
@@ -79,6 +84,10 @@ Sammy's MCP tools.
   user or in a sandbox.
 - **Telling clients or agents apart.** Any process of the owner's account can
   connect to the service, and all of them share one policy.
+- **A flood of requests.** Nothing limits how fast a caller can ask and leave, so
+  one can bury a genuine request in your console and grow the audit log
+  ([#107](https://github.com/get2knowio/sammy/issues/107)). None of them reads
+  anything without your approval.
 - **Other users of the machine and root.** The service's socket is owner-only
   in an owner-only directory; nothing beyond OS permissions stands behind it.
 - **Tampering with the audit log.** It is append-only by convention, not
@@ -88,7 +97,8 @@ Sammy's MCP tools.
 
 Apple Mail support is built but has not been verified against Apple Mail
 (see [docs/verification/macos.md](docs/verification/macos.md)); the claims
-above are unproven for it. Classic Outlook support is likewise built and has not
+above are unproven for it. Its script ends itself after 30 seconds, between
+requests of Mail only; that does not bound a single request Mail never answers. Classic Outlook support is likewise built and has not
 been verified against Outlook (see
 [docs/verification/windows.md](docs/verification/windows.md)). On Windows the
 served path is unsupported.

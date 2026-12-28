@@ -401,6 +401,14 @@ fn a07_to_a21_each_failure_has_one_code_and_one_call() {
     }
 }
 
+/// SL02, spec 011: the script's own time limit is told as the runner's timeout is.
+#[test]
+fn sl02_the_scripts_own_time_limit_is_unavailable() {
+    let (provider, stand_in) = providing(StandIn::answering(Ok(error_answer("timed-out"))));
+    assert_eq!(failure(&provider), MailError::Unavailable);
+    assert_eq!(stand_in.calls().len(), 1);
+}
+
 #[test]
 fn a12_the_call_after_a_timeout_is_served() {
     let (provider, stand_in) = providing(StandIn::answering(Err(TransportError::TimedOut)));

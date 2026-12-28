@@ -1,9 +1,9 @@
 # Release claims: readiness record
 
 **Feature**: `specs/010-release-verification` (prompt SP-010), updated by
-`specs/008-windows-mail-search`; wording about the prototype added by `specs/009-paired-remote-device` without a new run (section 26, D24) | **Date**: 2026-12-26 (UTC) |
-**Branch**: `008-windows-mail-search` | **Product verified**: commit `78c6150`, the first
-commit of the branch, over `a194101` (version 0.4.0)
+`specs/008-windows-mail-search` and `specs/011-no-orphaned-work`; wording about the prototype added by `specs/009-paired-remote-device` (section 26, D24) | **Date**: 2026-12-27 (UTC) |
+**Branch**: `011-no-orphaned-work` | **Product verified**: commit `83a3c51`, the first
+commit of the branch, over `cce040a` (version 0.5.0)
 
 Written by AI coding agents in a Linux container. No person ran anything on a Mac or a Windows
 host. All data is synthetic: no inbox, account or credential was used.
@@ -19,13 +19,13 @@ run.** To cite another run, replace both from its `environment.txt` and `counts.
 
 | Fact | Value |
 | --- | --- |
-| Commit | `78c6150f60f2d7295db0e69b726e91f465873197`, the first commit of the branch; later commits change records, task lists and two tests (section 19), and no product code. A squash merge gives the same tree another id |
+| Commit | `83a3c51712b9195a5abee9bd4a69b0d26979a773`, the first commit of the branch `011-no-orphaned-work`, run on 2026-12-27T23:05:57Z on Linux x86_64; later commits change records and task lists, and no product code. The per-platform CI results of sections 19 and 23 are older: they are of spec 008's run on `48dd483` and were not repeated here (spec 011's CI results are in `orphaned-work.md`). A squash merge gives the same tree another id |
 | Working tree | clean, before and after |
 | Every step of `commands.tsv` | exit 0 |
-| Suite, class `I` (`suite`) | 1 test binary, 91 passed, 0 failed, 0 ignored |
-| Root tests, class `R` (`root_tests`; the suite is run again among them) | 54 test binaries, 708 passed, 0 failed, 1 ignored (the ignored one is `mail_eml`, a fixture writer) |
+| Suite, class `I` (`suite`) | 1 test binary, 95 passed, 0 failed, 0 ignored |
+| Root tests, class `R` (`root_tests`; the suite is run again among them) | 55 test binaries, 746 passed, 0 failed, 1 ignored (the ignored one is `mail_eml`, a fixture writer) |
 | `experiments/mcp` tests, class `R` (`experiments_tests`) | 12 test binaries, 29 passed, 0 failed, 0 ignored |
-| Row records; those not `pass` | 181; 0 |
+| Row records; those not `pass` | 186; 0 |
 | Lines of the leak scan | 1134 |
 
 ## 1. Outcome
@@ -257,6 +257,7 @@ lower case>` (test names begin with their rows; the entry command runs them all)
 | C38 | The owner's command on a real terminal is checked by hand only | disclaimed | gap G3; VB09 | None | not observed (G3) | not observed | none |
 | C39 | The owner sees a message's sender and subject before answering, and a caller learns whether an identifier resolves | disclaimed | VA10, VT07; residual risk RR6 | I | observed as documented (RR6) | not observed | Linux x86_64 (`I`); aarch64, macOS, Windows not observed |
 | C40 | A read rule covers every mailbox the policy binds | documented behaviour | VA13; residual risk RR7 | I | observed as documented (RR7) | not observed | Linux x86_64 (`I`); aarch64, macOS, Windows not observed |
+| C41 | A request whose caller has gone is closed: it leaves the owner's list, a later answer is `not_pending`, nothing is read, and the audit record says `abandoned` | asserted | VA17, VA18, VA19, VL10; residual risk RR10 | I | pass | not observed | added by spec 011; Linux x86_64 (the cited run); CI in `orphaned-work.md` |
 
 ## 10. Results by row
 
@@ -325,6 +326,9 @@ was shown to fail on its own assertion (section 20).
 | VA14 | (a) a connection to the owner's endpoint sends hello 1 and 64 zeros; (b) attach, then … | C08 | A | pass |  | pass: Linux, macOS |  |
 | VA15 | three identical reads wait; one approval, said twice; the owner leaves; another owner's connection repeats every number | C06, C09 | A, D | pass |  | pass: Linux, macOS | added by the review |
 | VA16 | an approved read; the service is started again in the same directory; the old number; the same read | C06, C09 | A | pass |  | pass: Linux, macOS | added by the review |
+| VA17 | attach; a read waits; the client's bridge is killed; `list`; `approve a-1`; stop | C41 | D, A | pass |  |  | added by spec 011; pass in the cited run, Linux x86_64; CI in `orphaned-work.md` |
+| VA18 | as VA17, twenty times, `approve` sent at once | C41 | D, A | pass |  |  | added by spec 011; pass in the cited run, Linux x86_64; CI in `orphaned-work.md` |
+| VA19 | a client whose input has ended sends a read | C41 | D | pass |  |  | added by spec 011; pass in the cited run, Linux x86_64; CI in `orphaned-work.md` |
 
 ### Revocation (VR)
 
@@ -353,6 +357,7 @@ was shown to fail on its own assertion (section 20).
 | VL07 | the service's standard output over the whole run | C14 | D | pass |  | pass: Linux, macOS | also pass with Apple Mail selected (off macOS) |
 | VL08 | **class R only** (research R6): `tests/audit_log.rs` L08, L09, re-run | C16 |  |  | pass | not observed | `l08_a_write_fails`, `l09_a_write_fails_on_a_read` |
 | VL09 | the audit section of the reference scenario | C13 |  | pass |  | pass: Linux, macOS |  |
+| VL10 | the audit file after VA17 | C41, C13 |  | pass |  |  | added by spec 011; pass in the cited run, Linux x86_64; CI in `orphaned-work.md` |
 
 ### A shared client identity (VI)
 
@@ -476,6 +481,7 @@ was shown to fail on its own assertion (section 20).
 | VN11 | revocation and the audit file with Apple Mail serving |  |  | not observed |  | not observed | #13 |
 | VN12 | the transport itself is the maintainer's open decision |  |  | not observed |  | not observed | maintainer decision; #65 |
 | VN13 | `mail.read` for Apple Mail |  |  | unsupported |  | not observed | `mail.read` answers `unsupported`; a real body read is **not built** (#70) |
+| VN14 | the Apple Mail script's own time limit, from its text; against Mail not observed | C29 |  | pass |  |  | added by spec 011; pass in the cited run, Linux x86_64; CI in `orphaned-work.md` |
 
 ### Classic Outlook (VO)
 
@@ -813,6 +819,7 @@ review were in the suite and in this record; they are fixed and listed in sectio
 | RR7 | A `mail.read` rule covers every mailbox the policy binds: binding a second mailbox for any purpose puts its messages behind "ask". |
 | RR8 | Availability: a service whose diagnostics are not read stalls; idle connections hold places; a killed service leaves files that block the next start. |
 | RR9 | The verification itself: it ran as the administrator account in a container, against synthetic data, with the repository's own client; the decisions it verifies against are not yet accepted. |
+| RR10 | Added by spec 011 (2026-12-27). A caller that leaves after the last check, which follows the owner's approval, still has the message read once, recorded `served`; a caller that sent more than 65,536 bytes behind a waiting request is not noticed, so an approval reads the message once; a `notifications/cancelled` message is not acted on (#106). |
 
 ## 23. Issues referenced and proposed
 
@@ -821,6 +828,12 @@ Referenced: #4, #5, #6, #7, #8, #13, #14, #15, #17, #19, #20, #35, #39, #40, #41
 list was read on 2026-12-25; #61 is closed. Spec 010 and its review filed none and posted nothing.
 Spec 008 opened #79 to #86 and commented on #14, #15, #17 to #21, #23, #48 and #72
 (`windows.md`, "Issues"). NI-3 below is met for classic Outlook by this update.
+
+Added by spec 011 (2026-12-27): #89 is settled by [spec 011](../../specs/011-no-orphaned-work/)
+(claim C41); #72 is settled in part (the Apple Mail script has a limit of its own, not observed
+against Mail); #105 (the classic Outlook script has no such limit) and #106 (a cancellation
+message is not acted on) are open, as is #107 (nothing limits how fast a caller can put requests
+in front of the owner).
 
 Proposed for the maintainer to file (no open issue was found to cover them):
 
@@ -867,9 +880,10 @@ Proposed for the maintainer to file (no open issue was found to cover them):
 | G10 | federation: not built in the product; a prototype was observed (spec 009) | the maintainer's ruling on F1 and the remote path | #5, #8, #35 |
 | G11 | a read rule cannot be scoped to a mailbox | maintainer's decision | #40, #39, NI-2 |
 | G12 | no network connection, beyond the sources (VC05), samples (VC09) and one trace by hand | the suite under a system-call trace in CI | NI-5 |
-| G13 | closed: the cited run is on commit `78c6150`, which is in this branch's history | | |
+| G13 | closed: the cited run is on commit `83a3c51`, which is in the history of the branch `011-no-orphaned-work` | | |
 | G14 | closed: `shellcheck` 0.12.0 has no finding on the entry script (section 6) | | |
 | G15 | a leak in an encoded form, or in pieces | seed the encoded forms too | NI-7 |
+| G16 | added by spec 011: the Apple Mail script's own limit has not been observed against Mail (C41 and its rows passed in the cited run) | `macos.md` N23 to N25 on a prepared Mac | #72 |
 
 ## 25. Skipped checks
 

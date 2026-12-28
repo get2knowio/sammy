@@ -24,7 +24,7 @@ const EVENTS: [&str; 10] = [
 /// AUD §3.
 const TOOLS: [&str; 4] = ["mail.search", "mail.read", "mail.send", "other"];
 const DECISIONS: [&str; 3] = ["allow", "ask", "deny"];
-const OUTCOMES: [&str; 4] = ["served", "refused", "failed", "suppressed"];
+const OUTCOMES: [&str; 5] = ["served", "refused", "failed", "suppressed", "abandoned"];
 const ERRORS: [&str; 6] = [
     "unknown_mailbox",
     "unknown_message",
@@ -34,7 +34,7 @@ const ERRORS: [&str; 6] = [
     "provider_failure",
 ];
 /// AUD §4 and §6, with the core's codes as §6 lists them.
-const REASONS: [&str; 30] = [
+const REASONS: [&str; 31] = [
     "started",
     "stopped",
     "awaiting_owner",
@@ -65,6 +65,7 @@ const REASONS: [&str; 30] = [
     "invalid_request",
     "denied_by_rule",
     "no_matching_rule",
+    "caller_gone",
 ];
 /// AUD §3: "A record is at most 512 bytes".
 pub const MAX_RECORD_BYTES: usize = 512;

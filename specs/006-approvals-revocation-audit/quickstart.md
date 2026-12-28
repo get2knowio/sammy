@@ -78,14 +78,18 @@ There is no MCP client in this repository to type into, so the request is one li
 bridge, exactly as an MCP client would give it:
 
 ```bash
-printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"mail.read","arguments":{"mailbox":"personal-inbox","id":"p-receipt-06"},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"quickstart","version":"0"},"io.modelcontextprotocol/clientCapabilities":{}}}}' \
+{ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"mail.read","arguments":{"mailbox":"personal-inbox","id":"p-receipt-06"},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"quickstart","version":"0"},"io.modelcontextprotocol/clientCapabilities":{}}}}'; cat; } \
   | ./target/debug/sammy bridge --endpoint /tmp/sammy-demo/s
 ```
 
 (The exact metadata member names are those of `tests/harness/mod.rs`; if this line and the
 harness differ, the harness is right and this file is corrected.)
 
-The command waits.
+The command waits. When the reply has been printed, end it with Ctrl-D.
+
+Corrected by spec 011 (2026-12-27): the line was `printf … | sammy bridge`. The `cat` keeps the client's input open: the service
+now treats a caller whose input has ended as gone, and closes its waiting request
+([spec 011](../../011-no-orphaned-work/)).
 
 ## 5. Approve, deny, let it lapse (terminal 2, by hand)
 

@@ -8,6 +8,8 @@ record says so with the reason; the row is never removed or weakened.
 
 **Observed differently** (after implementation): where this design says a waiting request closes
 when its caller goes away, it does not ([#89](https://github.com/get2knowio/sammy/issues/89)).
+*Amended by spec 011 (2026-12-27): from [spec 011](../../011-no-orphaned-work/) it does; the
+design holds for that point.*
 The other differences are in [`docs/verification/remote.md`](../../../docs/verification/remote.md),
 section 16.
 

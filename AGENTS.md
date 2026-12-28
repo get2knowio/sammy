@@ -12,7 +12,8 @@ every call; native adapters (Apple Mail, classic Outlook) do the work. See
 and a first served path exist and are tested (`sammy serve`, `sammy bridge` and
 `sammy owner`; two tools, `mail.search` and `mail.read`, over synthetic mail,
 Linux and macOS), with owner approval of each read, revocation and an audit
-log. The audit file is readable by the owner's account only, and is neither
+log. A waiting request closes when its caller's connection input ends. The Apple
+Mail script has a time limit of its own, unverified against Mail. The audit file is readable by the owner's account only, and is neither
 rotated nor tamper-evident. A result already returned is not recalled. An Apple
 Mail adapter for `mail.search` (`serve --apple-mail`) is built and **unverified**:
 it has never been run against Apple Mail (`docs/verification/macos.md`). A classic

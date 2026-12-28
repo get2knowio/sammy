@@ -308,6 +308,9 @@ core's independence check and its compile-failure checks. Read the record's plat
 - **FR-024**: The core MUST take the current time as a value given by the host, so that expiry can be tested with a clock the test controls, and MUST NOT read a clock itself. The grant's lifetime MUST be fixed by the core, not chosen by the host per call.
 - **FR-025**: A caller MUST be told `denied`, and nothing more, when the owner denies, the wait ends, no interface is attached, the interface detaches, a revocation or policy change intervenes, the grant has expired or the binding does not match. These replies MUST be identical to a policy denial. A caller MUST NOT be told that a rule asks, an approval's identifier, or how long the wait is.
 - **FR-026**: A waiting request whose caller has disconnected MUST NOT be served to anyone else, and an approval given for it MUST read nothing that is released.
+  *Amended by spec 011 (2026-12-27): this requirement held to the letter and allowed a read for nobody. The stronger rule is
+  [spec 011](../011-no-orphaned-work/spec.md) FR-005 to FR-010: such a request is closed and
+  nothing is read.*
 - **FR-027**: To fill the display of FR-017, the service MAY ask the provider for the sender, subject and received time of the one message a waiting read names, before the owner answers. That lookup MUST be made through an authority distinct from the one that reads a message, MUST never return or touch a body, MUST be confined to the bound mailbox, MUST be made only when an owner's interface is attached, and its result MUST be shown to the owner only and never released to a caller. It is counted apart from reads.
 
 **Concurrency**

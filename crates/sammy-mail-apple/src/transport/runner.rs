@@ -3,6 +3,10 @@
 //! The program gets the arguments it is given and nothing else: an empty environment, `/` as
 //! its directory, no standard input, and its standard error thrown away unread, because text
 //! written there may quote what the program was working on. No shell is involved.
+//!
+//! The deadline here is kept by the caller's process: if that process dies, nothing here ends
+//! the program. The one script this crate runs therefore carries the same number and ends itself
+//! before its next request (spec 011); that does not end a single request that never returns.
 
 use std::io::Read;
 use std::path::Path;

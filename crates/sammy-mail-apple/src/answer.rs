@@ -15,8 +15,8 @@ use crate::{MAX_ANSWER_BYTES, MAX_MESSAGES};
 /// The first line of every answer.
 const HEADER: &str = "sammy-apple-mail 1";
 
-/// The kinds of failure the script states by name. `event <number>` is the tenth form.
-const NAMED: [(&str, Kind); 9] = [
+/// The kinds of failure the script states by name. `event <number>` is the eleventh form.
+const NAMED: [(&str, Kind); 10] = [
     ("not-running", Kind::NotRunning),
     ("no-application", Kind::NoApplication),
     ("account-missing", Kind::AccountMissing),
@@ -26,6 +26,7 @@ const NAMED: [(&str, Kind); 9] = [
     ("too-many", Kind::TooMany),
     ("changed", Kind::Changed),
     ("internal", Kind::Internal),
+    ("timed-out", Kind::TimedOut),
 ];
 
 /// The most code units of Mail's identifier, of a subject and of a sender.
@@ -45,6 +46,8 @@ pub(crate) enum Kind {
     TooMany,
     Changed,
     Internal,
+    /// The script's own time limit passed before it made its next request (spec 011).
+    TimedOut,
     /// An error number of the operating system's events.
     Event(i64),
 }
@@ -338,6 +341,19 @@ mod tests {
             assert_eq!(parse(text.as_bytes()), Err(Malformed), "{text:?}");
         }
         assert_eq!(parse(&[0xff, 0xfe]), Err(Malformed));
+    }
+
+    /// SL01, spec 011: the kind of the script's own time limit, and what is only near it.
+    #[test]
+    fn sl01_timed_out_is_a_kind_and_nothing_near_it_is() {
+        let answer = |kind: &str| format!("{HEADER}\nerror {kind}\nend\n");
+        assert_eq!(
+            parse(answer("timed-out").as_bytes()),
+            Ok(Answer::Failed(Kind::TimedOut))
+        );
+        for near in ["timed-out ", "timedout", "timed_out"] {
+            assert_eq!(parse(answer(near).as_bytes()), Err(Malformed), "{near:?}");
+        }
     }
 
     #[test]

@@ -109,7 +109,9 @@ is not observed by an automated check (issue #4).
   `Caller::Verified(VerifiedCaller::local_endpoint())`. This is the only place outside tests that
   constructs one.
 - Each connection has its own thread and is served until its peer closes its writing end; the
-  replies already due are written, then the connection is closed.
+  replies already due are written, then the connection is closed. *Amended by spec 011 (2026-12-27): a request that is still
+  waiting for the owner when the peer's writing end closes is closed by the service and its reply,
+  `denied`, is one of those due ([spec 011](../../011-no-orphaned-work/)).*
 - At most 16 connections are served at once. A connection accepted beyond that is closed without
   a reply.
 - Lines are read and answered as [mcp-surface.md](./mcp-surface.md) says. A failed write ends
@@ -127,7 +129,9 @@ is not observed by an automated check (issue #4).
    standard output after each read. It does not look for line breaks, parse, buffer a whole
    message, or add or drop a byte.
 4. When standard input ends, shut down the socket's writing half and go on copying replies until
-   the socket's end; then exit 0.
+   the socket's end; then exit 0. *Amended by spec 011 (2026-12-27): the bridge is unchanged, but the service now takes this
+   shutdown to mean that the caller has gone, so a request still waiting for the owner at that
+   moment is closed. A client that wants the answer keeps its input open ([spec 011](../../011-no-orphaned-work/)).*
 5. If the socket ends or fails while standard input is still open:
    `sammy: service connection closed` (74).
 

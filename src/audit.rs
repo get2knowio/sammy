@@ -97,6 +97,7 @@ names! {
         Refused => "refused",
         Failed => "failed",
         Suppressed => "suppressed",
+        Abandoned => "abandoned",
     }
 }
 
@@ -131,6 +132,7 @@ names! {
         Unsupported => "unsupported",
         PermissionRequired => "permission_required",
         PolicyChanged => "policy_changed",
+        CallerGone => "caller_gone",
         GrantExpired => "grant_expired",
         GrantMismatch => "grant_mismatch",
     }

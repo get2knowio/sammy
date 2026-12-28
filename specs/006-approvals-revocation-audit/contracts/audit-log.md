@@ -40,7 +40,7 @@ in this order:
 | `tool` | string or null | `mail.search`, `mail.read`, `mail.send`, or `other` for any name that is not one of the three; null for events that are not about a tool |
 | `decision` | string or null | `allow`, `ask`, `deny`; null for events that are not a decision |
 | `reason` | string | §6 |
-| `outcome` | string or null | `served`, `refused`, `failed`, `suppressed`; null where nothing was dispatched or refused |
+| `outcome` | string or null | `served`, `refused`, `failed`, `suppressed`, `abandoned` (amended by spec 011); null where nothing was dispatched or refused |
 | `error` | string or null | a provider error code: `unknown_mailbox`, `unknown_message`, `unsupported`, `permission_required`, `unavailable`, `provider_failure` |
 | `rule` | string or null | the identifier of the owner's rule that decided |
 | `revision` | number or null | the policy revision that decided |
@@ -51,6 +51,13 @@ identifier the owner wrote in the policy (`rule`, whose grammar is lowercase let
 hyphens, and `revision`). A rule identifier is the owner's text: if the owner spelled an alias
 inside it, that spelling is in the record because the owner put it there, not because a caller
 sent it.
+
+**Amended by spec 011 (2026-12-27)** ([`specs/011-no-orphaned-work`](../../011-no-orphaned-work/contracts/abandoned-requests.md)):
+`outcome` gained `abandoned` and `reason` gained `caller_gone` (§6). `served` means that the
+result was released by the core towards the caller's connection, after the record was written.
+It does not say that the caller received it: Sammy records no delivery, and a reply handed to the
+operating system can still be lost with its reader. The sets of `reason` and `outcome` values may
+gain members without a change of `v`; members, order and existing meanings do not change.
 
 Once a record cannot be written nothing further is written, so a call refused because the
 audit failed has no record; the last line of the file and the diagnostic are the evidence.
@@ -101,7 +108,16 @@ For a `call`, by decision:
 | `ask` | `approved` | `served`, `failed`, `suppressed`; or `refused` with `reason` `grant_expired`, `grant_mismatch`, `policy_changed`, `unsupported` or `permission_required` in place of `approved` |
 | `ask` | `denied_by_owner`, `approval_timeout`, `approval_unavailable`, `revoked`, `policy_changed` | `refused` |
 | `ask` | `preview_failed` (with `error`) | `refused` |
+| `ask` | `caller_gone` (the caller's input ended; amended by spec 011) | `abandoned` |
 | `deny` | a reason code of the core: `unknown_caller`, `policy_unavailable`, `unknown_operation`, `operation_not_granted`, `operation_denied`, `operation_unavailable`, `invalid_request`, `denied_by_rule`, `no_matching_rule`, `unsupported`, `permission_required` | `refused` |
+
+**Amended by spec 011 (2026-12-27).** A request whose caller has gone has one `call` record with
+`caller_gone` and `abandoned`, and its `approval` number if one was given: none if the caller was
+gone before the owner was asked (and then there is no `approval_requested` record either). If the
+owner's approval was accepted before the departure was noticed, the `approval_answered` record
+with `approved` stands and the `call` record follows it with `caller_gone` and `abandoned`; no
+record says `served`. `abandoned` is used with `caller_gone` and with nothing else, and
+`caller_gone` on a `call` record and nowhere else.
 
 `invalid_request` does not carry the field name. A `suppressed` outcome keeps the reason that
 authorized the dispatch (`allowed_by_rule` or `approved`): what suppressed it is the `revoked` or

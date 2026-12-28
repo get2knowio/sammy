@@ -1,10 +1,11 @@
 //! The fixed script's text held to the structure rules of contracts/apple-mail-provider.md §3.3
-//! (spec 007, scenario-matrix.md §4: S01 to S07 and S09 to S11). S07's header and error kinds are checked
-//! beside the parser, which is private; S08 is a documentation test of `FixedScript`.
+//! (spec 007, scenario-matrix.md §4: S01 to S07 and S09 to S11; spec 011 adds S12 and S13, the
+//! script's own time limit). S07's header and error kinds are checked beside the parser, which is
+//! private; S08 is a documentation test of `FixedScript`.
 
 use std::collections::BTreeSet;
 
-use sammy_mail_apple::{FixedScript, MAX_MESSAGES};
+use sammy_mail_apple::{DEADLINE, FixedScript, MAX_MESSAGES};
 
 const MAIL_TERMS: [&str; 11] = [
     "accounts",
@@ -20,7 +21,9 @@ const MAIL_TERMS: [&str; 11] = [
     "at",
 ];
 
-const LANGUAGE_MEMBERS: [&str; 7] = [
+const LANGUAGE_MEMBERS: [&str; 8] = [
+    // `Date.now()` alone (S13).
+    "now",
     "length",
     "slice",
     "charCodeAt",
@@ -82,7 +85,7 @@ const DENIED: [&str; 42] = [
 ];
 
 /// The only string literals of the script, as written between their quotes.
-const LITERALS: [&str; 21] = [
+const LITERALS: [&str; 22] = [
     "",
     " ",
     "-",
@@ -101,13 +104,14 @@ const LITERALS: [&str; 21] = [
     "error mailbox-missing",
     "error no-application",
     "error not-running",
+    "error timed-out",
     "error too-many",
     "m:",
     "number",
 ];
 
 /// S09: every name that is not a member. A name that is not here cannot be used, whatever it is.
-const NAMES: [&str; 47] = [
+const NAMES: [&str; 52] = [
     // The language, and what it provides.
     "catch",
     "for",
@@ -122,6 +126,8 @@ const NAMES: [&str; 47] = [
     "var",
     "String",
     "Math",
+    // The time, as `Date.now()` alone (S13).
+    "Date",
     // The entry line alone (S01).
     "Application",
     // The script's own functions, parameters and variables.
@@ -140,6 +146,8 @@ const NAMES: [&str; 47] = [
     "found",
     "hex",
     "i",
+    "late",
+    "limit",
     "list",
     "locate",
     "mail",
@@ -153,6 +161,8 @@ const NAMES: [&str; 47] = [
     "rest",
     "run",
     "senders",
+    "spent",
+    "started",
     "subjects",
     "text",
     "unit",
@@ -389,7 +399,86 @@ fn literals(tokens: &[Token]) -> BTreeSet<String> {
         .collect()
 }
 
-/// Everything the rules S02 to S06, S09 and S10 hold against a script, as one list.
+/// The members of Mail that are requests of it: each call of one sends an event. The other
+/// members of `ASKED` name objects and ask nothing.
+const REQUESTS: [&str; 6] = ["running", "id", "name", "subject", "sender", "dateReceived"];
+
+/// The statement that must stand before every request (S12).
+const CHECK: &str = "if (late(started, limit)) { return answer('error timed-out'); }";
+
+/// Where `part` begins in `tokens`.
+fn positions(tokens: &[Token], part: &[Token]) -> Vec<usize> {
+    tokens
+        .windows(part.len())
+        .enumerate()
+        .filter_map(|(at, window)| (window == part).then_some(at))
+        .collect()
+}
+
+/// S12: there are ten requests of Mail; the start is noted in `main`; and after it a check
+/// stands before the first request and between every two.
+fn unchecked_requests(script: &[Token]) -> Vec<String> {
+    let part = |text: &str| tokens(text).expect("tokenized");
+    let check = part(CHECK);
+    let requests: Vec<usize> = script
+        .windows(3)
+        .enumerate()
+        .filter_map(|(at, three)| match three {
+            [Token::Mark("."), Token::Name(name), Token::Mark("(")]
+                if REQUESTS.contains(&name.as_str()) =>
+            {
+                Some(at)
+            }
+            _ => None,
+        })
+        .collect();
+    let mut found = Vec::new();
+    if requests.len() != 10 {
+        found.push(format!("{} requests", requests.len()));
+    }
+    let started = positions(script, &part("started = Date.now();"));
+    let main = positions(script, &part("function main"));
+    let ([main], [started]) = (main.as_slice(), started.as_slice()) else {
+        found.push("the start is not noted once, in main".to_owned());
+        return found;
+    };
+    let mut from = *started;
+    if from < *main {
+        found.push("the start is not noted in main".to_owned());
+    }
+    for (n, at) in requests.into_iter().enumerate() {
+        if at < from || positions(&script[from..at], &check).is_empty() {
+            found.push(format!("no check before request {}", n + 1));
+        }
+        from = at;
+    }
+    found
+}
+
+/// S13: the one number over 5000 is the deadline, and `Date` is used only as `Date.now()`.
+fn loose_time(script: &[Token]) -> Vec<String> {
+    let mut found = Vec::new();
+    let large: Vec<&str> = script
+        .iter()
+        .filter_map(|token| match token {
+            Token::Number(n) if n.parse::<u128>().map_or(true, |n| n > 5_000) => Some(n.as_str()),
+            _ => None,
+        })
+        .collect();
+    if large != [DEADLINE.as_millis().to_string()] {
+        found.push(format!("the numbers over 5000 are {large:?}"));
+    }
+    let part = |text: &str| tokens(text).expect("tokenized");
+    let whole = positions(script, &part("Date.now()"));
+    let date = positions(script, &part("Date"));
+    let now = positions(script, &part(".now"));
+    if date != whole || now.iter().map(|at| at - 1).collect::<Vec<_>>() != whole {
+        found.push("Date or now is used otherwise than as Date.now()".to_owned());
+    }
+    found
+}
+
+/// Everything the rules S02 to S06, S09, S10, S12 and S13 hold against a script, as one list.
 fn violations(script: &str) -> Vec<String> {
     let tokens = match tokens(script) {
         Ok(tokens) => tokens,
@@ -424,6 +513,12 @@ fn violations(script: &str) -> Vec<String> {
     if asked_of_mail(&tokens) != ASKED {
         found.push("S10".to_owned());
     }
+    found.extend(
+        unchecked_requests(&tokens)
+            .into_iter()
+            .map(|n| format!("S12: {n}")),
+    );
+    found.extend(loose_time(&tokens).into_iter().map(|n| format!("S13: {n}")));
     if !script.is_ascii() || script.contains('`') || script.len() > 8 * 1024 {
         found.push("S06: not ASCII, a backtick or over 8 KiB".to_owned());
     }
@@ -440,7 +535,7 @@ fn s01_one_entry_line_names_the_application() {
     assert_eq!(
         script.entry(),
         "function run(argv) { return main(argv, function () { \
-         return Application('com.apple.mail'); }); }"
+         return Application('com.apple.mail'); }, 30000); }"
     );
     assert!(!script.body().contains("Application"));
     assert_eq!(
@@ -510,6 +605,19 @@ fn s09_every_other_name_is_on_the_list() {
 #[test]
 fn s10_mail_is_asked_these_things_in_this_order() {
     assert_eq!(asked_of_mail(&script_tokens()), ASKED);
+}
+
+#[test]
+fn s12_the_limit_is_checked_before_every_request() {
+    assert_eq!(unchecked_requests(&script_tokens()), Vec::<String>::new());
+}
+
+#[test]
+fn s13_the_limit_is_the_deadline_and_the_clock_is_used_for_nothing_else() {
+    assert_eq!(loose_time(&script_tokens()), Vec::<String>::new());
+    let entry = tokens(FixedScript::search().entry()).expect("tokenized");
+    let limit = Token::Number(DEADLINE.as_millis().to_string());
+    assert!(entry.contains(&limit), "{entry:?}");
 }
 
 /// S11: the script is, character for character, the one in the contract and in the record, so
@@ -597,7 +705,25 @@ fn every_forbidden_addition_is_found() {
         ("only(out, messages, out);", "S10"),
         ("list = box;", "S10"),
         ("box();", "S10"),
+        ("out = new Date();", "S05"),
+        ("out = Date.parse(out);", "S02"),
+        ("out = Date.parse(out);", "S13"),
+        ("out = Date;", "S13"),
+        ("out = 600000;", "S13"),
     ] {
         found_by(extra, rule);
+    }
+    // Each of the ten checks, left out.
+    let checks: Vec<usize> = text.match_indices(CHECK).map(|(at, _)| at).collect();
+    assert_eq!(checks.len(), 10);
+    for (n, at) in checks.into_iter().enumerate() {
+        let mut without = text.clone();
+        without.replace_range(at..at + CHECK.len(), "");
+        let found = violations(&without);
+        assert!(
+            found.iter().any(|violation| violation.starts_with("S12")),
+            "without check {}: {found:?}",
+            n + 1
+        );
     }
 }

@@ -68,6 +68,8 @@ fn failure(kind: Kind) -> MailError {
         | Kind::MailboxMissing
         | Kind::MailboxAmbiguous => MailError::UnknownMailbox,
         Kind::NotRunning | Kind::NoApplication => MailError::Unavailable,
+        // The script's own time limit: as the runner's is told (spec 011).
+        Kind::TimedOut => MailError::Unavailable,
         Kind::TooMany => MailError::Unsupported,
         // Consent refused, or needed and not asked for.
         Kind::Event(-1743 | -1744) => MailError::PermissionRequired,

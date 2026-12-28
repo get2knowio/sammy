@@ -2,6 +2,11 @@
 //! application, and one body. Neither is ever built, altered or added to; the only values that
 //! accompany them are the two arguments of a [`Target`](crate::Target).
 //!
+//! The script has a time limit of its own (spec 011): the entry gives the body the number of
+//! milliseconds of [`DEADLINE`](crate::DEADLINE), and before each request of Mail the body asks
+//! whether that time has passed. It does not interrupt a request already made: a single request
+//! that never returns is ended by the runner alone, while the runner's process lives.
+//!
 //! **Every Mail term here is unverified.** Mail's scripting dictionary was not available when
 //! this was written and the script has never run against Mail
 //! (docs/verification/macos.md, steps N02 and N03).
@@ -11,7 +16,7 @@
 
 use std::fmt;
 
-const ENTRY: &str = "function run(argv) { return main(argv, function () { return Application('com.apple.mail'); }); }";
+const ENTRY: &str = "function run(argv) { return main(argv, function () { return Application('com.apple.mail'); }, 30000); }";
 
 const BODY: &str = r"function hex(text) {
   var out = '', i, unit;
@@ -39,36 +44,51 @@ function only(list, wanted) {
   }
   return found;
 }
-function main(argv, locate) {
-  var mail, account, mailbox, at, boxes, box, messages, before, after, subjects, senders, dates, i, ms, out;
+function late(started, limit) {
+  var spent = Date.now() - started;
+  return spent < 0 || spent > limit;
+}
+function main(argv, locate, limit) {
+  var mail, account, mailbox, at, boxes, box, messages, before, after, subjects, senders, dates, i, ms, out, started;
   try {
+    started = Date.now();
     if (argv.length !== 2 || argv[0].slice(0, 2) !== 'a:' || argv[1].slice(0, 2) !== 'm:') {
       return answer('error internal');
     }
     account = argv[0].slice(2);
     mailbox = argv[1].slice(2);
+    if (late(started, limit)) { return answer('error timed-out'); }
     try {
       mail = locate();
       if (mail.running() !== true) { return answer('error not-running'); }
     } catch (absent) {
       return answer('error no-application');
     }
+    if (late(started, limit)) { return answer('error timed-out'); }
     at = only(mail.accounts.id(), account);
     if (at === -1) { return answer('error account-missing'); }
     if (at === -2) { return answer('error account-ambiguous'); }
     boxes = mail.accounts.byId(account).mailboxes;
+    if (late(started, limit)) { return answer('error timed-out'); }
     at = only(boxes.name(), mailbox);
     if (at === -1) { return answer('error mailbox-missing'); }
     if (at === -2) { return answer('error mailbox-ambiguous'); }
     box = boxes.at(at);
+    if (late(started, limit)) { return answer('error timed-out'); }
     if (String(box.name()) !== mailbox) { return answer('error changed'); }
     messages = box.messages;
+    if (late(started, limit)) { return answer('error timed-out'); }
     before = messages.id();
     if (before.length > 5000) { return answer('error too-many'); }
+    if (late(started, limit)) { return answer('error timed-out'); }
     subjects = messages.subject();
+    if (late(started, limit)) { return answer('error timed-out'); }
     senders = messages.sender();
+    if (late(started, limit)) { return answer('error timed-out'); }
     dates = messages.dateReceived();
+    if (late(started, limit)) { return answer('error timed-out'); }
     after = messages.id();
+    if (late(started, limit)) { return answer('error timed-out'); }
     if (only(boxes.name(), mailbox) !== at) { return answer('error changed'); }
     if (after.length !== before.length || subjects.length !== before.length ||
         senders.length !== before.length || dates.length !== before.length) {
