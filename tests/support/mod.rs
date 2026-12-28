@@ -191,6 +191,7 @@ pub fn policy(revision: u64, bindings: Vec<BindingDraft>, rules: Vec<RuleDraft>)
         profile: "local".to_owned(),
         bindings,
         rules,
+        remote_rules: Vec::new(),
     })
     .expect("a test policy is valid")
 }

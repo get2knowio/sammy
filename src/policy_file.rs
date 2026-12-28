@@ -138,7 +138,7 @@ pub fn load(text: &str) -> Result<Policy, LoadError> {
 
 /// A JSON value that keeps every member of an object, repeated keys included. Its depth is
 /// bounded by the parser's recursion limit.
-enum Node {
+pub(crate) enum Node {
     /// `null`, a boolean, or a number that is not a non-negative whole number.
     Other,
     Whole(u64),
@@ -211,13 +211,13 @@ fn fail(defect: FileDefect, path: &str) -> FileError {
 }
 
 /// An object whose keys are all different and all defined by the format.
-struct Object<'a> {
+pub(crate) struct Object<'a> {
     members: &'a [(String, Node)],
     path: &'a str,
 }
 
 impl<'a> Object<'a> {
-    fn new(node: &'a Node, path: &'a str, defined: &[&str]) -> Result<Self, FileError> {
+    pub(crate) fn new(node: &'a Node, path: &'a str, defined: &[&str]) -> Result<Self, FileError> {
         let Node::Object(members) = node else {
             return Err(fail(FileDefect::WrongType, path));
         };
@@ -238,23 +238,23 @@ impl<'a> Object<'a> {
         format!("{}/{name}", self.path)
     }
 
-    fn optional(&self, name: &str) -> Option<&'a Node> {
+    pub(crate) fn optional(&self, name: &str) -> Option<&'a Node> {
         self.members
             .iter()
             .find(|(key, _)| key == name)
             .map(|(_, value)| value)
     }
 
-    fn required(&self, name: &str) -> Result<&'a Node, FileError> {
+    pub(crate) fn required(&self, name: &str) -> Result<&'a Node, FileError> {
         self.optional(name)
             .ok_or_else(|| fail(FileDefect::MissingField, &self.path_of(name)))
     }
 
-    fn text(&self, name: &str) -> Result<String, FileError> {
+    pub(crate) fn text(&self, name: &str) -> Result<String, FileError> {
         text_of(self.required(name)?, &self.path_of(name))
     }
 
-    fn whole(&self, name: &str) -> Result<u64, FileError> {
+    pub(crate) fn whole(&self, name: &str) -> Result<u64, FileError> {
         match self.required(name)? {
             Node::Whole(value) => Ok(*value),
             _ => Err(fail(FileDefect::WrongType, &self.path_of(name))),
@@ -270,7 +270,7 @@ fn text_of(node: &Node, path: &str) -> Result<String, FileError> {
 }
 
 /// Reads each item of a list with its path.
-fn list_of<T>(
+pub(crate) fn list_of<T>(
     node: &Node,
     path: &str,
     read: impl Fn(&Node, &str) -> Result<T, FileError>,
@@ -289,7 +289,14 @@ fn draft(tree: &Node) -> Result<PolicyDraft, FileError> {
     let document = Object::new(
         tree,
         "",
-        &["schema", "revision", "profile", "mailboxes", "rules"],
+        &[
+            "schema",
+            "revision",
+            "profile",
+            "mailboxes",
+            "rules",
+            "remote",
+        ],
     )?;
     if document.whole("schema")? != 1 {
         return Err(fail(FileDefect::UnsupportedSchema, "/schema"));
@@ -299,7 +306,17 @@ fn draft(tree: &Node) -> Result<PolicyDraft, FileError> {
         profile: document.text("profile")?,
         bindings: list_of(document.required("mailboxes")?, "/mailboxes", binding)?,
         rules: list_of(document.required("rules")?, "/rules", rule)?,
+        remote_rules: match document.optional("remote") {
+            Some(node) => remote_rules(node)?,
+            None => Vec::new(),
+        },
     })
+}
+
+/// The rules of the optional `remote` member: the only rules that decide for a remote caller.
+fn remote_rules(node: &Node) -> Result<Vec<RuleDraft>, FileError> {
+    let remote = Object::new(node, "/remote", &["rules"])?;
+    list_of(remote.required("rules")?, "/remote/rules", rule)
 }
 
 fn binding(node: &Node, path: &str) -> Result<BindingDraft, FileError> {

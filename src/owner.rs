@@ -15,7 +15,8 @@ use sammy_core::{MessageId, ReceivedAt};
 use serde_json::{Map, Value};
 
 use crate::approvals::ApprovalId;
-use crate::control::VERIFIED;
+use crate::clients::{ClientName, ClientRefusal, is_token};
+use crate::control::{VERIFIED, VERIFIED_REMOTE};
 
 /// The most characters of one value as shown.
 const MAX_SHOWN_CHARS: usize = 320;
@@ -23,7 +24,8 @@ const MAX_SHOWN_CHARS: usize = 320;
 /// How long after the owner has finished the service is given to close its end.
 const CLOSING: Duration = Duration::from_secs(5);
 
-const HELP: &str = "list\napprove <id>\ndeny <id>\nrevoke\nreload\nquit\nhelp\n";
+const HELP: &str = "list\napprove <id>\ndeny <id>\nrevoke\nreload\nclient add <name>\nclient list\n\
+                    client revoke <name>\nquit\nhelp\n";
 
 /// What the owner can tell the service.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,6 +40,12 @@ pub enum Command {
     Revoke,
     /// Read the policy file again.
     Reload,
+    /// Register a client of the remote endpoint and be shown its token once.
+    ClientAdd(ClientName),
+    /// Send the registered clients.
+    ClientList,
+    /// Take a client's token out of use.
+    ClientRevoke(ClientName),
 }
 
 /// The line of a command, without its line feed.
@@ -48,6 +56,9 @@ pub fn encode(command: Command) -> String {
         Command::Deny(id) => format!("deny {id}"),
         Command::Revoke => "revoke".to_owned(),
         Command::Reload => "reload".to_owned(),
+        Command::ClientAdd(name) => format!("client add {name}"),
+        Command::ClientList => "client list".to_owned(),
+        Command::ClientRevoke(name) => format!("client revoke {name}"),
     }
 }
 
@@ -169,11 +180,27 @@ fn pending(value: &Value, wait_s: Option<u64>) -> Option<String> {
         .as_str()
         .filter(|o| matches!(*o, "mail.read" | "mail.search"))?;
     let id = bare(&value["id"], is_approval);
+    // Who asks and how that was verified go together: each origin has its own words.
+    let remote = value["caller"]
+        .as_str()
+        .and_then(|text| text.strip_prefix("remote-"))
+        .and_then(ClientName::parse);
     let caller = bare(&value["caller"], |text| {
-        text.strip_prefix("local-")
-            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+        remote.is_some()
+            || text
+                .strip_prefix("local-")
+                .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
     });
-    let verified = bare(&value["verified"], |text| text == VERIFIED);
+    let origin = if remote.is_some() {
+        VERIFIED_REMOTE
+    } else {
+        VERIFIED
+    };
+    let verified = bare(&value["verified"], |text| text == origin);
+    let caller = match remote {
+        Some(name) => format!("{caller}  remote client {name}"),
+        None => caller,
+    };
     let wait = wait_s.map_or_else(|| "(invalid)".to_owned(), |s| s.to_string());
     let mut out = String::new();
     // Writing to a `String` cannot fail.
@@ -263,6 +290,7 @@ fn hear(line: &[u8], wait_s: Option<u64>) -> Heard {
                         "revoked",
                         "policy_changed",
                         "caller_gone",
+                        "client_revoked",
                     ]
                     .contains(why)
                 })?;
@@ -274,7 +302,10 @@ fn hear(line: &[u8], wait_s: Option<u64>) -> Heard {
                     "busy" => Some(Heard::Busy),
                     "not_pending" => Some(Heard::Show("not waiting\n".to_owned())),
                     "invalid" => Some(Heard::Show("not understood by the service\n".to_owned())),
-                    _ => None,
+                    word => ClientRefusal::ALL
+                        .iter()
+                        .find(|refusal| refusal.name() == word)
+                        .map(|refusal| Heard::Show(refused(*refusal))),
                 };
             }
             let text = match value["ok"].as_str()? {
@@ -304,11 +335,50 @@ fn hear(line: &[u8], wait_s: Option<u64>) -> Heard {
                     exactly(&value, &["ok", "count"])?;
                     format!("{} waiting\n", value["count"].as_u64()?)
                 }
+                "client_added" => client_added(&value)?,
+                "clients" => client_list(&value)?,
+                "client_revoked" => {
+                    exactly(&value, &["ok", "name", "closed"])?;
+                    let name = ClientName::parse(value["name"].as_str()?)?;
+                    let closed = value["closed"].as_u64()?;
+                    format!("client {name} revoked; waiting requests closed: {closed}\n")
+                }
                 _ => return None,
             };
             Some(Heard::Show(text))
         });
     shown.unwrap_or_else(|| Heard::Show("(unreadable line from the service)\n".to_owned()))
+}
+
+fn refused(refusal: ClientRefusal) -> String {
+    format!("client refused: {}\n", refusal.name())
+}
+
+/// The one time a token is shown. It is shown only if it has the form of one.
+fn client_added(value: &Value) -> Option<String> {
+    exactly(value, &["ok", "name", "token"])?;
+    let name = ClientName::parse(value["name"].as_str()?)?;
+    let token = value["token"].as_str().filter(|token| is_token(token))?;
+    Some(format!(
+        "client {name} added\n{token}\nshown once; it cannot be shown again\n"
+    ))
+}
+
+fn client_list(value: &Value) -> Option<String> {
+    exactly(value, &["ok", "clients"])?;
+    let clients = value["clients"].as_array()?;
+    if clients.is_empty() {
+        return Some("no clients\n".to_owned());
+    }
+    let mut out = String::new();
+    for client in clients {
+        exactly(client, &["name", "registered_at"])?;
+        let name = ClientName::parse(client["name"].as_str()?)?;
+        let at = bare(&client["registered_at"], |t| ReceivedAt::parse(t).is_some());
+        // Writing to a `String` cannot fail.
+        let _ = writeln!(out, "{name}  registered {at}");
+    }
+    Some(out)
 }
 
 /// What the owner typed.
@@ -317,6 +387,8 @@ enum Typed {
     Help,
     Quit,
     Unknown,
+    /// A client command with a name that is not of the form: it is not sent.
+    BadName,
 }
 
 fn typed(line: &str) -> Typed {
@@ -324,12 +396,18 @@ fn typed(line: &str) -> Typed {
     let with = |id: &str, make: fn(ApprovalId) -> Command| {
         ApprovalId::parse(id).map_or(Typed::Unknown, |id| Typed::Send(make(id)))
     };
+    let named = |name: &str, make: fn(ClientName) -> Command| {
+        ClientName::parse(name).map_or(Typed::BadName, |name| Typed::Send(make(name)))
+    };
     match words.as_slice() {
         ["list"] => Typed::Send(Command::List),
         ["approve", id] => with(id, Command::Approve),
         ["deny", id] => with(id, Command::Deny),
         ["revoke"] => Typed::Send(Command::Revoke),
         ["reload"] => Typed::Send(Command::Reload),
+        ["client", "add", name] => named(name, Command::ClientAdd),
+        ["client", "list"] => Typed::Send(Command::ClientList),
+        ["client", "revoke", name] => named(name, Command::ClientRevoke),
         ["help"] => Typed::Help,
         ["quit"] => Typed::Quit,
         _ => Typed::Unknown,
@@ -453,6 +531,7 @@ pub fn run(
                     }
                     Typed::Help => show(HELP),
                     Typed::Unknown => show("not a command; type help\n"),
+                    Typed::BadName => show(&refused(ClientRefusal::BadName)),
                     Typed::Quit => {
                         if let Some(finish) = finish.take() {
                             finish();

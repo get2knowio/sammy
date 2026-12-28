@@ -12,6 +12,7 @@
 //!     profile: "local".to_owned(),
 //!     bindings: Vec::new(),
 //!     rules: Vec::new(),
+//!     remote_rules: Vec::new(),
 //! };
 //! let policy = Policy::new(draft);
 //! assert!(policy.is_ok());
@@ -42,8 +43,10 @@ pub struct PolicyDraft {
     pub profile: String,
     /// The declared mailbox aliases.
     pub bindings: Vec<BindingDraft>,
-    /// The rules.
+    /// The rules for local callers.
     pub rules: Vec<RuleDraft>,
+    /// The rules for remote callers. None grants a remote caller anything.
+    pub remote_rules: Vec<RuleDraft>,
 }
 
 /// A mailbox alias binding as written.
@@ -114,6 +117,7 @@ pub struct Policy {
     profile: Profile,
     bindings: Vec<Binding>,
     rules: Vec<Rule>,
+    remote_rules: Vec<Rule>,
 }
 
 impl Policy {
@@ -133,7 +137,7 @@ impl Policy {
         if draft.bindings.len() > MAX_BINDINGS {
             return Err(document(PolicyDefect::TooManyBindings));
         }
-        if draft.rules.len() > MAX_RULES {
+        if draft.rules.len().saturating_add(draft.remote_rules.len()) > MAX_RULES {
             return Err(document(PolicyDefect::TooManyRules));
         }
 
@@ -164,8 +168,10 @@ impl Policy {
             bindings.push(binding);
         }
 
-        let mut rules: Vec<Rule> = Vec::with_capacity(draft.rules.len());
-        for (index, rule) in draft.rules.into_iter().enumerate() {
+        let local = draft.rules.len();
+        let written = draft.rules.into_iter().chain(draft.remote_rules);
+        let mut rules: Vec<Rule> = Vec::new();
+        for (index, rule) in written.enumerate() {
             let at = |defect| PolicyError {
                 defect,
                 at: Location::Rule(index),
@@ -195,11 +201,14 @@ impl Policy {
             });
         }
 
+        let remote_rules = rules.split_off(local);
+
         Ok(Self {
             revision,
             profile: Profile::Local,
             bindings,
             rules,
+            remote_rules,
         })
     }
 
@@ -218,9 +227,14 @@ impl Policy {
         &self.bindings
     }
 
-    /// The rules in the order they were written.
+    /// The rules for local callers, in the order they were written.
     pub fn rules(&self) -> &[Rule] {
         &self.rules
+    }
+
+    /// The rules for remote callers, in the order they were written.
+    pub fn remote_rules(&self) -> &[Rule] {
+        &self.remote_rules
     }
 }
 
@@ -229,6 +243,7 @@ impl fmt::Debug for Policy {
         f.debug_struct("Policy")
             .field("revision", &self.revision)
             .field("rules", &self.rules.len())
+            .field("remote_rules", &self.remote_rules.len())
             .finish_non_exhaustive()
     }
 }
@@ -428,7 +443,7 @@ pub enum Location {
     Document,
     /// The binding at this index.
     Binding(usize),
-    /// The rule at this index.
+    /// The rule at this index, counting the local rules and then the remote ones.
     Rule(usize),
 }
 
@@ -548,6 +563,7 @@ mod tests {
                 rule("b", "mail.read", "ask", None),
                 rule("c", "mail.send", "deny", None),
             ],
+            remote_rules: Vec::new(),
         }
     }
 

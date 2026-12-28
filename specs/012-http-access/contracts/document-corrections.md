@@ -13,8 +13,11 @@
 | `AGENTS.md` | statements about no network and no dependency beyond two | per program; `http/` named as the one place where network code and the SDK may be; its gates |
 | policy file documentation | — | the `remote` member and the five statements |
 | `docs/verification/readiness.md` | C25 | reworded; C42 to C47 and rows VH01 to VH08 added |
-| `tests/release_claims.rs`, expected usage line | the line without the option | the line with `[--http-endpoint <path>]`; recorded here as the one changed assertion (FR-061) |
-| `tests/independence.rs`, `only_the_endpoint_declares_a_caller_verified` | `local_endpoint` only in `endpoint/` | exactly one `local_endpoint` and one `remote_endpoint`, both in `endpoint/mod.rs` (FR-075) |
+| `tests/release_claims.rs`, expected usage line | the line without the option | the line with `[--http-endpoint <path>]`; recorded here as a changed assertion (FR-061): the line is pinned once in `tests/readiness/expect.rs` (`USAGE`), which VO01/VF01, VB02 and VI09/VB03 compare with. Made in PR 1 |
+| `tests/executable.rs` X01 | the usage line without the option | the line with it. Made in PR 1 |
+| `tests/owner_console.rs` OC13 | the console's `help` text | the same with the three `client` commands. Made in PR 1 |
+| `tests/harness/mod.rs`, `abandoned_means_caller_gone` | `abandoned` if and only if `caller_gone` | or `client_revoked` on a `call` record of a `remote-` caller. Made in PR 1 |
+| `tests/independence.rs`, `only_the_endpoint_declares_a_caller_verified` | `local_endpoint` only in `endpoint/` | exactly one `local_endpoint` and one `remote_endpoint`, both in `endpoint/mod.rs` (FR-075); lines that are only comments are not counted, because the module's documentation names the function. Made in PR 1 |
 
 In PR 1 the README and SECURITY.md say that the service can accept remote callers through a
 private socket and that **no HTTP program exists yet**. PR 2 replaces that sentence.

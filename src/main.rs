@@ -22,6 +22,7 @@ use sammy::cli::{
     self, Command, EXIT_ENDPOINT, EXIT_OK, EXIT_OWNER, EXIT_REFUSED, EXIT_SERVICE, EXIT_UNREADABLE,
     EXIT_UNSUPPORTED, EXIT_USAGE, Serve, Source,
 };
+use sammy::clients::{self, Clients, Table};
 use sammy::clock::SystemClock;
 use sammy::diag::{self, Line};
 use sammy::endpoint::{self, EndpointError, Listener, PrivateFile};
@@ -85,6 +86,39 @@ fn memory(store: &Path, bodies: Option<&Path>) -> Result<(Provider, ProviderHost
     ))
 }
 
+/// The clients of the remote endpoint at `path`, from the file beside it. A file that cannot be
+/// read whole, or that others can access, stops the start.
+fn remote_clients(path: &Path) -> Result<Clients, Failure> {
+    let file = endpoint::clients_path(path);
+    let found = endpoint::private_read(&file, clients::MAX_FILE_BYTES).map_err(|error| {
+        endpoint_failure(
+            error,
+            [
+                Line::ClientsUnreadable,
+                Line::ClientsNotRestricted,
+                Line::ClientsUnreadable,
+            ],
+        )
+    })?;
+    let table = match found {
+        Some(bytes) => std::str::from_utf8(&bytes)
+            .ok()
+            .and_then(|text| clients::load(text).ok())
+            .ok_or((Line::ClientsRefused, EXIT_ENDPOINT))?,
+        None => Table::default(),
+    };
+    Ok(Clients::new(
+        table,
+        move |text: &str| endpoint::private_replace(&file, text.as_bytes()).is_ok(),
+        // The same source as the owner's key.
+        || {
+            endpoint::random_key()
+                .ok()
+                .map(|key| clients::token_of(key.hex()))
+        },
+    ))
+}
+
 /// The diagnostic of an endpoint that could not be opened.
 fn endpoint_failure(error: EndpointError, lines: [Line; 3]) -> Failure {
     let [exists, not_restricted, not_created] = lines;
@@ -114,6 +148,7 @@ struct Made {
     listener: Option<Arc<Listener>>,
     control: Option<Arc<Listener>>,
     key_file: Option<PrivateFile>,
+    remote: Option<Arc<Listener>>,
 }
 
 impl Drop for Made {
@@ -123,6 +158,9 @@ impl Drop for Made {
         }
         if let Some(control) = &self.control {
             control.close();
+        }
+        if let Some(remote) = &self.remote {
+            remote.close();
         }
         if let Some(listener) = &self.listener {
             listener.close();
@@ -198,7 +236,25 @@ fn serve(command: Serve) -> Result<u8, Failure> {
         owners = Some((control, Arc::new(key)));
     }
 
-    let service = Arc::new(Service::new(
+    let mut remote = None;
+    let mut clients = None;
+    if let Some(path) = &command.http_endpoint {
+        let listener = Arc::new(endpoint::open(path).map_err(|error| {
+            endpoint_failure(
+                error,
+                [
+                    Line::HttpEndpointExists,
+                    Line::HttpEndpointNotRestricted,
+                    Line::HttpEndpointNotCreated,
+                ],
+            )
+        })?);
+        made.remote = Some(Arc::clone(&listener));
+        clients = Some(remote_clients(path)?);
+        remote = Some(listener);
+    }
+
+    let service = Service::new(
         Engine::new(command.device, policy),
         provider,
         host,
@@ -207,7 +263,11 @@ fn serve(command: Serve) -> Result<u8, Failure> {
             audit: AuditLog::new(Box::new(audit) as AnyWriter),
             approval_wait_ms: u64::from(command.approval_wait_s) * 1_000,
         },
-    ));
+    );
+    let service = Arc::new(match clients {
+        Some(clients) => service.with_clients(clients),
+        None => service,
+    });
     // A service that cannot record does not serve. It has said why.
     if !service.started() {
         return Ok(EXIT_ENDPOINT);
@@ -217,6 +277,14 @@ fn serve(command: Serve) -> Result<u8, Failure> {
     }
     if matches!(command.source, Source::Outlook { .. }) && !sammy_mail_outlook::SUPPORTED {
         diag::emit(&Line::OutlookUnsupported);
+    }
+    if let Some(listener) = remote {
+        let service = Arc::clone(&service);
+        let spawned =
+            thread::Builder::new().spawn(move || endpoint::serve_remote(&listener, &service));
+        if spawned.is_err() {
+            return Err((Line::HttpEndpointNotCreated, EXIT_ENDPOINT));
+        }
     }
     diag::emit(&Line::Serving);
 

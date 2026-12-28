@@ -59,6 +59,7 @@
 //!         mailboxes: Some(vec!["inbox".to_owned()]),
 //!         note: None,
 //!     }],
+//!     remote_rules: Vec::new(),
 //! })?;
 //! let engine = Engine::new(DeviceId::parse("device").ok_or("device")?, policy);
 //!

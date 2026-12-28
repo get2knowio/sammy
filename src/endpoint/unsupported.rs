@@ -4,6 +4,7 @@
 use std::fs::File;
 use std::io::{self, Read, Write};
 use std::path::Path;
+use std::time::Duration;
 
 use super::{EndpointError, KEY_BYTES};
 
@@ -17,6 +18,16 @@ pub enum Stream {}
 impl Stream {
     /// Cannot be called: there is no value.
     pub fn set_nonblocking(&self, _: bool) -> io::Result<()> {
+        match *self {}
+    }
+
+    /// Cannot be called: there is no value.
+    pub fn set_read_timeout(&self, _: Option<Duration>) -> io::Result<()> {
+        match *self {}
+    }
+
+    /// Cannot be called: there is no value.
+    pub fn set_write_timeout(&self, _: Option<Duration>) -> io::Result<()> {
         match *self {}
     }
 }
@@ -91,5 +102,15 @@ pub fn private_new(_: &Path, _: &[u8]) -> Result<PrivateFile, EndpointError> {
 
 /// Unsupported.
 pub fn private_append(_: &Path) -> Result<File, EndpointError> {
+    Err(EndpointError::Unsupported)
+}
+
+/// Unsupported.
+pub fn private_read(_: &Path, _: usize) -> Result<Option<Vec<u8>>, EndpointError> {
+    Err(EndpointError::Unsupported)
+}
+
+/// Unsupported.
+pub fn private_replace(_: &Path, _: &[u8]) -> Result<(), EndpointError> {
     Err(EndpointError::Unsupported)
 }

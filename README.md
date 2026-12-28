@@ -43,7 +43,8 @@ On Linux or macOS, from a checkout, with nothing but the Rust toolchain:
 ```bash
 # the owner starts the service, which makes every decision
 sammy serve --endpoint <path> --policy <file> (--store <file> [--bodies <file>] | --apple-mail | --outlook <profile>) \
-            --device <id> --audit <file> [--control <path>] [--approval-wait <seconds>]
+            --device <id> --audit <file> [--control <path>] [--approval-wait <seconds>] \
+            [--http-endpoint <path>]
 
 # what an MCP client launches over stdio: it copies bytes and decides nothing
 sammy bridge --endpoint <path>
@@ -77,6 +78,9 @@ The owner's commands:
 | `deny a-N` | Refuse it |
 | `revoke` | Withdraw every permission at once; both tools disappear |
 | `reload` | Read the policy file again and install it |
+| `client add <name>` | Register a remote client and show its token, once |
+| `client list` | Show the remote clients |
+| `client revoke <name>` | Take a client's token out of use and close its waiting requests |
 | `quit` | Leave; waiting requests are refused |
 
 A result that was already returned to a client is not recalled by a later
@@ -121,6 +125,40 @@ needs a key written beside it for that run, which a process running as the
 owner's account can read. On Windows all three commands report that they are
 unsupported.
 
+## Remote callers (opt-in)
+
+With `--http-endpoint <path>` the service also accepts **remote callers**, each
+with a token of its own, through a second socket that only the owner's account
+can open. **No HTTP program exists yet**: nothing listens on a network, and no
+agent can use this today. It is the service's half of HTTP access
+([spec 012](specs/012-http-access/spec.md)); it needs `--control`, where the
+owner registers a client with `client add <name>` and is shown its token once.
+Only a hash of the token is kept, in `<path>.clients`.
+
+A remote caller is decided by the `remote` rules of the policy file and by no
+other ([how to write them](fixtures/policy/README.md#rules-for-remote-callers-remote-spec-012)):
+
+1. The remote profile is empty and denies everything until the owner writes a
+   rule there.
+2. "Ask" keeps the owner in the decision for each read.
+3. "Allow" for `mail.read` there sends message bodies to whoever presents that
+   client's token, with nobody asked and nothing shown at the device.
+4. A token does not expire.
+5. Revoking the client is how to stop it.
+
+| Limit | Value |
+| --- | --- |
+| Connections to the remote endpoint at once | 32 |
+| Calls of one client in a minute | 60 |
+| Requests of one client waiting for the owner at once | 2 |
+| Requests of one client put before the owner in a minute | 6 |
+
+For what a remote rule allows outright, the 60 calls a minute are the only one of
+these limits for each client: such calls are not put before the owner.
+
+Evidence: [docs/verification/http-access.md](docs/verification/http-access.md).
+It has not been observed with any real agent, private network or second device.
+
 ## What the owner controls
 
 An example policy. Local clients cannot be told apart, so they all share one
@@ -154,7 +192,8 @@ does not start and which makes every decision
 ([decision 01](docs/decisions/01-trust.md)). For federation, test Streamable
 HTTP at the gateway and a separate authenticated outbound connection initiated
 by the device. The laptop needs no public listening port, and local work should
-continue when the gateway is down.
+continue when the gateway is down. HTTP access on the device itself
+([Remote callers](#remote-callers-opt-in)) is opt-in and not needed for local use.
 
 A prototype of the federated path exists outside the program, in
 [`experiments/remote/`](experiments/remote/README.md), on synthetic data and

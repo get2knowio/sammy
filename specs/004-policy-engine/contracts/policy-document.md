@@ -19,7 +19,7 @@ feature opens a file at run time; where the document is stored is NI-4.
 ## 1. Shape
 
 UTF-8 JSON, one object. Every object has exactly the members listed; `mailboxes` (in a rule) and
-`note` are the only optional ones.
+`note` are the only optional ones, and, since spec 012, `remote` (at the top level; §7).
 
 ```json
 {
@@ -176,3 +176,22 @@ was pointed at the wrong file must not put that file's content into a log.
   rule identifier, a note, an account and a mailbox appears in no error text.
 - An engine given the error of each rejected document, through `Engine::replace`, is locked and
   denies every call with zero provider calls.
+
+## 7. The `remote` member (added by spec 012)
+
+*Changed by spec 012.* One optional member at the top level, `remote`: an object with exactly
+one member, `rules`, a list of rules in the form of §1. It is as strict as the rest: a repeated
+key, an unknown member or a wrong type refuses the document. A rule identifier is used once
+across both lists, and the two lists together hold at most 256 rules. The position of a policy
+defect in a rule counts the rules of `rules` first and then those of `remote`.
+
+These rules alone decide for a caller of the service's remote endpoint:
+
+1. The remote profile is empty and denies everything until the owner writes a rule there.
+2. A rule there may allow a read outright.
+3. With such a rule and a token that does not expire, whoever holds the token reads mail
+   unattended until the client is revoked.
+4. The safer rule is `ask`.
+5. The local rules never apply to a remote caller.
+
+See `specs/012-http-access/contracts/policy-remote-profile.md`.

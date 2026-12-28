@@ -15,6 +15,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use sammy_core::{MailError, Operation, PolicyRevision, Reason, RuleId};
 
 use crate::approvals::ApprovalId;
+use crate::clients::ClientName;
 use crate::clock::Clock;
 
 /// The most bytes of one line, its line feed included.
@@ -56,6 +57,10 @@ names! {
         OwnerAttached => "owner_attached",
         OwnerDetached => "owner_detached",
         OwnerRejected => "owner_rejected",
+        ClientRegistered => "client_registered",
+        ClientRevoked => "client_revoked",
+        CredentialsRefused => "credentials_refused",
+        LimitReached => "limit_reached",
     }
 }
 
@@ -135,6 +140,12 @@ names! {
         CallerGone => "caller_gone",
         GrantExpired => "grant_expired",
         GrantMismatch => "grant_mismatch",
+        Registered => "registered",
+        ClientRevoked => "client_revoked",
+        UnknownCredential => "unknown_credential",
+        RateLimit => "rate_limit",
+        WaitingLimit => "waiting_limit",
+        ConnectionLimit => "connection_limit",
     }
 }
 
@@ -181,6 +192,8 @@ pub enum Actor {
     Owner,
     /// The service itself.
     Service,
+    /// The client of this name, at the remote endpoint: `remote-<name>`.
+    Remote(ClientName),
 }
 
 impl fmt::Display for Actor {
@@ -189,6 +202,7 @@ impl fmt::Display for Actor {
             Self::Local(n) => write!(f, "local-{n}"),
             Self::Owner => f.write_str("owner"),
             Self::Service => f.write_str("service"),
+            Self::Remote(name) => write!(f, "remote-{name}"),
         }
     }
 }
@@ -216,6 +230,8 @@ pub struct Record {
     pub revision: Option<PolicyRevision>,
     /// The waiting request.
     pub approval: Option<ApprovalId>,
+    /// How many, on a counted event alone: the one record that has a fourteenth member.
+    pub count: Option<u64>,
 }
 
 impl Record {
@@ -233,10 +249,12 @@ impl Record {
             rule: None,
             revision: None,
             approval: None,
+            count: None,
         }
     }
 
-    /// The line, with its line feed: exactly thirteen members, in the contract's order.
+    /// The line, with its line feed: thirteen members in the contract's order, and `count`
+    /// after them on a counted event.
     pub fn line(&self, seq: u64, unix_seconds: u64) -> String {
         fn text(out: &mut String, name: &str, value: Option<&dyn fmt::Display>) {
             // Every value is of a grammar that needs no escaping. Writing to a `String`
@@ -272,6 +290,9 @@ impl Record {
             None => write!(out, r#","revision":null"#),
         };
         text(&mut out, "approval", shown(&self.approval));
+        if let Some(count) = self.count {
+            let _ = write!(out, r#","count":{count}"#);
+        }
         out.push_str("}\n");
         out
     }

@@ -82,9 +82,10 @@ Sammy's MCP tools.
   account can read mail directly, rewrite the policy or audit log, or imitate
   the owner console. Do not give an agent that access, or run it as another
   user or in a sandbox.
-- **Telling clients or agents apart.** Any process of the owner's account can
-  connect to the service, and all of them share one policy.
-- **A flood of requests.** Nothing limits how fast a caller can ask and leave, so
+- **Telling local clients or agents apart.** Any process of the owner's account
+  can connect to the local socket, and all of them share one policy. Remote
+  clients are told apart by their tokens ([Remote callers](#remote-callers)).
+- **A flood of requests.** Nothing limits how fast a local caller can ask and leave, so
   one can bury a genuine request in your console and grow the audit log
   ([#107](https://github.com/get2knowio/sammy/issues/107)). None of them reads
   anything without your approval.
@@ -103,12 +104,52 @@ been verified against Outlook (see
 [docs/verification/windows.md](docs/verification/windows.md)). On Windows the
 served path is unsupported.
 
+### Remote callers
+
+Off unless the owner asks for it: `sammy serve --http-endpoint <path>` makes a
+second owner-only socket, the remote endpoint, which takes one request per
+connection with a registered client's token. **No HTTP program exists yet**, so
+nothing on a network can reach it: only a process on the same device that the
+operating system lets open the socket, and which holds a token.
+
+- The owner registers and revokes clients at the console (`client add`,
+  `client list`, `client revoke`). A token is shown once. Sammy keeps a SHA-256
+  hash of it in an owner-only file beside the socket (`<path>.clients`), and the
+  token nowhere. The hash function is written in this repository
+  (`src/sha256.rs`), tested against the published vectors, and not reviewed by
+  anyone outside the project.
+- A token does not expire. Whoever holds it is that client: Sammy cannot tell
+  two holders apart. Revoke the client to stop it.
+- A remote caller is decided by the policy's `remote` rules alone:
+  1. The remote profile is empty and denies everything until the owner writes a
+     rule there.
+  2. "Ask" keeps the owner in the decision for each read.
+  3. "Allow" for `mail.read` there sends message bodies to whoever presents that
+     client's token, with nobody asked and nothing shown at the device.
+  4. A token does not expire.
+  5. Revoking the client is how to stop it.
+- A caller that leaves after the last check still has the message read once, and
+  one whose departure something between it and the socket hides, by keeping its
+  own connection open, is not noticed.
+- Limits: 32 connections at once; for each client 60 calls a minute, 2 requests
+  waiting for the owner at once and 6 put before the owner a minute. For what a
+  remote rule allows outright, the 60 calls are the only bound for each client. A
+  process of the owner's account without a token can hold a place for 5 seconds,
+  and can do so again and again with all 32, which keeps remote clients out. It
+  gets nothing by it, and local clients keep their own places.
+- If `client revoke` answers `store_failed`, the client is stopped only until the
+  service is started again: repeat the command once the file can be written.
+- A clients file that is damaged or that others can access stops `sammy serve`
+  from starting at all, for local clients too.
+
 ### Where secrets and credentials live
 
-Sammy stores no credentials. It holds no mail password, token or key, and
-makes no network connection. The prototype under `experiments/remote/` is not
-part of Sammy; it opens loopback connections and keeps keys in files, and
-nothing here covers it.
+Sammy holds no password, token or key for any mail account, and `sammy serve`,
+`sammy bridge` and `sammy owner` open no network socket and make no network
+connection. With the remote endpoint on, the service keeps a hash of each client
+token in an owner-only file; no token is stored. The prototype under
+`experiments/remote/` is not part of Sammy; it opens loopback connections and
+keeps keys in files, and nothing here covers it.
 
 - With Apple Mail, the accounts and their credentials stay in Mail and the
   macOS keychain. Access rests on the Automation consent macOS grants, which

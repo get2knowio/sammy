@@ -631,6 +631,7 @@ fn q10_an_answer_at_the_deadline_with_nothing_else_looking() {
     let shown = Shown {
         operation: pending.operation(),
         caller: 1,
+        client: None,
         claimed_name: None,
         claimed_version: None,
         device: provenance.device().as_str().to_owned(),

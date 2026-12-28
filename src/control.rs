@@ -12,6 +12,8 @@ use sammy_core::{MailProvider, Policy, Replacement};
 use serde_json::{Value, json};
 
 use crate::approvals::{ApprovalId, Event, Shown};
+use crate::audit::Actor;
+use crate::clients::{ClientRefusal, same_bytes};
 use crate::endpoint::Key;
 use crate::service::{Host, OwnerPort};
 
@@ -20,6 +22,9 @@ pub const MAX_LINE_BYTES: usize = 256;
 
 /// The one verified origin, as the owner is told it.
 pub const VERIFIED: &str = "local endpoint, shared local profile";
+
+/// The verified origin of a request of the remote endpoint.
+pub const VERIFIED_REMOTE: &str = "remote endpoint, remote profile, client token";
 
 /// What one line is answered with.
 #[derive(Default)]
@@ -113,18 +118,42 @@ where
                 };
                 Step::send(json!({ "ok": "reload", "result": result }))
             }
+            ["client", "add", name] => match self.port.client_add(name) {
+                // The only line that carries a token.
+                Ok((name, token)) => Step::send(json!({
+                    "ok": "client_added",
+                    "name": name.as_str(),
+                    "token": token,
+                })),
+                Err(refusal) => refused(refusal),
+            },
+            ["client", "list"] => match self.port.client_list() {
+                Ok(clients) => {
+                    let clients: Vec<Value> = clients
+                        .into_iter()
+                        .map(|(name, registered_at)| {
+                            json!({ "name": name.as_str(), "registered_at": registered_at })
+                        })
+                        .collect();
+                    Step::send(json!({ "ok": "clients", "clients": clients }))
+                }
+                Err(refusal) => refused(refusal),
+            },
+            ["client", "revoke", name] => match self.port.client_revoke(name) {
+                Ok((name, closed)) => Step::send(json!({
+                    "ok": "client_revoked",
+                    "name": name.as_str(),
+                    "closed": closed,
+                })),
+                Err(refusal) => refused(refusal),
+            },
             _ => invalid(),
         }
     }
 
     fn greet(&mut self, line: &[u8]) -> Step {
         // Compared over the whole length, wherever the first difference is.
-        let expected = self.greeting.as_bytes();
-        let mut difference = u8::from(line.len() != expected.len());
-        for (index, byte) in expected.iter().enumerate() {
-            difference |= byte ^ line.get(index).copied().unwrap_or(0);
-        }
-        if std::hint::black_box(difference) != 0 {
+        if !same_bytes(self.greeting.as_bytes(), line) {
             self.over = true;
             self.port.rejected();
             return Step::close();
@@ -197,6 +226,10 @@ impl<P: MailProvider, H: Host, R> fmt::Debug for Session<'_, P, H, R> {
     }
 }
 
+fn refused(refusal: ClientRefusal) -> Step {
+    Step::send(json!({ "error": refusal.name() }))
+}
+
 fn invalid() -> Step {
     Step::send(json!({ "error": "invalid" }))
 }
@@ -212,8 +245,11 @@ fn pending(id: ApprovalId, shown: &Shown) -> String {
     json!({ "pending": {
         "id": id.to_string(),
         "operation": shown.operation.name(),
-        "caller": format!("local-{}", shown.caller),
-        "verified": VERIFIED,
+        "caller": match shown.client {
+            Some(client) => Actor::Remote(client.name).to_string(),
+            None => Actor::Local(shown.caller).to_string(),
+        },
+        "verified": if shown.client.is_some() { VERIFIED_REMOTE } else { VERIFIED },
         "claimed_name": shown.claimed_name,
         "claimed_version": shown.claimed_version,
         "device": shown.device,

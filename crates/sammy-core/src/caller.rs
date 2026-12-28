@@ -23,6 +23,18 @@ pub enum Caller {
 ///
 /// let claimed = ClaimedMetadata::new(Some("owner".to_owned()), None);
 /// let verified: VerifiedCaller = VerifiedCaller::local_endpoint();
+/// let remote: VerifiedCaller = VerifiedCaller::remote_endpoint();
+/// ```
+///
+/// Where a caller came from cannot be written by hand: each value is made by one of the two
+/// functions above, which only the code that accepted the connection calls.
+///
+/// ```compile_fail,E0451
+/// use sammy_core::caller::VerifiedCaller;
+///
+/// fn another(caller: VerifiedCaller) -> VerifiedCaller {
+///     VerifiedCaller { ..caller }
+/// }
 /// ```
 ///
 /// Converting the claim into an identity does not compile:
@@ -41,6 +53,7 @@ pub struct VerifiedCaller {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Origin {
     LocalEndpoint,
+    RemoteEndpoint,
 }
 
 impl VerifiedCaller {
@@ -55,10 +68,21 @@ impl VerifiedCaller {
         }
     }
 
+    /// Only for the code that accepted a request on the owner-restricted remote endpoint and
+    /// has itself verified the credential the request carried. Trusted as
+    /// [`VerifiedCaller::local_endpoint`] is.
+    #[must_use]
+    pub fn remote_endpoint() -> Self {
+        Self {
+            origin: Origin::RemoteEndpoint,
+        }
+    }
+
     /// The set of grants this caller receives.
     pub fn profile(&self) -> Profile {
         match self.origin {
             Origin::LocalEndpoint => Profile::Local,
+            Origin::RemoteEndpoint => Profile::Remote,
         }
     }
 }
@@ -69,6 +93,9 @@ impl VerifiedCaller {
 pub enum Profile {
     /// The one owner-controlled, least-privilege profile shared by all local callers.
     Local,
+    /// The one profile shared by all remote callers. It grants nothing until the owner writes
+    /// a rule for it.
+    Remote,
 }
 
 /// What a caller says about itself. Unverified, carried for display only, and never read by a

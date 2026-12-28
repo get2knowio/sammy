@@ -158,6 +158,8 @@ pub struct Start {
     pub wait_s: u32,
     pub control: bool,
     pub environment: Vec<(String, String)>,
+    /// Ask for the remote endpoint of spec 012, at `h` in the run's directory.
+    pub remote: bool,
 }
 
 impl Default for Start {
@@ -167,6 +169,7 @@ impl Default for Start {
             wait_s: 60,
             control: true,
             environment: Vec::new(),
+            remote: false,
         }
     }
 }
@@ -250,13 +253,17 @@ impl Service {
                 (path, bytes)
             })
             .collect();
-        let arguments = serve_arguments(
+        let mut arguments = serve_arguments(
             config,
             &config.policy(),
             directory.path(),
             start.wait_s,
             start.control,
         );
+        if start.remote {
+            arguments.push("--http-endpoint".into());
+            arguments.push(directory.path().join("h").into());
+        }
         note(&format!("serve {config:?} {arguments:?}"));
         let environment: Vec<(&str, &str)> = start
             .environment

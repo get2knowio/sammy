@@ -9,6 +9,7 @@
 pub const USAGE: &str = "sammy: usage: sammy serve --endpoint <path> --policy <file> \
 (--store <file> [--bodies <file>] | --apple-mail | --outlook <profile>) --device <id> --audit <file> \
 [--control <path>] [--approval-wait <seconds>] [--exit-when-stdin-closes] \
+[--http-endpoint <path>] \
 | sammy bridge --endpoint <path> | sammy owner --control <path>";
 
 /// CLI §3 and OWN §2, status 69.

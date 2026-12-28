@@ -1023,7 +1023,7 @@ impl Engine {
         };
         Operation::ALL
             .into_iter()
-            .filter(|operation| granted(policy, caller.profile(), *operation).is_ok())
+            .filter(|operation| granted(rules_of(policy, caller.profile()), *operation).is_ok())
             .collect()
     }
 
@@ -1048,7 +1048,8 @@ impl Engine {
         let Some(operation) = Operation::parse(call.operation) else {
             return deny(Reason::UnknownOperation, Some(revision), None);
         };
-        if let Err((reason, rule)) = granted(policy, verified.profile(), operation) {
+        let rules = rules_of(policy, verified.profile());
+        if let Err((reason, rule)) = granted(rules, operation) {
             return deny(reason, Some(revision), rule);
         }
         // No contract, so never allowed: `granted` has refused it already.
@@ -1061,7 +1062,7 @@ impl Engine {
                 return deny(Reason::InvalidRequest(invalid.field), Some(revision), None);
             }
         };
-        let (effect, rule) = match resolve(policy.rules(), operation, request.mailbox()) {
+        let (effect, rule) = match resolve(rules, operation, request.mailbox()) {
             Some(rule) if rule.effect() == Effect::Deny => {
                 return deny(Reason::DeniedByRule, Some(revision), Some(rule.id()));
             }
@@ -1272,18 +1273,20 @@ fn request_of(
     }
 }
 
-/// Whether the operation is granted at all to the profile, whatever the arguments: no rule
-/// denies the whole of it, some rule allows or asks for it, and it has a request contract.
-fn granted(
-    policy: &Policy,
-    profile: Profile,
-    operation: Operation,
-) -> Result<(), (Reason, Option<&RuleId>)> {
-    // Exhaustive on purpose: a second profile must not silently receive the local grants.
-    match (policy.profile(), profile) {
-        (Profile::Local, Profile::Local) => {}
+/// The rules that decide for a caller of this profile. No rule of one list is ever read for
+/// the other's caller.
+fn rules_of(policy: &Policy, profile: Profile) -> &[Rule] {
+    // Exhaustive on purpose: a new profile must not silently receive another's grants.
+    match profile {
+        Profile::Local => policy.rules(),
+        Profile::Remote => policy.remote_rules(),
     }
-    let mut rules = policy.rules().iter().filter(|r| r.operation() == operation);
+}
+
+/// Whether the operation is granted at all by these rules, whatever the arguments: no rule
+/// denies the whole of it, some rule allows or asks for it, and it has a request contract.
+fn granted(rules: &[Rule], operation: Operation) -> Result<(), (Reason, Option<&RuleId>)> {
+    let mut rules = rules.iter().filter(|r| r.operation() == operation);
     let denies_all = |r: &&Rule| r.effect() == Effect::Deny && r.mailboxes().is_none();
     if let Some(rule) = rules.clone().find(denies_all) {
         return Err((Reason::OperationDenied, Some(rule.id())));

@@ -52,6 +52,14 @@ fn identity(metadata: &Metadata) -> (u64, u64) {
     (metadata.dev(), metadata.ino())
 }
 
+/// The directory a path names a file in.
+fn directory_of(path: &Path) -> &Path {
+    match path.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent,
+        _ => Path::new("."),
+    }
+}
+
 /// The directory read without following a link: a directory with no group or other bit.
 fn owner_only_directory(path: &Path) -> Result<Metadata, EndpointError> {
     let metadata = fs::symlink_metadata(path).map_err(|_| EndpointError::NotRestricted)?;
@@ -68,10 +76,7 @@ pub fn open(path: &Path) -> Result<Listener, EndpointError> {
     if path.file_name().is_none() {
         return Err(EndpointError::NotCreated);
     }
-    let parent = match path.parent() {
-        Some(parent) if !parent.as_os_str().is_empty() => parent,
-        _ => Path::new("."),
-    };
+    let parent = directory_of(path);
 
     // 1. Create the directory, one level, if it is missing.
     match fs::symlink_metadata(parent) {
@@ -191,15 +196,66 @@ pub fn private_new(path: &Path, content: &[u8]) -> Result<PrivateFile, EndpointE
         })
 }
 
+/// The content of an owner-only file of at most `bound` bytes, or of the first `bound + 1` of a
+/// longer one; `None` if there is no file. A file that others can access, that is reached
+/// through a link or that is not its directory's owner's is refused.
+pub fn private_read(path: &Path, bound: usize) -> Result<Option<Vec<u8>>, EndpointError> {
+    let found = match fs::symlink_metadata(path) {
+        Ok(found) => found,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(_) => return Err(EndpointError::NotCreated),
+    };
+    let private = |m: &Metadata| {
+        m.is_file()
+            && m.mode() & 0o077 == 0
+            && fs::metadata(directory_of(path)).is_ok_and(|directory| directory.uid() == m.uid())
+    };
+    if !private(&found) {
+        return Err(EndpointError::NotRestricted);
+    }
+    let file = File::open(path).map_err(|_| EndpointError::NotCreated)?;
+    // What was opened is what was checked.
+    let opened = file.metadata().map_err(|_| EndpointError::NotCreated)?;
+    if !private(&opened) || identity(&opened) != identity(&found) {
+        return Err(EndpointError::NotRestricted);
+    }
+    let mut content = Vec::new();
+    file.take(bound as u64 + 1)
+        .read_to_end(&mut content)
+        .map_err(|_| EndpointError::NotCreated)?;
+    Ok(Some(content))
+}
+
+/// Puts `content` in place of the file at `path`, which need not exist: a new file made as
+/// [`private_new`] makes one, in the same directory, then renamed over it. Either the whole of
+/// the new content is there afterwards or the old file is as it was. The directory is flushed
+/// too, so that a power cut does not bring the old file back; if only that fails, the new
+/// content is there and the answer is still an error.
+pub fn private_replace(path: &Path, content: &[u8]) -> Result<(), EndpointError> {
+    let mut name = path.as_os_str().to_owned();
+    name.push(".new-");
+    // A name no earlier run can have left behind.
+    name.push(&super::random_key()?.hex()[..16]);
+    let new = PathBuf::from(name);
+    let made = private_new(&new, content)?;
+    File::open(&new)
+        .and_then(|file| file.sync_all())
+        .and_then(|()| fs::rename(&new, path))
+        .map_err(|_| {
+            made.remove();
+            EndpointError::NotCreated
+        })?;
+    File::open(directory_of(path))
+        .and_then(|directory| directory.sync_all())
+        .map_err(|_| EndpointError::NotCreated)
+}
+
 /// Opens for appending a file that does not exist, which is created for its owner alone, or a
 /// regular file, not reached through a link, with no group or other bit and the owner of its
 /// directory. Nothing in an existing file is changed, its mode included; if its last line was
 /// cut short, a line feed is appended, so that what is written next is a line of its own.
 pub fn private_append(path: &Path) -> Result<File, EndpointError> {
-    let parent = match path.parent() {
-        Some(parent) if !parent.as_os_str().is_empty() => parent,
-        _ => Path::new("."),
-    };
+    let parent = directory_of(path);
     let private = |m: &Metadata| {
         m.is_file()
             && m.mode() & 0o077 == 0

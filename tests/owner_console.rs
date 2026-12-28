@@ -614,7 +614,8 @@ fn oc13_what_the_owner_types() {
     assert_eq!(
         screen,
         format!(
-            "list\napprove <id>\ndeny <id>\nrevoke\nreload\nquit\nhelp\n{}",
+            "list\napprove <id>\ndeny <id>\nrevoke\nreload\nclient add <name>\nclient list\n\
+             client revoke <name>\nquit\nhelp\n{}",
             "not a command; type help\n".repeat(4)
         )
     );
@@ -823,4 +824,111 @@ impl Write for Shared {
     fn flush(&mut self) -> io::Result<()> {
         Ok(())
     }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Clients (spec 012, contracts/clients-and-tokens.md §1 and §2)
+// ---------------------------------------------------------------------------------------------
+
+#[test]
+fn ct_the_three_commands_are_typed() {
+    let (sent, shown, ended) = typed(&[
+        "client add laptop-agent",
+        "client list",
+        "client revoke laptop-agent",
+        "client add Upper",
+        "client revoke -x",
+        "client",
+        "client add",
+        "client add a b",
+        "quit",
+    ]);
+    assert_eq!(
+        sent,
+        "client add laptop-agent\nclient list\nclient revoke laptop-agent\n"
+    );
+    assert_eq!(
+        shown,
+        "client refused: bad_name\nclient refused: bad_name\n\
+         not a command; type help\nnot a command; type help\nnot a command; type help\n"
+    );
+    assert_eq!(ended, Ended::Finished);
+    let (_, help, _) = typed(&["help", "quit"]);
+    for line in ["client add <name>", "client list", "client revoke <name>"] {
+        assert!(help.lines().any(|l| l == line), "{help}");
+    }
+}
+
+#[test]
+fn ct_their_replies_are_shown_and_the_token_once() {
+    let token = sammy::clients::token_of(&"a".repeat(64));
+    let added = json!({ "ok": "client_added", "name": "laptop-agent", "token": token });
+    let text = shown(&[added.to_string()]);
+    assert_eq!(
+        text,
+        format!("client laptop-agent added\n{token}\nshown once; it cannot be shown again\n")
+    );
+    assert_eq!(text.matches(&token).count(), 1);
+    let listed = json!({ "ok": "clients", "clients": [
+        { "name": "a", "registered_at": "2026-12-24T10:00:00Z" },
+        { "name": "b", "registered_at": "2026-12-24T10:00:01Z" },
+    ] });
+    assert_eq!(
+        shown(&[listed.to_string()]),
+        "a  registered 2026-12-24T10:00:00Z\nb  registered 2026-12-24T10:00:01Z\n"
+    );
+    let none = json!({ "ok": "clients", "clients": [] });
+    assert_eq!(shown(&[none.to_string()]), "no clients\n");
+    let revoked = json!({ "ok": "client_revoked", "name": "a", "closed": 2 });
+    assert_eq!(
+        shown(&[revoked.to_string()]),
+        "client a revoked; waiting requests closed: 2\n"
+    );
+    assert_eq!(
+        shown(&[r#"{"closed":{"id":"a-1","why":"client_revoked"}}"#.to_owned()]),
+        "closed a-1: client_revoked\n"
+    );
+    // What is not of the form is not shown.
+    let forged = json!({ "ok": "client_added", "name": "a", "token": "sammy1-\u{1b}[2J" });
+    let text = shown(&[forged.to_string()]);
+    assert!(!text.contains('\u{1b}'), "{text:?}");
+}
+
+#[test]
+fn ct_each_refusal_word_is_shown() {
+    for word in [
+        "bad_name",
+        "name_taken",
+        "too_many_clients",
+        "no_such_client",
+        "http_off",
+        "store_failed",
+    ] {
+        assert_eq!(
+            shown(&[json!({ "error": word }).to_string()]),
+            format!("client refused: {word}\n")
+        );
+    }
+}
+
+#[test]
+fn fr034_a_waiting_remote_request_names_its_client() {
+    let rig = rig("example");
+    let mut session = attached(&rig.service, "example");
+    let _waiting: Waiting = start(&rig.service, 1, &default_read("1"));
+    await_pending(&rig.service, 1);
+    let mut line = tell(&mut session, "list").remove(0);
+    line["pending"]["caller"] = json!("remote-laptop-agent");
+    line["pending"]["verified"] = json!("remote endpoint, remote profile, client token");
+    let text = shown(&[line.to_string()]);
+    assert!(
+        text.contains(
+            "  caller    remote-laptop-agent  remote client laptop-agent  \
+             (verified: remote endpoint, remote profile, client token)\n"
+        ),
+        "{text}"
+    );
+    // The two do not mix.
+    line["pending"]["verified"] = json!(VERIFIED);
+    assert!(shown(&[line.to_string()]).contains("(verified: (invalid))"));
 }
