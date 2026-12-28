@@ -317,3 +317,140 @@ here.
 - The package count of any HTTP stack built for a server only.
 - Everything marked unverified in R-S: what the chosen SDK does over HTTP with the older handshake, `Origin`, `Host`, sizes, closed connections and errors, and whether the request body as sent can be had beside its parsing.
 - Nothing in this document was run. Every "would" is a design statement.
+
+---
+
+# Plan-time findings (2026-12-28)
+
+This part was added while planning. Unlike everything above it, **parts of it were run**. Each
+finding carries one label:
+
+- **observed**: run here, on Linux x86_64, on loopback, with synthetic mail, against the real
+  `sammy serve` of this branch (commit `b9bd27c`) and a throwaway stand-in. The stand-in is not
+  committed and is not the product; it shows what the SDK does and that a design can work.
+- **read**: read in the source of the pinned package in the cargo registry; not run.
+- **unverified**: neither.
+
+Nothing here was run on macOS or Windows, against a real agent, or across two machines.
+
+## R-V1. Versions, package count, minimum Rust (R-S1, R-S5)
+
+| Finding | Label |
+| --- | --- |
+| `rmcp` 3.17.0 (published 2026-12-22) is the newest release; crates.io lists none newer on 2026-12-28 | observed (crates.io API) |
+| A server-only manifest (`rmcp =3.17.0` with `server` and `transport-streamable-http-server`, `axum` 0.8 with `http1` and `tokio`, `tokio`, `serde_json`) locks **96 entries: 95 registry packages and the program**. It resolved `axum` 0.8.9, `hyper` 1.13.1, `hyper-util` 0.1.22, `tokio` 1.55.1, `tower` 0.5.3 | observed (`cargo generate-lockfile`) |
+| Naming `hyper`, `hyper-util` and `serde` as direct dependencies adds no package (still 96) | observed |
+| With a path dependency on this repository's `sammy` library the lock has **101 entries** (the 96 and `sammy`, `sammy-core`, `sammy-mail-memory`, `sammy-mail-apple`, `sammy-mail-outlook`), and it builds | observed (`cargo check`) |
+| Packages actually compiled for one target, the program included: Linux x86_64 80, Linux aarch64 79, macOS aarch64 79, macOS x86_64 80, Windows x86_64 82 | observed (`cargo tree -e normal --target`) |
+| Minimum Rust the tree **declares**: 1.89.0 (`uuid` 1.30.0), then 1.88 (`rmcp`); 12 packages declare none | observed (`cargo metadata`) |
+| `cargo +1.85 check --locked` on that manifest is refused: "rmcp@3.17.0 requires rustc 1.88", "uuid@1.30.0 requires rustc 1.89.0" | observed |
+| That the tree builds on exactly 1.89 | **unverified** (no 1.89 toolchain here; built on 1.101 only) |
+| Licences in the lock: MIT OR Apache-2.0 (60 in both spellings), MIT 22, Unlicense OR MIT 4, Apache-2.0 3, and one each of five compound expressions that all include MIT or Apache-2.0 (with Unicode-3.0, BSD-3-Clause, Zlib, LLVM-exception, LGPL as an alternative). None is copyleft-only | observed (`cargo metadata`) |
+| The word `unsafe` in the sources of the 79 registry packages compiled for Linux x86_64: **4,657 lines in 56 packages** (most: `tokio` 1,137, `libc` 812, `hashbrown` 490, `memchr` 340, `socket2` 251). This is a count of a word, comments included. **Not audited.** It is not a statement that the other 23 have none | observed (a `grep`) |
+| Advisories against the tree | **unverified** (`cargo-audit` and `cargo-deny` are not installed here; the CI job of plan.md runs one) |
+
+## R-V2. What the SDK does by itself over HTTP (R-S2, R-S3, R-S4)
+
+The stand-in was first run **bare**: `StreamableHttpService` with `legacy_session_mode = false`,
+`json_response = true`, the default host list, served by `axum::serve`, the handler rebuilding a
+request from what the SDK had parsed. 100 cases, each sent over stdio to the service and over
+HTTP. All **observed** unless marked.
+
+| Parity row | What the bare SDK did | Same as stdio? |
+| --- | --- | --- |
+| discover, list, search (well-formed) | 200, the same values | yes |
+| P1, 1.05 MiB body | **served** (its own bound is 4 MiB) | **no** |
+| P2 not UTF-8, not JSON, two values, too deep, `1e400`; empty body | 400, `-32700`, the parser's own text with line and column | stdio is silent |
+| P3 to P6 | 400, `-32600`, "Invalid request: unrecognized JSON-RPC message" | code yes, words no |
+| `id` `2.0` | served, echoed as `2` | **no** (stdio echoes `2.0`) |
+| `id` 18446744073709551615 | **refused** | **no** (stdio serves it) |
+| P7 repeated `id` | 400, but echoes `id` 1 | **no** |
+| P7 repeated `name`, repeated `arguments` member | 200, `-32602`, "invalid parameters for tools/call" | words no |
+| P7 a repeat at depth | **served** | **no** |
+| P8 `initialize`, any revision | reaches the handler; `-32022` with HTTP **200** | status no |
+| P9 `ping` with no revision named, or with the header of 2025-11-25 | **answered by the SDK itself**: 200, `{"result":{}}` | **no** |
+| P9 unknown method | 404, `-32601`, **the caller's method name as the message** | **no** (echo) |
+| P10, P11 | 400 or 200 with the SDK's texts; some `-32600` where stdio says `-32602`; a `data.detail` that repeats the type of the caller's value | **no** |
+| P12 `tools/list` with header 2025-11-25 and no `_meta` | **served**, in the older shape | **no** |
+| P12 `tools/call` with no `_meta` and no header | **served** | **no** |
+| P13 notification | 202 | stdio is silent |
+| P13 a response | 400 | stdio is silent |
+| A1 a repeated argument key (`mailbox` twice; `limit` twice) | **served** | **no**: issue #27 again |
+| A2 to A7, T1 | the service's own refusal, unchanged | yes |
+| `Mcp-Session-Id` sent | ignored, served | — |
+| `Origin` present (a site, `null`, its own address) | **served** | — (default list is empty: validation off) |
+| `Host` foreign | 403 | — |
+| `Host: localhost` with another port | served | — |
+| `GET`, `DELETE`, `PUT`, `OPTIONS`, `HEAD` | 405 | — |
+| header against body (`MCP-Protocol-Version`, `Mcp-Method`, `Mcp-Name`) | 400, `-32020`, **both values echoed** | — (echo) |
+
+What the two settings cover: **read** in `tower.rs`: `legacy_session_mode` "only applies to
+legacy protocol versions"; requests naming 2026-07-28 are always served without a session.
+`json_response = true` gives one JSON body and no event stream. Neither refuses an older
+revision. `with_stateless_protocol_metadata_required(true)` and `enforce_origin_validation()`
+exist and were then turned on (below). A batch is refused (P3) by the SDK's own parser.
+
+**Conclusion (observed):** the SDK alone does not meet FR-064 to FR-070. It serves five kinds of
+request the stdio path refuses (P1, depth repeats, A1, both older-revision forms), answers one
+method by itself (`ping`), and echoes caller text in errors.
+
+## R-V3. Can Sammy read the body as sent, before the SDK? (R-S3.5)
+
+**Yes: observed.** `StreamableHttpService` is a tower service over a generic body. An axum
+middleware in front of it buffered the body (`axum::body::to_bytes` with a 1 MiB bound), ran a
+copy of Sammy's own strict reading (`src/mcp/wire.rs`) on the bytes, answered refusals itself,
+and for the rest put the bytes into the request's extensions and passed an identical body on.
+The handler read them back through `RequestContext.extensions` (the SDK stores the request's
+`Parts` there) and forwarded **the bytes as sent** to the real service.
+
+The same 100 cases with the gate on, Origin enforcement on, protocol metadata required, served by
+the stand-in's own accept loop:
+
+- **84 of 100 answers equal the stdio answer** (compared as JSON values), with the same number of
+  audit records on both paths in every case that reached the service.
+- Every parity row P1 to P13, T1 and A1 to A7 is in the 84. A1 is refused in the service's words
+  (`invalid_request`), by the service, through the SDK.
+- The 16 that differ: 13 are HTTP-only header cases with no stdio counterpart (Accept,
+  Content-Type, missing or differing `MCP-Protocol-Version` / `Mcp-Method` / `Mcp-Name`,
+  `Origin`, `Host`) that the stand-in's gate did not yet check, so the SDK answered in its own
+  words; one is `PUT`; one is the header-only older revision; and **one is real**: `id`
+  18446744073709551615 is refused by the SDK after the gate passed it.
+- So the product's gate must check every header itself, and must refuse what the SDK cannot
+  carry. plan.md, "Parity", lists the resulting differences.
+
+Two things the comparison as values hides, **observed** in the bare run: the SDK writes `id`
+`2.0` back as `2`, and writes members in its own order.
+
+## R-V4. Origin, Host, limits, connections, a closed connection (R-S4)
+
+| Finding | Label |
+| --- | --- |
+| With `enforce_origin_validation()`, every request with an `Origin` header (a site, `null`, the server's own address) is answered 403 "Forbidden: Origin header is not allowed" | observed |
+| The host list can be set (`with_allowed_hosts`); the default is `localhost`, `127.0.0.1`, `::1`, and the port is not compared | read; the port, observed |
+| The SDK's body bound defaults to 4 MiB and is enforced while reading (413) | read; 413 for a body over the gate's bound, observed |
+| `axum::serve` sets no timer, so hyper's header-read timeout does not run: half a request line was still open after 8 s, and 200 idle connections were all still open after 3 s. It has no bound on connections | observed; the cause, read |
+| An own accept loop with `hyper::server::conn::http1::Builder`, a timer, `header_read_timeout(2 s)` and `keep_alive(false)`: half a request line closed after 2.0 s; 200 idle connections all closed after 2.0 s; a request beside them was served | observed |
+| **Neither** bounds a slow body: headers complete, 10 bytes of body, still open after 8 s | observed. The gate needs its own timeout around the body |
+| With `keep_alive(false)` the answer carries `Connection: close` and a second request on the connection gets nothing; `axum::serve` serves it | observed |
+| A header of 200 KiB was accepted by hyper | observed. The product sets hyper's buffer bound and tests it |
+| A chunked body is accepted | observed |
+| **A closed connection reaches the handler**: the request's cancellation token (`RequestContext.ct`) fired 298 to 302 ms after a client that closed at 300 ms, under both servers | observed |
+| A half-close (the client shuts its sending side and keeps reading) is treated the same: the token fired at 299 ms and the client read end-of-file | observed |
+| **A departure is not noticed when unread bytes follow the request on the connection**: a second request sent behind a waiting one, then a close: the token had not fired after 8 s | observed. hyper does not read past the request it is serving. plan.md bounds this by the waiting time and the per-client bounds, and lists it under what is not noticed (FR-039) |
+| The stand-in printed nothing through `tracing` (no subscriber was installed): 0 lines on stderr that the stand-in did not write itself | observed. The SDK's `warn!` lines that carry header values are **read**, not seen |
+| The running stand-in created one `AF_INET` socket (its listener) and 26 `AF_UNIX` sockets, called `connect` only with `AF_UNIX` and the service's path, and created no `AF_INET6`, `AF_NETLINK` or datagram socket, over the 100 cases | observed (`strace -f`, 307 lines) |
+| What the same tree does on macOS, and whether a name is ever resolved there | **unverified** |
+
+## R-V5. Supply-chain check in CI (R-S6)
+
+`EmbarkStudios/cargo-deny-action` tag `v2.1.5` is an annotated tag whose commit is
+`bb119f768ea239e765aeaef5769558d4f21213aa` (**observed**, `git ls-remote` with the peeled
+reference; `v2.1.5` was the last `v2` tag listed). That the action passes on this tree is
+**unverified**.
+
+## R-V6. What stays unverified after planning
+
+- Everything in "What is unverified" above about real agents and private networks.
+- macOS and Windows behaviour of the HTTP stack; the tree on exactly Rust 1.89; advisories.
+- How the SDK's own log lines look when a subscriber is installed (the product installs none).
+- Whether any intermediary passes a caller's close through.
