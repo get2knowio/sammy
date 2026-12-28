@@ -2,12 +2,63 @@
 
 **Feature**: `specs/012-http-access` | **Spec**: [spec.md](./spec.md) | **Evidence**: [research.md](./research.md) | **Date**: 2026-12-28
 
-Nothing here is decided. Nothing was built or run for this document. Each section is one question
-that has to be answered before a plan can be written. Each ends with a recommendation and a line
-you can answer with one letter.
+**Status: answered by the maintainer on 2026-12-28.** Nothing was built or run for this document.
+The questions, options, costs and recommendations below are kept as they were written, so that
+the reasoning behind each answer can still be read. Each section now ends with an **Outcome**
+line. The answers are folded into [spec.md](./spec.md) (its "Clarifications" section).
 
-**How to answer.** Reply with the letters, for example: `D1: A, D2: A, D3: A …`. Where you
-disagree with every option, write your own.
+## Answered 2026-12-28
+
+"Package" means the maintainer accepted the recommended first version as a whole for that
+question, without separate words. Quoted text is the maintainer's own.
+
+| # | Decision | Answer | Whose words | Same as recommended? |
+| --- | --- | --- | --- | --- |
+| D1 | Which agents | **A.** Agents on your own machines and private network. Hosted agent products are out of this version; a cloud-hosted agent is not served directly. | Maintainer, by letter | Yes |
+| D2 | Proof of identity | **A.** A token per client, issued, listed and revoked through `sammy owner`. No expiry in the first version. The private network's identity alone is refused. | Package | Yes |
+| D3 | Where tokens are kept | **B.** A file only you can read, holding a hash of each token. | Package | Yes |
+| D4 | Where it listens | **A.** Loopback only. A private network's own forwarder (for example `tailscale serve`) brings other devices in. | Package | Yes |
+| D5 | Encryption | **A.** Plain HTTP; the private network encrypts. | Package | Yes |
+| D6 | Browser requests | **A.** Refuse any request with `Origin`; check `Host`. | Package | Yes |
+| D7 | Rules for HTTP clients | **A.** One shared `remote` profile, empty by default. | Package | Yes |
+| D8 | Remote read without approval | **No ceiling (option B), with the default unchanged.** "we should allow a user to define access rules that would permit it, but not by default" | Maintainer's words | **No.** Recommended was A, a ceiling |
+| D9 | Audit log | **A.** The caller field names remote calls and their client; format version stays 1. | Package | Yes |
+| D10 | Caller gone; waiting time | **A.** A waiting request closes when its HTTP connection closes; the existing approval wait. | Package | Yes |
+| D11 | Process model | **C.** A separate program with its own dependencies. | Follows from the maintainer's answer to D12 | **No.** Recommended was B (C was named as the choice if D12 were not A) |
+| D12 | HTTP stack | **C.** "library": the official MCP SDK (`rmcp`, with `axum` and `tokio`), chosen over an HTTP library with Sammy's own MCP code, after being told the costs. | Maintainer's words, then a choice between two named options | **No.** Recommended was A, no new dependency |
+| D13 | Claims and release checks | **A.** A claim per program. | Package | Yes |
+| D14 | Limits | **A.** Fixed, compiled in, separate from local clients. | Package | Yes |
+| D15 | MCP revision | **A.** "latest for now": 2026-07-28 only. | Maintainer's words | Yes |
+| D16 | First version | The recommended slice with the changes of D8, D11 and D12. Unix only; off unless started; stdio untouched. | Maintainer | Yes, as changed |
+
+### Where the answers differ from the recommendations, and what they now require
+
+**D8: no ceiling.** The recommendation was that a remote read could only be "ask" or "deny". The
+answer is that you may write a rule that allows it. That is now the specification. What it
+requires:
+
+- The `remote` profile is still empty by default, and that default has its own test (spec FR-025, FR-056).
+- Nothing but a rule you wrote in the `remote` profile can produce an unapproved remote read: not a local rule, not an option, not a request (FR-026, FR-027).
+- No new confirmation step is added. The documentation says what such a rule means, in three places, and example policies use "ask" or "deny" (FR-027a).
+- It must be said plainly, and is: a token does not expire (D2), so with such a rule anyone who holds a copy of that client's token can read every message the rule covers, with nobody asked and nothing shown at the device, until you revoke the client. The recommendation's reason ("a body once sent cannot be recalled") still describes the risk; the answer accepts it as the owner's choice.
+- For calls allowed outright, the only rate bound is calls per client per period; the limit on requests put before you does not apply to them (FR-041).
+
+**D12 and D11: the official MCP SDK, in a separate program.** The recommendation was a small
+hand-written server and no new dependency. The answer is the SDK. What it requires:
+
+- **Parity requirements** (spec FR-064 to FR-071). Two MCP implementations now exist, and spec 009's prototype showed they can disagree (#27). Every kind of request the stdio path refuses (21 kinds are listed in the spec) must be refused over HTTP before a mail provider is asked; a repeated argument key must get the same answer on both paths; differences in how a refusal is worded are allowed only if listed one by one with an issue; and the service still makes the final decision whatever the SDK accepted.
+- **The request as sent must reach Sammy's strict check.** In the prototype the SDK had already parsed the arguments, and dropped the repeat, before Sammy's code saw the call (research R-S3). How to get around that is for the plan; that it must be got around is a requirement (FR-066).
+- **"Latest only" has to be enforced.** The SDK knows four older revisions. What it answers to the older handshake over HTTP was not observed in spec 009 (research R-S2). It must be refused, with a test (FR-047).
+- **The Rust version.** The prototype needed Rust 1.89; the product declares 1.85. The product's programs stay on 1.85. The HTTP program declares its own minimum and CI checks it at that version (FR-049). How that is packaged is a plan question, with the constraints written in FR-049.
+- **A dependency audit, recorded as measured.** The prototype's workspace locks 203 packages, which includes parts this feature does not need; a server-only count has not been made. Today CI has a vulnerability review on pull requests and nothing else: no `cargo-deny`, no `cargo-audit`, no licence check (research R-S6). The spec requires the count, the licences, an advisory check and what is known about `unsafe` and logging to be recorded, with "not audited" where that is the truth (FR-050). Whether to add a standing check to CI is yours to decide when the plan proposes it.
+- **The service keeps its claims.** `sammy serve`, `sammy bridge`, `sammy owner` and `crates/sammy-core` gain no dependency, and a check fails if they do (FR-049, SC-017). `sammy serve` still makes no network connection (D13).
+- **The SDK's defaults are not evidence.** Its `Host` check, whatever it does with `Origin`, its size limits and its handling of a closed connection must each be shown by a test of Sammy's own (FR-071).
+- **The core changes anyway.** Whatever the HTTP stack, a `remote` origin and profile have to be added to the policy core, and the service has to learn which client is calling (FR-072 to FR-076).
+- **Known SDK behaviour to contain:** it repeats caller input in some errors (#26), logs through a logging library (#32), and on stdio departed from the revision in ways recorded in #33. Over HTTP each is unverified.
+
+**Still worth doing before the plan is final** (unchanged advice, not a decision): try the one
+agent you most want to connect against a stand-in. Whether it speaks 2026-07-28 and accepts a
+fixed token is unverified for every product.
 
 ## Words used here
 
@@ -50,7 +101,9 @@ direction in issue #102 does not mention them, and they make part of it harder t
    your browser. The access point therefore cannot treat a loopback connection as trusted. A
    credential is needed on every request, whatever the address.
 
-## Summary of recommendations
+## Summary of recommendations (as written before the answers)
+
+For the answers, see the table above. D8, D11 and D12 were answered differently.
 
 | # | Question | Recommendation |
 | --- | --- | --- |
@@ -90,6 +143,8 @@ by hand. Answering B now would mean designing for requirements nobody has verifi
 
 **Answer in one line:** `D1: A` / `B` / `C`.
 
+**Outcome (2026-12-28): A.** Hosted agent products are out of this version; a cloud-hosted agent is not served directly. Same as recommended.
+
 ## D2. How does a caller prove who it is?
 
 **The question.** Today any program of your account may connect to the service's socket, and all
@@ -116,6 +171,8 @@ was last used, so a stale one is easy to see and revoke.
 
 **Answer in one line:** `D2: A` / `B` / `C` / `D`, and `expiry: none` or a number of days.
 
+**Outcome (2026-12-28): A, `expiry: none`** (package). The private network's identity alone (C) is refused. Same as recommended.
+
 ## D3. Where are client tokens kept?
 
 **The question.** SECURITY.md says "Sammy stores no credentials". Today approvals live in memory
@@ -131,6 +188,8 @@ and end with the process. Tokens are the first secret Sammy would hold.
 dependency that provides one; that cost is part of D12 (R-C9).
 
 **Answer in one line:** `D3: A` / `B` / `C`.
+
+**Outcome (2026-12-28): B** (package). Same as recommended. Note for the plan: the service has no hash function and may not gain a dependency for one without your agreement (spec FR-076).
 
 ## D4. Where does it listen?
 
@@ -152,6 +211,8 @@ you meant.
 
 **Answer in one line:** `D4: A` / `B` / `C` / `D`.
 
+**Outcome (2026-12-28): A** (package). Loopback only in the first version. Same as recommended. B is deferred to an issue.
+
 ## D5. Who encrypts the connection?
 
 **The question.** A token sent over plain HTTP can be read by anyone on the path.
@@ -167,6 +228,8 @@ you meant.
 plain warning at start and in the README that the named address must be a private-network one.
 
 **Answer in one line:** `D5: A` / `B` / `C`.
+
+**Outcome (2026-12-28): A** (package). Same as recommended.
 
 ## D6. What about requests from a web browser?
 
@@ -186,6 +249,8 @@ foreign name point at `127.0.0.1` ("DNS rebinding"); the defence is to check the
 
 **Answer in one line:** `D6: A` / `B` / `C`.
 
+**Outcome (2026-12-28): A** (package). Same as recommended. B is deferred to an issue.
+
 ## D7. What rules apply to HTTP clients?
 
 **The question.** The policy core knows one profile, `local`, and refuses a policy that names any
@@ -204,6 +269,8 @@ questions for local sockets.
 
 **Answer in one line:** `D7: A` / `B` / `C`.
 
+**Outcome (2026-12-28): A** (package). Same as recommended. B is deferred to an issue.
+
 ## D8. May a remote agent ever read a message body without you approving it?
 
 **The question.** Today a policy may say "allow", "ask" or "deny" for each operation. Should the
@@ -220,6 +287,8 @@ No send, delete, attachment, shell or script tool is added in any option.
 
 **Answer in one line:** `D8: A` / `B` / `C`.
 
+**Outcome (2026-12-28): not A.** In your words: "we should allow a user to define access rules that would permit it, but not by default". This is option B with the default unchanged: no ceiling in the engine; the `remote` profile is empty until you write rules; you may write a rule that allows a remote read outright. **This differs from the recommendation.** What it requires is listed at the top of this document. No confirmation step is added; the documentation carries the warning.
+
 ## D9. How does the audit log mark these calls?
 
 **The question.** Every record names its caller as `local-<n>`, the number of the connection
@@ -235,6 +304,8 @@ No send, delete, attachment, shell or script tool is added in any option.
 search text and no message content is ever logged.
 
 **Answer in one line:** `D9: A` / `B` / `C`.
+
+**Outcome (2026-12-28): A** (package). Same as recommended.
 
 ## D10. When has a remote caller "gone", and how long may a request wait?
 
@@ -258,6 +329,8 @@ unchanged.
 
 **Answer in one line:** `D10: A` / `B` / `C`.
 
+**Outcome (2026-12-28): A** (package). Same as recommended.
+
 ## D11. One process or two?
 
 **The question.** Where does the listening code live?
@@ -275,6 +348,8 @@ is for the plan; the requirement is that nothing an HTTP caller writes can selec
 profile or another client.
 
 **Answer in one line:** `D11: A` / `B` / `C`.
+
+**Outcome (2026-12-28): C**, because D12 was answered with a library stack. **This differs from the first recommendation (B)** and is what the recommendation named for that case. How the separate program is packaged (a member of the product's workspace or a workspace of its own, and how the Rust 1.85 check treats it) is a plan question; the constraints are in spec FR-049.
 
 ## D12. How much new code from outside?
 
@@ -296,6 +371,8 @@ one for supply chain; if you weigh those the other way, choose B with D11 option
 
 **Answer in one line:** `D12: A` / `B` / `C` / `D`.
 
+**Outcome (2026-12-28): C.** You answered "library", and then chose the official MCP SDK (`rmcp`, with `axum` and `tokio`) over option B, after being told the costs: about 200 locked packages, Rust 1.89 against the product's 1.85, and two MCP implementations side by side that spec 009 showed can disagree (#27). **This differs from the recommendation (A).** What it requires is listed at the top of this document. The "203 packages" in the table above is the prototype's whole workspace; a server-only count has still not been made.
+
 ## D13. What does SECURITY.md say afterwards, and what do the release checks assert?
 
 **The question.** SECURITY.md says Sammy "makes no network connection". The release
@@ -316,6 +393,8 @@ request, by your approval.
 
 **Answer in one line:** `D13: A` / `B`.
 
+**Outcome (2026-12-28): A** (package). Same as recommended. The program named `sammy http` in the table above is now a separate program whose name the plan chooses.
+
 ## D14. What limits stop abuse?
 
 **The question.** The MCP specification says servers MUST rate limit tool calls (#36). Today
@@ -334,6 +413,8 @@ apply to local clients is for those issues, not this feature.
 
 **Answer in one line:** `D14: A` / `B` / `C`.
 
+**Outcome (2026-12-28): A** (package). Same as recommended. With D8's answer, calls that a remote rule allows outright are bounded only by the calls-per-client limit.
+
 ## D15. Which MCP revisions?
 
 **The question.** Sammy answers one revision of MCP, 2026-07-28, and refuses the older
@@ -350,6 +431,8 @@ form, that is the single finding most likely to change this whole plan, and it i
 before building.
 
 **Answer in one line:** `D15: A` / `B`.
+
+**Outcome (2026-12-28): A**, in your words "latest for now". Same as recommended. Because of D12, this now has to be enforced against an SDK that knows older revisions. B is deferred to an issue.
 
 ## D16. What is in the first version?
 
@@ -386,9 +469,11 @@ laptop. **What it does not:** connect a hosted agent product.
 
 **Answer in one line:** `D16: as recommended`, or the numbers to drop or add.
 
+**Outcome (2026-12-28): the recommended slice with these changes.** Item 3: the HTTP access point is a separate program built on the official MCP SDK, not a `sammy http` command in the same program. Item 5: one `remote` profile, empty by default; what it allows is yours to write, including a read without asking. Added: the parity requirements between the stdio path and the HTTP path (item 11 now includes every request the stdio path refuses). Everything else stands.
+
 ## Issues this would need
 
-None was filed in this run. If the recommendations stand, these are needed (titles only):
+None was filed in this run, and none after the answers either. With the answers of 2026-12-28 all ten below are still needed. D8's answer adds none (the ceiling is not built). D12's answer adds none here; its verification items are in research R-S7 and belong to the plan.
 
 1. Reach the HTTP access point from a hosted agent product: public address, OAuth, who can read the traffic (D1 B, D2 B; relates to #92, #95).
 2. Try one real HTTP-capable agent against the access point and record revision, sign-in and headers it needs (relates to #51).
@@ -402,6 +487,6 @@ None was filed in this run. If the recommendations stand, these are needed (titl
 10. Older MCP revisions over HTTP (D15 B).
 
 Issues that this feature would touch and should be told so: #102 (settled in part), #90
-(settled if D7 and D9 are A), #9 (answered for HTTP), #36, #53 and #107 (answered for HTTP
+(settled: D7 and D9 are A), #27, #26, #32 and #33 (they now apply to the product's HTTP path, not only to prototypes), #9 (answered for HTTP), #36, #53 and #107 (answered for HTTP
 clients only), #106 (answered for HTTP only), #101 (its check changes shape), #8, #92, #95 and
 #96 (stay parked with the relay).

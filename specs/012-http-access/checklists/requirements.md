@@ -15,7 +15,7 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain
+- [x] No [NEEDS CLARIFICATION] markers remain
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
@@ -33,32 +33,58 @@
 
 ## Notes
 
-- Validated 2026-12-28, one iteration. 15 of 16 items pass. **The specification is not ready for
-  `/speckit-plan`**: the one failing item is deliberate.
-- "No [NEEDS CLARIFICATION] markers remain": **fails, on purpose.** The spec carries 18 markers
-  (FR-009 twice, FR-011, FR-013, FR-015, FR-018, FR-022, FR-026, FR-027, FR-030, FR-035, FR-038,
-  FR-041, FR-047, FR-049, FR-050, FR-052, and one edge case), each naming a decision D1 to D16 in
-  [decisions-for-maintainer.md](../decisions-for-maintainer.md). The specify skill allows at most
-  three markers and tells the author to guess the rest. That rule was set aside here on the
-  instruction for this feature: the open choices are the maintainer's (issue #102 lists them as
-  open design questions), and guessing them would decide architecture. The markers are removed by
-  the maintainer's answers, not by this checklist.
-- "Requirements are testable and unambiguous": passes for the requirements as written. A
-  requirement with a marker is testable once its decision is answered; each marker says what the
-  options are, and no requirement depends on an unstated choice.
-- "No implementation details": the spec names `mail.search`, `mail.read`, `sammy bridge`,
-  `sammy serve`, the owner's `approve` and `deny`, the audit words (`caller_gone`, `abandoned`,
-  `not_pending`), the HTTP headers `Origin` and `Host`, the MCP revision `2026-07-28`, and issue
-  numbers. These are the product's own vocabulary and terms of the protocol the feature is about.
-  No language, library or internal type is named in the spec; the options that involve libraries
-  are in the decisions document and the research, where they belong. FR-050 mentions "a
-  hand-written server", "an HTTP library" and "the MCP SDK" only inside its marker, as the choice
-  to be made.
+- Re-validated 2026-12-28, second iteration, after the maintainer answered decisions D1 to D16.
+  16 of 16 items pass, three of them with an exception that is written down below. The
+  specification is ready for `/speckit-plan`. Nothing was built or run for it.
+- "No [NEEDS CLARIFICATION] markers remain": **passes.** The first iteration failed this item on
+  purpose, with 18 markers naming D1 to D16. Each was replaced by the maintainer's answer
+  (spec.md, "Clarifications", Session 2026-12-28). A search of spec.md for the marker text finds
+  none. Two requirements carry a paragraph headed "Left to the plan" (FR-049: how the separate
+  program is packaged and how the minimum-Rust check treats it; FR-076: the form of the channel
+  to the service and where the token's hash is computed). These are questions of how, each with
+  its constraints stated; neither changes what an owner gets, and neither is a clarification
+  marker.
+- "No implementation details" (both items): **passes with one deliberate exception.** FR-050 and
+  the Clarifications name the official MCP SDK (`rmcp`), `axum` and `tokio`, and FR-049 names
+  Rust versions 1.85 and 1.89. They are there because the maintainer decided them as part of
+  this specification (D11, D12) and they carry consequences an owner should know: the HTTP
+  program rests on outside packages and the service does not. Everywhere else the spec says
+  "the SDK" and "the HTTP program" and names no type, function or module. The table in FR-065
+  describes requests in terms of the protocol (members of a message, argument names), which are
+  the product's public contract, not its code.
+- "Success criteria are technology-agnostic": **passes with the same exception.** SC-014 and
+  SC-017 name the minimum Rust version and the product's programs and package count, because
+  "the service gains no dependency" is the outcome the maintainer asked for and cannot be
+  measured without naming them. The other criteria are stated as what an owner or a test
+  observes.
+- "Requirements are testable and unambiguous": passes. The requirements that the answers
+  changed were checked one by one: default deny for remote callers has its own test that needs
+  no rule (FR-025, FR-056, SC-004); an allowed remote read, an asked one and the separation of
+  local and remote rules each have an acceptance scenario (User Story 3, scenarios 4 to 6);
+  parity is testable as two comparisons with a committed table of permitted differences (FR-064
+  to FR-067, SC-015, SC-016); "the service decides last" is testable by the provider's own count
+  and by a connection that poses as the HTTP program (FR-069, FR-074). FR-027a is a
+  documentation requirement and is checked by reading; SC-012 counts its five statements.
+- "Dependencies and assumptions identified": passes. Two assumptions are flagged as carrying
+  risk: that the parity requirements can be met with the SDK (not observed; the prototype failed
+  one input, #27), and which SDK version the plan starts from. research.md R-S lists what is
+  unverified and must be run before the plan is final. If the plan finds a requirement that
+  cannot be met with the SDK, the spec tells it to return to the maintainer and not to weaken
+  the requirement.
 - "Written for non-technical stakeholders": the reader is the maintainer and an owner deciding
-  whether to turn the feature on, as in specs 006 to 011. The decisions document defines its
-  terms in a table at the top.
-- "Scope is clearly bounded": the bound itself depends on D1 and D16; the spec states the
-  recommended bound and lists what is out of scope under every answer.
+  whether to turn the feature on, as in specs 006 to 011. The parity table is the most technical
+  part; each row says in a few words what the request is and what happens to it. The decisions
+  document defines its terms in a table.
+- "Scope is clearly bounded": passes. D1 and D16 are answered; "Out of Scope" lists every
+  deferred option, and FR-063 requires each to be a tracked issue. No issue was filed in this
+  run, on instruction.
+- Consistency with the constitution, checked by reading: the device makes the final decision
+  (FR-004, FR-069); the core stays without dependencies and without knowledge of any agent or
+  model runtime (FR-005, FR-072); no `unsafe` in Sammy's code, with the dependencies' `unsafe`
+  said to be unaudited and not claimed absent (FR-005, FR-050); no shell, script, send, delete
+  or attachment tool (FR-001); synthetic data only (FR-057); nothing unobserved claimed
+  (FR-062). "The device MUST NOT need a public listening port" is not contradicted by an opt-in
+  loopback listener (FR-055). SECURITY.md's "Sammy stores no credentials" is contradicted by D3
+  and is required to be reworded (FR-052).
 - No extension hooks are registered (`.specify/extensions.yml` does not exist).
   `.specify/feature.json` was not written or changed, on instruction.
-- Nothing was built or run for this specification.

@@ -8,6 +8,11 @@ opened, no real MCP client and no private network product was used. The code was
 `2aa2c09` (branch `012-http-access`). This document supports a specification and a list of open
 decisions; it chooses no design.
 
+**Update, 2026-12-28, later the same day.** The maintainer answered the decisions (spec.md,
+"Clarifications"). Section R-S was added for the answer to D12 (the official MCP SDK). Nothing
+was built or run for it either; it was written from files of this repository at `2aa2c09`. The
+other sections are unchanged and still describe the options as they stood before the answers.
+
 ## How to read the labels
 
 | Label | Meaning |
@@ -175,6 +180,125 @@ whatever timeout the client keeps. The client's is unknown for every real client
 shorter than the approval wait, the client closes the response and the request closes as
 `caller_gone`, which is the intended behaviour.
 
+## R-S. What choosing the SDK requires to be verified at plan time
+
+The maintainer chose the official MCP SDK (`rmcp`, with `axum` and `tokio`) for the HTTP access
+point, in a separate program (decisions D12 and D11). This section records what this repository
+already shows about that SDK, and what it does not. **Nothing here was run on 2026-12-28. No
+source of the SDK was retrieved or read for this section**: every statement about the SDK comes
+from this repository's own files (the prototype's code, its tests, its verification record,
+decision 03), and is labelled by what those files say.
+
+### R-S1. Which version, and what it was built with
+
+| # | Fact | Where | Label |
+| --- | --- | --- | --- |
+| R-S1.1 | The prototype's HTTP side asks for `rmcp` `=3.17.0`, `default-features = false`, features `server` and `transport-streamable-http-server`; `axum` `0.8` with `default-features = false`, features `http1` and `tokio`; `tokio` `1` with `io-util`, `macros`, `net`, `rt-multi-thread`, `sync`, `time`; and `serde_json`. All under `cfg(unix)`. | `experiments/remote/gateway/Cargo.toml:10-15` | read |
+| R-S1.2 | The lock file resolves `rmcp` 3.17.0, `axum` 0.8.9, `tokio` 1.55.0, `hyper` 1.13.1, `serde_json` 1.0.157, `tracing` 0.1.45. | `experiments/remote/Cargo.lock:91-92`, `:507-508`, `:1042-1043`, `:1238-1239`, `:1455-1456`, `:1562-1563` | read |
+| R-S1.3 | Decision 03 used the same SDK version for a stdio prototype (`experiments/mcp`, features `server`, `transport-io`), and records its repository commit (`e447c07`, tag `rmcp-v3.17.0`), its licence (Apache-2.0) and that it "knows" five revisions: 2024-11-05, 2025-03-26, 2025-06-18, 2025-11-25, 2026-07-28. | `docs/decisions/03-mcp.md:104-121`; `experiments/mcp/mock/Cargo.toml:11` | observed earlier / documented there |
+| R-S1.4 | Whether a newer `rmcp` exists on 2026-12-28, and what changed in it, was **not looked up**. | — | unverified |
+
+### R-S2. Does that version speak 2026-07-28 over HTTP, and what does it do with the older handshake?
+
+| # | Fact | Where | Label |
+| --- | --- | --- | --- |
+| R-S2.1 | The prototype configured the SDK's Streamable HTTP service with `legacy_session_mode = false`, `json_response = true`, `sse_keep_alive = None`, declared `ProtocolVersion::V_2026_07_28` as its revision, and returned only that revision from `supported_protocol_versions`. It still had to hand the service a session manager object (`LocalSessionManager::default()`). | `experiments/remote/gateway/src/mcp.rs:29`, `:50-58`, `:178-189` | read |
+| R-S2.2 | With that configuration, the SDK's own HTTP client at 2026-07-28 listed the tools and ran a search through the prototype, and the answers equalled the local ones. Raw requests carrying the headers `mcp-protocol-version: 2026-07-28`, `mcp-method` and `mcp-name` were answered too. | test `rq01_and_rq02_through_the_sdks_client` and `rq03_a_call_without_arguments`, `experiments/remote/e2e/tests/parity.rs:254-319`; `docs/verification/remote.md:331` (rows RQ01, RQ02: pass) | observed earlier (spec 009; that record's row shows pass "here" and on the CI Linux and macOS legs, not selected on Windows; not repeated) |
+| R-S2.3 | **What the SDK's HTTP service answers to `initialize`, or to a request naming an older revision, was not observed in spec 009.** No test under `experiments/remote/e2e/tests/` and no file under `experiments/remote/gateway/src/` sends or mentions `initialize` (searched for the word; no match). The one "other revision" case there (`hostile_gateway.rs:170`) is sent on the relay's link to the device's service, not over HTTP to the SDK. | search of those directories on 2026-12-28 | read; the behaviour itself is **unverified** |
+| R-S2.4 | On the **stdio** transport, with the same SDK version, decision 03's mock answered `initialize` of 2025-11-25 with `-32022` "Unsupported protocol version", and when that was the first request the server then ended with exit status 2. Before the first request it answered `ping`, which the revision removed. A request whose `params` or `_meta` had the wrong type lost its `id`. | `docs/decisions/03-mcp.md:266-270`, `:286-296`; issue #33 | observed earlier, on stdio only. Whether any of it holds over HTTP: **unverified** |
+| R-S2.5 | What `legacy_session_mode = false` covers (whether it refuses `initialize`, `GET`, `DELETE` and session headers, or only stops creating sessions) is not recorded anywhere in this repository. | — | unverified |
+
+**To verify at plan time, by running, over a loopback connection:** `initialize` at each older
+revision; a `tools/call` naming an older revision in its header, in its body, and in both; a
+request with a session header; `GET` and `DELETE`; `ping`. The required result for each is
+FR-047 and FR-068 of the spec. Until then no document may say that the SDK refuses the older
+handshake over HTTP.
+
+### R-S3. Where argument parsing happens in the SDK path (the gap of #27)
+
+| # | Fact | Where | Label |
+| --- | --- | --- | --- |
+| R-S3.1 | Sammy's own layer reads a request into a tree that keeps every member of every object in order, so a repeat can be seen. A repeat inside a tool call's arguments is answered `invalid_request`; a repeat anywhere else makes the request invalid. | `src/mcp/wire.rs:18-29`, `:131-175`, `:202-217`; `src/mcp/mod.rs:240-266` | read |
+| R-S3.2 | In the prototype, Sammy's code first sees a tool call inside the SDK's handler, as a value of the SDK's type `CallToolRequestParams`, whose `arguments` is an optional JSON object already parsed (the handler wraps it as `Value::Object(arguments)`). A parsed JSON object cannot hold a repeat. The handler is also given the request's HTTP head (it reads the pairing from `Parts`), and nothing in the prototype reads the request's body bytes there. | `experiments/remote/gateway/src/mcp.rs:105-112`, `:208-247` | read |
+| R-S3.3 | The effect was observed: a search naming `mailbox` twice was `invalid_request` locally and was served through the prototype, decided on the last value. The same was observed on stdio with the SDK in decision 03. | test `rq03_a_repeated_argument_key_is_not_seen_by_the_device`, `experiments/remote/e2e/tests/parity.rs:321-347`; `docs/verification/remote.md:51-52`, `:333`, `:402`; `docs/decisions/03-mcp.md:272-273`; issue #27 | observed earlier |
+| R-S3.4 | The one place in the prototype that sees a request before the SDK is the layer in front of it that checks the credential; it receives the whole HTTP request. | `experiments/remote/gateway/src/mcp.rs:64-97` | read |
+| R-S3.5 | Whether the SDK offers its handler the bytes of the request body, or a way to replace its JSON parsing, is **not known**; no SDK source was read for it. | — | unverified |
+
+**What follows (inferred).** By the time the SDK calls Sammy's handler, the repeat is gone. A
+check that meets FR-066 therefore has to see the body before the SDK parses it, or the body as
+sent has to travel to the service beside (or in place of) the SDK's parsed form. The same goes
+for every row of the parity table that depends on what was literally written: repeats outside
+the arguments (P7), the form of the `id` (P6), a number's spelling (A5: the stdio path judges
+`5.0` as 5). Which of these the plan uses is a design choice; that one of them is needed is not.
+Unknown argument names, wrong types and out-of-range values survive the SDK's parsing (the
+prototype's fixture refusals matched locally and remotely, `remote.md:41`), so the service's own
+check still catches those if the arguments reach it unchanged.
+
+**To verify at plan time, by running:** each row of the table in FR-065, sent over HTTP to a
+stand-in built on the chosen SDK version, recording for each whether the SDK answers it by itself
+(and with what), passes it to the handler changed, or passes it unchanged.
+
+### R-S4. Other SDK behaviour the spec relies on or guards against
+
+| # | Property | What this repository shows | Label |
+| --- | --- | --- | --- |
+| R-S4.1 | `Host` check | Spec 009's research says the SDK "validates `Host` against loopback names by default (documented in its source)". No test of the prototype sends a foreign `Host`. With a forwarder in front, the `Host` that arrives may be the forwarder's name; whether the default check can be given the owner's list (FR-023) is not recorded. | documented in 009's research, `specs/009-paired-remote-device/research.md:351-352`; behaviour **unverified** |
+| R-S4.2 | `Origin` check | Nothing in this repository says what the SDK or `axum` does with an `Origin` header. 009 lists an `Origin` policy as not built. | **unverified** |
+| R-S4.3 | A caller that closes the connection | The prototype waited on the SDK's per-request cancellation signal (`context.ct.cancelled()`); a caller that left was seen and cancelled on the relay's link (row RC01: pass). How quickly, and whether it fires for every way a connection can end, was not measured. | `experiments/remote/gateway/src/mcp.rs:134-142`; `docs/verification/remote.md:369` — observed earlier for one case |
+| R-S4.4 | Caller text in errors; logging | Decision 03 observed the SDK repeating caller input in some protocol errors (#26) and logging through `tracing` (#32). The prototype installed no log subscriber and scanned its standard error (RS02). Not re-examined for the HTTP transport's own error paths. | `docs/decisions/03-mcp.md:386`; `specs/009-…/research.md:366-368` — observed earlier on stdio; HTTP paths **unverified** |
+| R-S4.5 | Size and time bounds | On stdio the SDK's line bound was 16 MiB (decision 03). What bounds the SDK or `axum` applies to an HTTP body, to headers, to slow senders and to concurrent connections by default is not recorded. | `docs/decisions/03-mcp.md:265`; otherwise **unverified** |
+| R-S4.6 | Connection reuse, pipelining, HTTP/2 | The prototype enabled `axum`'s `http1` feature only. Whether connections are kept alive by default and how a second request on a held connection is treated was not observed. | `experiments/remote/gateway/Cargo.toml:12`; behaviour **unverified** |
+| R-S4.7 | `unsafe` | Decision 03 read three `unsafe` calls in the SDK's source, none compiled into its stdio prototype (inferred there). The `transport-streamable-http-server` feature was not part of that reading. The `unsafe` in the SDK's dependencies "was not audited" (#32). | `docs/decisions/03-mcp.md:118` — documented there; for the HTTP feature and the dependency tree **unverified** |
+| R-S4.8 | Outward connections | Nothing records whether the server features of the SDK, `axum` or `tokio` ever open an outward connection or resolve a name by themselves. The prototype's gateway was a relay and made no such claim. | **unverified**; FR-053 puts the proof on runtime observation |
+
+### R-S5. Size of the dependency tree, and minimum Rust
+
+| # | Fact | Where | Label |
+| --- | --- | --- | --- |
+| R-S5.1 | The prototype's workspace locks **203** packages: 199 from the registry and its 4 own members. | `experiments/remote/Cargo.lock` (203 `name =` lines, 199 `source =` lines); `experiments/remote/Cargo.toml:4` | read (counted on 2026-12-28) |
+| R-S5.2 | That count includes things this feature does not need: a TLS stack for the relay's link (`rustls` 0.23.49, `ring`, `aws-lc-rs`), and an HTTP client and the SDK's client features for the tests (`reqwest` `=0.13.5`, `rmcp` features `client`, `transport-streamable-http-client-reqwest`). | `experiments/remote/Cargo.lock:68`, `:1028`, `:1088-1089`; `experiments/remote/e2e/Cargo.toml:12`, `:17` | read |
+| R-S5.3 | **The count for a server-only build (the SDK's HTTP server, `axum`, `tokio`, nothing else) has not been made.** For scale only: decision 03's stdio server on the same SDK version had a normal dependency tree of 55 packages on Linux and a lock file of 72; the HTTP transport adds `axum`, `hyper` and their trees to that. | `docs/decisions/03-mcp.md:116` | the 55 and 72 are observed earlier; the server-only HTTP count is **unverified**. "About 200" is an upper figure from a different build |
+| R-S5.4 | The prototype's workspace declares Rust **1.89**; the product declares **1.85**. Decision 03 traced 1.89 for its stdio tree to `rmcp` declaring 1.88 and `uuid` 1.30.0 declaring 1.89, and built once with 1.89.0 outside CI. | `experiments/remote/Cargo.toml:8`; `Cargo.toml:15`; `docs/decisions/03-mcp.md:111` | read; observed earlier. Which package sets the minimum in the HTTP tree was **not re-derived** |
+| R-S5.5 | CI checks the minimum Rust only for the product's workspace (`cargo +1.85 check --workspace --all-targets --locked`). The workflow's own comment says the two experiment workspaces "need a newer Rust and are outside this workspace, so they are not checked". They are linted and tested on the current stable toolchain. | `.github/workflows/ci.yml:41-49`, `:34-39`, `:79-84`; `rust-toolchain.toml` | read |
+| R-S5.6 | The product's lock file holds 16 packages. If the HTTP program were a member of the product's workspace, that one lock file would also hold the HTTP program's packages, and the 1.85 job above would try to check it. | `Cargo.lock`; `Cargo.toml:6-7` | read; the consequence is inferred |
+
+**What follows (inferred).** The packaging question that FR-049 leaves to the plan has two
+measurable sides: a nested workspace keeps the product's lock file and its 1.85 check untouched
+by construction, at the cost of a second lock file and separate CI steps (the pattern
+`experiments/` already uses); a workspace member needs the 1.85 job to exclude it and a check
+that the product's programs do not link its packages. Neither was tried.
+
+### R-S6. What supply-chain checks exist in CI today
+
+| # | Fact | Where | Label |
+| --- | --- | --- | --- |
+| R-S6.1 | **No `cargo-deny`, `cargo-audit` or `cargo-vet` runs in any workflow, and there is no `deny.toml`.** The workflows are `ci.yml`, `codeql.yml`, `dependency-review.yml`, `pr-title.yml`, `release-please.yml`. | `.github/workflows/`; search of the repository for those names (one match, in decision 03's prose) | read |
+| R-S6.2 | `cargo audit` 0.23.0 was run once, by hand, on 2026-12-23 against `experiments/mcp/Cargo.lock` and the root lock file, and reported no advisory. It is recorded as "Run once, not in CI". No record of it being run against `experiments/remote/Cargo.lock` was found. | `docs/decisions/03-mcp.md:119`; search of `docs/verification/remote.md` and 009's research for "audit" and "advisor" (no match) | observed earlier; for the 203-package lock file **unverified** |
+| R-S6.3 | A dependency review runs on every pull request with `fail-on-severity: moderate` (GitHub's `dependency-review-action`, pinned by commit). It reports known vulnerabilities in dependencies a pull request changes. Whether it reads a lock file in a nested directory, and that it says nothing about licences here (no licence option is set), follows from the file. | `.github/workflows/dependency-review.yml` | read; its coverage of nested lock files is **unverified** |
+| R-S6.4 | Dependabot proposes weekly Cargo updates, with a waiting period of 7 days (14 for major versions), for three directories: `/`, `/experiments/mcp`, `/experiments/remote`. A new directory is not covered until it is added there. | `.github/dependabot.yml` | read |
+| R-S6.5 | CodeQL analyses `rust` and `actions` with `build-mode: none`. What it covers of dependency code was not examined. | `.github/workflows/codeql.yml:27-33` | read |
+| R-S6.6 | Builds use `--locked`; GitHub Actions are pinned to commit SHAs; `unsafe_code = "forbid"` is set in each workspace for its own members. None of these says anything about a dependency's code. | `.github/workflows/ci.yml`; `Cargo.toml:21`; `experiments/remote/Cargo.toml:12-13` | read |
+
+**What follows (inferred).** Moving from 16 locked packages to a program with a three-figure
+count, with only a vulnerability review on pull requests and a one-off hand-run audit behind it,
+is a change in what the project can say about its supply chain. FR-050 of the spec therefore
+asks for the audit to be recorded as measured. Whether to add an advisory or licence check to CI
+for the HTTP program is the plan's to propose and the maintainer's to accept; it is not decided
+here.
+
+### R-S7. The list to work through before the plan is final
+
+1. The newest `rmcp` release and its changes since 3.17.0 (R-S1.4).
+2. Over HTTP: `initialize`, older revisions, session headers, `GET`, `DELETE`, `ping` (R-S2).
+3. Every row of the parity table against a stand-in, recording where the SDK answers by itself or changes the request (R-S3).
+4. Whether the body as sent can be had before or beside the SDK's parsing (R-S3.5).
+5. `Host` and `Origin` behaviour, and whether the `Host` list can be set (R-S4.1, R-S4.2).
+6. How fast and how reliably a closed connection is reported (R-S4.3).
+7. Error text and log output on the HTTP error paths (R-S4.4).
+8. Default bounds on body, headers, slow senders and connections; connection reuse (R-S4.5, R-S4.6).
+9. The server-only package count, licences, advisories, and the package that sets the minimum Rust (R-S5).
+10. Whether any package in that tree connects outward or resolves names without being asked, by observing the running program (R-S4.8).
+
 ## Things that make the maintainer's direction harder than it reads
 
 1. **Hosted agent products are not served by a private-network-only listener** (R-T, inferred). Issue #102 names them as an example. Serving them needs a public address and, most likely, OAuth (R-M4, R-M5); both are large and neither can be shown with synthetic data on loopback. Decision D1.
@@ -191,4 +315,5 @@ shorter than the approval wait, the client closes the response and the request c
 - Everything about a private network product beyond the three source facts of R-T: how its forwarder treats disconnects, the `Host` header it passes, where TLS ends in its public mode, how a hosted agent could or could not reach it.
 - Whether other accounts on the machine can observe loopback traffic, and under which rights (from familiarity: elevated rights are needed).
 - The package count of any HTTP stack built for a server only.
+- Everything marked unverified in R-S: what the chosen SDK does over HTTP with the older handshake, `Origin`, `Host`, sizes, closed connections and errors, and whether the request body as sent can be had beside its parsing.
 - Nothing in this document was run. Every "would" is a design statement.
