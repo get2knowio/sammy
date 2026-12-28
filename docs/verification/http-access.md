@@ -105,11 +105,22 @@ B2, B5 to B7, B12, B13 and B16 belong to the HTTP program and were not made.
 
 ## 7. Per platform
 
-| | Linux x86_64 | Linux aarch64 | macOS | Windows |
-| --- | --- | --- | --- | --- |
-| Tests of §4 | observed | not observed (no CI run yet) | not observed; cross-checked with clippy only | not observed; cross-checked with clippy only |
-| Remote endpoint | observed | not observed | not observed | documented as unsupported (exit 69); the test for it (RE08) has not run |
-| VH08 | observed | not observed | not observed (Linux only) | not applicable |
+Linux x86_64 is from the runs of §3 and §10. The other columns are from CI on pull request 123.
+
+| | Linux x86_64 | Linux aarch64 | macOS x86_64 | macOS aarch64 | Windows x86_64, aarch64 |
+| --- | --- | --- | --- | --- | --- |
+| Test leg, run 52370606361 on `ecab0a8` (three workspaces summed) | 939 passed, 0 failed, 1 ignored | 939 passed, 0 failed, 1 ignored | 938 passed, 0 failed, 1 ignored | 938 passed, 0 failed, 1 ignored, on the leg's second attempt: the first was cancelled before any step ran | 678 passed, 0 failed, 1 ignored each |
+| Remote endpoint | observed | observed (CI) | observed (CI) | observed (CI) | unsupported there: RE08 (the option is refused and creates nothing) passed on x86_64; not read by name on aarch64 |
+| VH08 | observed | passed (CI) | not built (Linux only) | not built (Linux only) | not built |
+
+The first CI run (52369169898, on `2d761d7`) failed on both macOS legs in one test,
+`re03_an_answer_is_given_five_seconds_to_be_taken`: after the service had closed the connection,
+as it should, the test set a time limit on its own end of it, which macOS refuses
+(`Invalid argument`) and Linux allows. The test now sets that limit before it sends. The
+service was not changed. The test passed on both macOS legs of the run on `ecab0a8`.
+
+The logs were read for totals and for the tests named here. Passing tests are not read one by
+one, so a row not named here is covered only by "0 failed" on its leg.
 
 ## 8. Not shown
 
