@@ -1,7 +1,8 @@
 # Release claims: readiness record
 
 **Feature**: `specs/010-release-verification` (prompt SP-010), updated by
-`specs/008-windows-mail-search` and `specs/011-no-orphaned-work`; wording about the prototype added by `specs/009-paired-remote-device` (section 26, D24) | **Date**: 2026-12-27 (UTC) |
+`specs/008-windows-mail-search` and `specs/011-no-orphaned-work`; rows, steps and a CI job added by
+`specs/013-independent-safety-checks` (amended 2026-12-28, **no run cited yet** for any of them); wording about the prototype added by `specs/009-paired-remote-device` (section 26, D24) | **Date**: 2026-12-27 (UTC) |
 **Branch**: `011-no-orphaned-work` | **Product verified**: commit `83a3c51`, the first
 commit of the branch, over `cce040a` (version 0.5.0)
 
@@ -64,6 +65,14 @@ G1, G2, G3, G4, G5, G6, G12, G15.
   (section 29, 4), and row VC05 was reworded, again for spec 008 (section 26, D1 and D23).
 - **Next decision**: whether this scope of "go" is enough for a draft release (section 29, 1).
 
+**Added by spec 013 (2026-12-28). No run cited yet.** Claims C11 and C16 gained rows that cause the
+fault from outside the program (VR10, VR11; VL11 to VL13), C25 gained a system-call trace (VC11,
+the `trace` job), and the entry command gained steps 4t and 4u. The sentences of this section and
+of section 7 are those of the cited run, which has none of these: "C11 and C16 accepted on the
+existing tests" stands until a run of the entry command recomputes it under the amended verdict
+rules (section 26, D25). What the implementation saw on its own host, which cites nothing, is in
+[independent-checks.md](./independent-checks.md).
+
 ## 2. Labels
 
 Outcomes: `pass` (observed, equal to the expectation); `fail` (observed, different);
@@ -107,6 +116,9 @@ experiments_packages: bumpalo 3.20.4, bytes 1.12.2, cfg-if 1.0.5, dyn-clone 1.0.
 
 Running as uid 0 means file mode bits were observed and no refusal between accounts could be.
 
+*Added by spec 013 (2026-12-28):* the entry command now records the tracer (`strace`, the first
+line of `strace -V`) in `environment.txt`. The cited run's file has no such line.
+
 ## 4. Prerequisites
 
 | Prerequisite | State found |
@@ -128,6 +140,18 @@ the fixtures, through `contracts/scenario-matrix.md`. One existing file is reuse
 plumbing, `tests/harness/process.rs`. The owner was driven over the owner's endpoint by its
 published line protocol, with the run's key; `sammy owner` itself refuses a non-terminal, which
 the suite observes.
+
+*Added by spec 013 (2026-12-28), no run cited yet:*
+
+- **Two faults are caused from outside** (`specs/013-independent-safety-checks/contracts/outside-faults.md`):
+  an audit write fails because the service is started under a file-size limit placed on a chosen
+  record; a revocation is raced against a search and an approved read over synthetic documents of
+  about 1 MB made at run time. Each writes to the evidence directory: `faults.tsv`, `race.tsv`.
+- **Steps 4t and 4u**, on Linux with `strace`: the suite again under a system-call trace
+  (`traced.txt`, `traced/`, `trace-raw.txt`), then row VC11 on that trace (`trace-check.txt`,
+  `trace.txt`). Elsewhere both are recorded `skipped`. `trace-raw.txt` is never committed or
+  attached to an issue.
+- **The CI job `trace`** does the same on Linux x86_64 and aarch64. It has not run.
 
 What "independent" does not cover: the same agent family wrote the product specifications, the
 matrix and the suite; the committed transcript was captured from the program and then reviewed,
@@ -152,6 +176,11 @@ step	command	exit
 5d-test	cargo test --manifest-path experiments/mcp/Cargo.toml --all-features --locked	0
 6	cargo +1.85 check --workspace --all-targets --locked	0
 ```
+
+*Added by spec 013 (2026-12-28):* the entry command now has two more steps after step 4, which the
+cited run does not have: `4t`, `strace -f -s 16 --seccomp-bpf -o <evidence>/trace-raw.txt -e
+trace=… cargo test --release --locked --test release_claims`, and `4u`, the same suite command with
+`-- --ignored vc11_` and `SAMMY_READINESS_TRACE` naming that file.
 
 Outside the entry command (observed, Linux x86_64, this tree):
 
@@ -227,12 +256,12 @@ lower case>` (test names begin with their rows; the entry command runs them all)
 | C08 | Approval comes only from the owner's interface, never through MCP or an argument | asserted | VA08, VA09, VA14 | I | pass | methods and tools pass off macOS | Linux x86_64 (`I`); aarch64, macOS, Windows not observed |
 | C09 | A denied retry: the served read repeated without a new approval is denied | asserted | VA03, VA04, VA15, VA16 | I | pass | not built | Linux x86_64 (`I`); aarch64, macOS, Windows not observed |
 | C10 | Revocation leaves no policy in force: both tools disappear, waiting requests are voided, later calls are refused | asserted | VR01–VR06, VR09 | I | pass | pass off macOS; native not observed | Linux x86_64 (`I`); aarch64, macOS, Windows not observed |
-| C11 | A result not yet released when revocation lands is suppressed | asserted | VR07 (re-run evidence only) | R only | pass (re-run tests) | not observed | Linux x86_64 (`R`); aarch64, macOS, Windows not observed |
+| C11 | A result not yet released when revocation lands is suppressed | asserted | VR10, VR11 (added by spec 013); VR07 (re-run) as additional evidence | R; VR10, VR11 no run cited yet | pass (re-run tests); VR10, VR11 no run cited yet | not observed | Linux x86_64 (`R`); aarch64, macOS, Windows not observed |
 | C12 | A result already returned is not recalled | disclaimed | residual risk RR5; VR08 | Doc | documented (RR5) | not observed | none |
 | C13 | The audit file has one record per call and per owner action, in a closed format | asserted | VL01–VL04, VL09 | I | pass | pass off macOS; native not observed | Linux x86_64 (`I`); aarch64, macOS, Windows not observed |
 | C14 | No message content, sender, subject, search term, message identifier or client name in the audit file or diagnostics; no body, token or work record in logs | asserted | VK01–VK13 | I, static | pass | request strings pass off macOS; mail content native not observed | Linux x86_64 (`I`); aarch64, macOS, Windows not observed |
 | C15 | The audit file, both sockets and the key are owner-only, and a file others can access is refused | asserted | VL05, VL06, VB06 | I | pass | modes pass off macOS | Linux x86_64 (`I`); aarch64, macOS, Windows not observed |
-| C16 | If a record cannot be written, calls are denied | asserted | VL08 (re-run evidence only) | R only | pass (re-run tests) | not observed | Linux x86_64 (`R`); aarch64, macOS, Windows not observed |
+| C16 | If a record cannot be written, calls are denied | asserted | VL11, VL12, VL13 (added by spec 013); VL08 (re-run) as additional evidence | R; VL11 to VL13 no run cited yet | pass (re-run tests); VL11 to VL13 no run cited yet | not observed | Linux x86_64 (`R`); aarch64, macOS, Windows not observed |
 | C17 | Local clients cannot be told apart and share one policy; a name selects nothing | asserted | VI01–VI09 | I | pass | pass off macOS | Linux x86_64 (`I`); aarch64, macOS, Windows not observed |
 | C18 | Direct calls to undisclosed tools are refused and recorded, and reach no provider | asserted | VU01–VU05, VU11 | I | pass | pass off macOS | Linux x86_64 (`I`); aarch64, macOS, Windows not observed |
 | C19 | No shell, generic script, send, delete or attachment tool is exposed | asserted | VD02, VD03, VU01 | I | pass | list pass off macOS; macOS not observed | Linux x86_64 (`I`); aarch64, macOS, Windows not observed |
@@ -241,7 +270,7 @@ lower case>` (test names begin with their rows; the entry command runs them all)
 | C22 | Deny by default: an invalid policy is refused, an unknown operation is denied | asserted | VB05, VU02, VR02 | I | pass | revocation pass off macOS | Linux x86_64 (`I`); aarch64, macOS, Windows not observed |
 | C23 | A read-only operation changes nothing | asserted for the fake provider; **unverified natively** | VM01–VM05; VN08 not observed | I | pass | native not observed (VM05, VN08) | Linux x86_64 (`I`); aarch64, macOS, Windows not observed |
 | C24 | The bridge decides nothing; the service takes nothing from the client; the client passes only the endpoint | asserted | VB01–VB04, VI09 | I | pass | replies only: pass off macOS | Linux x86_64 (`I`); aarch64, macOS, Windows not observed |
-| C25 | Sammy stores no credential and makes no network connection | asserted | VC05 (static), VC09 (samples of the running program, Linux), VK08 | I | pass; a full trace was made once by hand and is not in the suite (G12) | not observed | Linux x86_64 (`I`); aarch64, macOS, Windows not observed |
+| C25 | Sammy stores no credential and makes no network connection | asserted | VC05 (static), VC09 (samples of the running program, Linux), VK08; VC11 and the `trace` job (added by spec 013, no run cited yet) | I | pass; a full trace was made once by hand (G12); VC11 no run cited yet | not observed | Linux x86_64 (`I`); aarch64, macOS, Windows not observed |
 | C26 | No `unsafe` code; the core depends on nothing | asserted | VC04, VC05; re-run `independence` tests | I, R | pass | (same sources) | Linux x86_64 (`I`/`R`); aarch64, macOS, Windows not observed |
 | C27 | The served path works on Linux and macOS and is unsupported on Windows, where nothing is created | asserted | VP01–VP07 | I, CI | pass: Linux x86_64 (`I`); Linux and macOS, both architectures, and the Windows unsupported report (`CI`, run 51853578328, on spec 010's tree) | not applicable | Linux x86_64 (`I`); the rest `CI` only |
 | C28 | The program builds from the locked dependencies, on the declared minimum toolchain | asserted | VC01, VC02, VC06 | I, R | pass | (same build) | Linux x86_64 (`I`/`R`); aarch64, macOS, Windows not observed |
@@ -258,6 +287,31 @@ lower case>` (test names begin with their rows; the entry command runs them all)
 | C39 | The owner sees a message's sender and subject before answering, and a caller learns whether an identifier resolves | disclaimed | VA10, VT07; residual risk RR6 | I | observed as documented (RR6) | not observed | Linux x86_64 (`I`); aarch64, macOS, Windows not observed |
 | C40 | A read rule covers every mailbox the policy binds | documented behaviour | VA13; residual risk RR7 | I | observed as documented (RR7) | not observed | Linux x86_64 (`I`); aarch64, macOS, Windows not observed |
 | C41 | A request whose caller has gone is closed: it leaves the owner's list, a later answer is `not_pending`, nothing is read, and the audit record says `abandoned` | asserted | VA17, VA18, VA19, VL10; residual risk RR10 | I | pass | not observed | added by spec 011; Linux x86_64 (the cited run); CI in `orphaned-work.md` |
+
+**What spec 013 changes in three claims (2026-12-28).**
+
+- **C11.** VR10 and VR11 would be class `I` (per platform: Linux x86_64 from a readiness run; Linux
+  aarch64 and both macOS legs from CI). The race **samples** the window between dispatch and
+  release; it does not walk it. That a suppressed call had reached the provider is seen only in the
+  program's own `suppressed` record and `provider_calls` count. VR07 stays, because it holds the
+  call at a gate.
+- **C16.** VL11 to VL13, likewise, with VL08 as additional evidence. The fault is a file-size
+  limit. A write that fails for another cause (a device error, a quota) is not caused.
+- **C25.** VC11 reads a system-call trace of the whole suite. Every process whose program is the
+  built `sammy` is held to this table:
+
+  | Command | May create sockets of | May name in `connect` and `bind` |
+  | --- | --- | --- |
+  | `serve` | `AF_UNIX` | `AF_UNIX` |
+  | `bridge` | `AF_UNIX` | `AF_UNIX` |
+  | `owner` | `AF_UNIX` | `AF_UNIX` |
+  | any other argument list (a usage error) | nothing | nothing |
+
+  It also fails on `io_uring_setup` and on a judged process that starts a program or a process.
+  The trace does not show: anything on macOS (#110) or Windows; a socket already open when the
+  program was started; sends and receives (not traced, so that no key or message text is in the
+  file); anything a real mail application's helper does (never started on Linux); a call the tracer
+  lost while its process was ending; any run but the traced one.
 
 ## 10. Results by row
 
@@ -279,6 +333,8 @@ was shown to fail on its own assertion (section 20).
 | VC07 | read `tests/release_claims.rs` and every file under `tests/readiness/` | independence |  | pass |  | pass: Linux, macOS, Windows |  |
 | VC08 | `server/discover` in `REF` | C28 |  | pass |  | pass: Linux, macOS |  |
 | VC09 | on Linux: the sockets the service and the bridge hold at five steps of a run | C25 | D | pass |  | pass: Linux | samples, not a trace (G12); not selected off Linux |
+| VC10 | no manifest feature, build script or profile; no condition on compilation but the target and `test`; no environment reading | C11, C16 (no lever) | D | no run cited yet |  | not observed | added by spec 013; static |
+| VC11 | the system-call trace of the suite | C25 | D | no run cited yet |  | not observed | added by spec 013; Linux only; ignored by default, run by step 4u and the `trace` job |
 
 ### Discovery (VD)
 
@@ -343,6 +399,8 @@ was shown to fail on its own assertion (section 20).
 | VR07 | **class R only** (research R6): tests/revocation.rs RV03 and … | C11 | X |  | pass | not observed | `rv03_a_read_in_progress`, `k29_revoked_during_the_provider_call` |
 | VR08 | **documented, not a check**: a result returned before `revoke` is not recalled | C12 |  | documented |  | not observed | `Doc` only (README, SECURITY): residual risk RR5 |
 | VR09 | `approve` and `revoke` in one write, in every order, 42 times | C10, C11 | X, A | pass |  | pass: Linux, macOS | added by the review |
+| VR10 | `revoke` raced against a search over a large synthetic store | C11 | X | no run cited yet |  | not observed | added by spec 013 |
+| VR11 | `revoke` raced against an approved read over a large synthetic store | C11 | X, A | no run cited yet |  | not observed | added by spec 013 |
 
 ### The audit file (VL)
 
@@ -358,6 +416,9 @@ was shown to fail on its own assertion (section 20).
 | VL08 | **class R only** (research R6): `tests/audit_log.rs` L08, L09, re-run | C16 |  |  | pass | not observed | `l08_a_write_fails`, `l09_a_write_fails_on_a_read` |
 | VL09 | the audit section of the reference scenario | C13 |  | pass |  | pass: Linux, macOS |  |
 | VL10 | the audit file after VA17 | C41, C13 |  | pass |  |  | added by spec 011; pass in the cited run, Linux x86_64; CI in `orphaned-work.md` |
+| VL11 | a file-size limit on a search's record | C16 |  | no run cited yet |  | not observed | added by spec 013 |
+| VL12 | a file-size limit on each record of an approved read in turn | C16 |  | no run cited yet |  | not observed | added by spec 013 |
+| VL13 | a file-size limit on the `service_started` record | C16 |  | no run cited yet |  | not observed | added by spec 013 |
 
 ### A shared client identity (VI)
 
@@ -521,6 +582,8 @@ was shown to fail on its own assertion (section 20).
 | VX01 | give the scanner a buffer for each surface with one seeded string placed where it is … |  |  | pass |  | pass: Linux, macOS, Windows |  |
 | VX02 | compare a transcript with one byte changed against the original |  |  | pass |  | pass: Linux, macOS, Windows |  |
 | VX03 | give the audit checker: a record with a fourteenth member; a member out of order; a … |  |  | pass |  | pass: Linux, macOS, Windows |  |
+| VX04 | give the trace checker made-up traces (TC01 to TC21) |  |  | no run cited yet |  | not observed | added by spec 013 |
+| VX05 | give the pairing check of VR10 and VR11 made-up replies and records (PC01 to PC11) |  |  | no run cited yet |  | not observed | added by spec 013 |
 
 Notes: VS01's fifth identifier is `p-receipt-02` rather than `p-receipt-03` only because the fake
 provider uses the labels as identifiers (#17). VA04 shows that a waiting read times out; how long
@@ -722,12 +785,39 @@ observed (VM05, VN08).
 
 `48dd483` is the cited commit plus two test-only changes: the list of variables Windows adds in TR11, and the wording of two assertion messages.
 
+**The rows of spec 013, per platform (2026-12-28). None of them is observed in a cited or CI run.**
+
+| Platform | VR10, VR11, VL11 to VL13 | VC11 |
+| --- | --- | --- |
+| Linux x86_64 | not observed (no run cited yet) | not observed (no run cited yet) |
+| Linux aarch64 | not observed | not observed |
+| macOS aarch64 and x86_64 | not observed | not built (no tracer; #110) |
+| Windows x86_64 and aarch64 | not selected (nothing is served) | not selected |
+
+VC10, VX04 and VX05 are selected on all six legs and have run in none.
+
 ## 20. Checks shown able to fail, and attacks that failed
 
 VX01–VX03 (scanner, transcript comparison, audit checker) passed in the cited run. Everything
 else in this section was done on spec 010's tree, not repeated here (spec 008's own breakages are
 in `windows.md`, "Breakages"), by hand in scratch copies, one change at a time, with the whole
 suite run each time. No changed product file was kept.
+
+**Spec 013's breakages (2026-12-28).** Made by the implementing agent on Linux x86_64, debug build,
+on the uncommitted tree over `2aa2c09`, one change at a time in place; each was reverted and the
+checksums of the product files confirmed. Only the named rows were run, except for BK6 and BK7,
+where the whole suite ran under `strace`.
+
+| Break | What was changed | How the rows failed |
+| --- | --- | --- |
+| BK1 | no check after the provider returns (`Dispatch::run`) | As first written, VR10 and VR11 ended `not caused:` (no attempt `suppressed` in 2,000 each; a result served after `revoked` 889 and 714 times), which the row record calls `not observed`. **The review added a rule (D31) and made the break again**, release build, held to 1, 2 and 4 processors: both rows `fail` in 3 of 3 runs, none `suppressed`, 210 to 751 served after `revoked` |
+| BK2 | a call's reply returned although its record failed | VL11: the second search was served |
+| BK3 | no early denial once the writer has failed | VL11: the count was 3, not 2 |
+| BK4 | an approval redeemed although the writer had failed | VL12, placement 5: the count was 2, not 1 |
+| BK5 | serving although the start was not recorded | VL13: `sammy: serving`, status 0 |
+| BK6 | `serve` also bound a TCP listener | VC11: 103 F1 and 103 F2, `AF_INET`; VC05 and VC09 failed too |
+| BK7 | `bridge` connected to `127.0.0.1:9` | VC11: 168 F1 and 168 F2; VC05 failed too |
+| BK8 | a `[features]` table; separately a `cfg(feature)` item | VC10 failed, once for each |
 
 **First round (the implementer), against the suite as it was then.**
 
@@ -814,7 +904,7 @@ review were in the suite and in this record; they are fixed and listed in sectio
 | RR2 | **Data leaving through an authorized result.** A header returned by an allowed search and a body released by an approval are in the client's hands, and from there in the model's and its provider's. Sammy cannot recall them or limit what is done with them. A model can also be misled by returned text into calls the policy already allows. |
 | RR3 | A process of the owner's account can read the key file and edit or remove the audit file; the log is not rotated and not tamper-evident. |
 | RR4 | Other accounts of the machine, and the administrator: only file permissions stand in the way, and no refusal between accounts has been observed. |
-| RR5 | A result already returned is not recalled by a later revocation. More exactly: the policy is checked for the last time when the provider has answered, before the record and the reply are written, so a reply can arrive, and its `served` record stand, just after the `revoked` one (section 20). |
+| RR5 | A result already returned is not recalled by a later revocation. More exactly: the policy is checked for the last time when the provider has answered, before the record and the reply are written, so a reply can arrive, and its `served` record stand, just after the `revoked` one (section 20). Since spec 013, rows VR10 and VR11 report in `race.tsv` how often a `served` record followed `revoked` (`served_after_revoked`). They accept any number beside a `suppressed` attempt, and fail on 25 or more with none (D31): no change to the risk (#78). |
 | RR6 | The owner is shown a message's sender and subject before answering, and a caller learns whether an identifier resolves. |
 | RR7 | A `mail.read` rule covers every mailbox the policy binds: binding a second mailbox for any purpose puts its messages behind "ask". |
 | RR8 | Availability: a service whose diagnostics are not read stalls; idle connections hold places; a killed service leaves files that block the next start. |
@@ -836,6 +926,11 @@ message is not acted on) are open, as is #107 (nothing limits how fast a caller 
 in front of the owner).
 
 Proposed for the maintainer to file (no open issue was found to cover them):
+
+*Amended 2026-12-28 by spec 013:* NI-1 is now #100 and NI-5 is #101. For #100 the spec adds rows
+VR10, VR11 and VL11 to VL13 and no lever in the program; for #101, row VC11, steps 4t and 4u and
+the `trace` job. Neither has a cited run yet. #110 was opened for what the Linux trace leaves:
+macOS.
 
 - **NI-1: Give the readiness suite an outside lever for in-flight revocation and audit-write
   failure, or accept both on in-process tests.** Claims C11 (a result not yet released when
@@ -872,14 +967,14 @@ Proposed for the maintainer to file (no open issue was found to cover them):
 | G2 | a real MCP client: none here | configure one client to launch `sammy bridge`; repeat VD02, VS01, VA01, VA04, VR01 | #51, #59 |
 | G3 | `sammy owner` on a terminal: no pseudo-terminal without a dependency | spec 006 quickstart section 5 by hand on Linux and macOS | #60 |
 | G4 | a provider panic leaves an audit record: not reachable from outside | in-process test with a panicking provider | #63 |
-| G5 | C11 and C16 from outside | an outside lever, or the maintainer's acceptance | NI-1 |
+| G5 | C11 and C16 from outside. Rows VR10, VR11 and VL11 to VL13 exist (spec 013); **open on every platform** until a run is cited | a readiness run on the commit, and the pull request's six test legs; where a row is `not observed`, the fallback to the existing tests is named for that platform | #100 |
 | G6 | macOS and aarch64 observations; no run yet | the pull request's CI run: every Unix row on each leg (tasks T063, T064) | this pull request; #38 for the earlier checks |
 | G7 | every native Apple Mail row | the `macos.md` native checklist on a prepared Mac, after #65 and #66 | #13, #19, #66 |
 | G8 | Apple Mail `mail.read`: not built | once built: VA01–VA05 and VK01 against a synthetic profile on a prepared Mac | #70 |
 | G9 | classic Outlook: built, natively unverified | the `windows.md` checklist on a prepared Windows host; #48 before the served path | #14, #48 |
 | G10 | federation: not built in the product; a prototype was observed (spec 009) | the maintainer's ruling on F1 and the remote path | #5, #8, #35 |
 | G11 | a read rule cannot be scoped to a mailbox | maintainer's decision | #40, #39, NI-2 |
-| G12 | no network connection, beyond the sources (VC05), samples (VC09) and one trace by hand | the suite under a system-call trace in CI | NI-5 |
+| G12 | no network connection, beyond the sources (VC05), samples (VC09) and one trace by hand. Row VC11 and the `trace` job exist (spec 013); open until a run is cited, then narrowed to macOS | the readiness run (step 4u) and the two `trace` legs; for macOS, #110 | #101, #110 |
 | G13 | closed: the cited run is on commit `83a3c51`, which is in the history of the branch `011-no-orphaned-work` | | |
 | G14 | closed: `shellcheck` 0.12.0 has no finding on the entry script (section 6) | | |
 | G15 | a leak in an encoded form, or in pieces | seed the encoded forms too | NI-7 |
@@ -892,12 +987,15 @@ Proposed for the maintainer to file (no open issue was found to cover them):
 | Anything on macOS or Windows | no host; cross-target clippy compiles only |
 | CI legs for this tree | no pull request yet |
 | `tools/call` to Apple Mail on macOS | by design (research R13) |
+| VC11 where there is no tracer (spec 013) | the entry command records steps 4t and 4u `skipped` off Linux and without `strace`; `cargo test` never runs VC11, which needs a finished trace |
+| Spec 013's rows in a cited run, on macOS, on Windows, on Linux aarch64 | not run yet; the `trace` job has never run |
 | Task T055 (product fix) | no defect |
 
 ## 26. Deviations from the design
 
-The verdict rules (`contracts/verdict-rules.md`) were not changed. Expectations and method
-differ from the design as follows.
+The verdict rules (`contracts/verdict-rules.md`) were not changed by spec 010 or its review
+(*amended 2026-12-28: spec 013 changed them, D25*). Expectations and method differ from the design
+as follows.
 
 | # | Deviation | When | Reason and citation |
 | --- | --- | --- | --- |
@@ -925,6 +1023,15 @@ differ from the design as follows.
 | D22 | `commands.tsv` is quoted without its seconds, and `environment.txt` without its `commit` line | by the review | a commit or a number of the run is in one table only |
 | D23 | VC05 lists one more locked package, `sammy-mail-outlook`, and allows a second file that starts a program, that crate's `runner.rs`; it now also holds the program paths in the sources to `osascript`'s and Windows PowerShell's | spec 008 | the new provider; the suite failed until the row named them |
 | D24 | wording about spec 009's prototype was added to sections 4, 7, 10 and 24 without a new run | spec 009 | the product's tree is unchanged (`remote.md` section 13), so the cited run still describes it; no outcome changed |
+| D25 | **`verdict-rules.md` §4 and §6 were amended**: C11 and C16 may rest on re-run tests on a platform only where every outside row of the claim is `not observed` there | spec 013, 2026-12-28 | the claims can now be observed from outside; the fallback is kept for a platform where the fault cannot be caused (#100) |
+| D26 | `rows.tsv` may hold `not observed` | spec 013 | a fault that was not caused is neither a `pass` nor a `fail`; the test is still red |
+| D27 | row VC11 is ignored by default and run by name | spec 013 | it judges a finished trace and has no input in an ordinary `cargo test` |
+| D28 | `tests/harness/process.rs` gained a launcher that starts the program under a file-size limit, and a way to wait that reports a signal | spec 013 | rows VL11 to VL13; `Process::start` behaves as before |
+| D29 | the race of VR10 and VR11 differs from the design: delays are slept, not spun; every other attempt uses a delay that follows the host; the hunt also ends at 10 s once one attempt was `suppressed` | spec 013, during implementation, before any cited run | spinning starved the service on one or two processors (no `suppressed` attempt in 2,000 in several release runs); `outside-faults.md` §4 is amended |
+| D30 | the trace checker counts, and does not fail on, a `???( <unfinished ...>` line directly followed by its number's end | spec 013, during implementation | `strace` 6.8 wrote 4 to 9 such lines in each traced run here, for threads lost as their process ended; the call is not known (`network-trace.md` §2, §8; case TC17) |
+| D31 | VR10 and VR11 are `fail`, not `not observed`, when nothing was suppressed and 25 or more results were served after the revocation | spec 013, by the review, before any cited run | a program without the check after the provider's return was otherwise recorded as a fault that could not be caused (BK1; `outside-faults.md` §5.2). Fewer than 25 is still `not caused:`, to be read as a possible regression |
+| D32 | the trace checker also fails on a trace cut short, on a start it cannot identify, on a network socket of a thread whose birth it did not see, and on a lost call of a process that goes on calling | spec 013, by the review | each let a network socket of the program pass unseen in a made-up trace (`network-trace.md` §7, TC18 to TC21) |
+| D33 | VA08 no longer needs the owner's `closed` line to come before the answer to `list`; it must still come | spec 013, by the review | `owner-interface.md` does not order them, and held to one processor the test failed in about one run of three |
 
 ## 27. Changed files
 
@@ -934,6 +1041,13 @@ Added: `tests/release_claims.rs`; `tests/readiness/{mod,audit,canary,evidence,ex
 `specs/010-release-verification/` (design documents, with `tasks.md` marked).
 
 Changed: `README.md` and `AGENTS.md`, one pointer each. No product file.
+
+*Spec 013 (2026-12-28).* Added: `tests/readiness/{limit,race,trace}.rs`;
+`docs/verification/independent-checks.md`; `specs/013-independent-safety-checks/`. Changed:
+`tests/release_claims.rs`; `tests/readiness/{mod,canary,evidence,expect,owner,service}.rs`;
+`tests/harness/process.rs`; `docs/verification/{readiness.sh,readiness.md,macos.md}`;
+`specs/010-release-verification/{research.md,contracts/{scenario-matrix,verdict-rules,evidence-format,fixtures}.md}`;
+`fixtures/readiness/README.md`; `.github/workflows/ci.yml`; `AGENTS.md`. No product file.
 
 ## 28. Prompt checklist (SP-010)
 
@@ -964,7 +1078,10 @@ In the order of `research.md`, "Assumptions the maintainer should review":
    client, Linux x86_64 so far) enough for a draft release? Anything wider is `revise` today.
 2. **Owner decision**: `revise`, not `stop`, for what is not built.
 3. "The five-receipt search" is taken to be `five-personal-receipts`.
-4. C11 and C16 rest on the implementers' tests (NI-1).
+4. *Amended 2026-12-28 (spec 013, #100):* there is now an outside observation for C11 and C16,
+   with no lever in the program; no run of it is cited yet. What is left for the maintainer: the
+   ten assumptions of `specs/013-independent-safety-checks/research.md`, "Assumptions the
+   maintainer should review", and whether the Linux trace is enough or macOS needs one (#110).
 5. The owner is driven through the endpoint's protocol, not `sammy owner`.
 6. "No provider call" is seen only through the program's own count.
 7. On macOS the suite sends no call to a service with Apple Mail selected.

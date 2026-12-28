@@ -14,7 +14,12 @@ pub mod audit;
 pub mod canary;
 pub mod evidence;
 pub mod expect;
+// The pairing check and the trace checker read text, so every platform runs their self-tests.
+pub mod race;
+pub mod trace;
 // The owner's endpoint, the client and the service exist only where the served path does.
+#[cfg(unix)]
+pub mod limit;
 #[cfg(unix)]
 pub mod owner;
 #[cfg(unix)]

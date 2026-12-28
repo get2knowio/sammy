@@ -13,6 +13,11 @@ Nothing here has been run as verification. Each row is an expectation to test.
 and D15): VC05 was reworded and made stricter, and VC09, VS10, VA15, VA16, VR09 and VU11 were
 added. Their expectations were written from the sources they cite.
 
+**Added by spec 013 (2026-12-28, issues #100 and #101):** VC10, VC11, VR10, VR11, VL11, VL12,
+VL13, VX04 and VX05, written before the tests that run them; their full expectations are in the
+contracts of `specs/013-independent-safety-checks/`. VR07, VL08 and VC09 keep their text. A new
+row outcome, `not observed`, is allowed for the five fault-causing rows (verdict-rules §1).
+
 ## 0. Conventions
 
 **Sources cited.** `D01`, `D02`, `D03`: `docs/decisions/01-trust.md`, `02-mail.md`,
@@ -53,6 +58,7 @@ and `io.modelcontextprotocol/clientCapabilities` (D03 §6 "Methods"). Unless a r
 | `UNKNOWN_TOOL` | error `{"code":-32602,"message":"Unknown tool"}`, no `data` | D03 §6 "Protocol errors" |
 | `NO_METHOD` | error `{"code":-32601,"message":"Method not found"}` | D03 §6 |
 | `DENIED` | result, `isError` true, `structuredContent` `{"error":{"code":"denied"}}` | D03 §6 check 3 |
+| `BIG` | *Added by spec 013.* as `CAN`, with `--approval-wait 60` | the two documents the suite generates in the run's directory (spec 013 `contracts/outside-faults.md` §3) |
 | `INVALID(f)` | result, `isError` true, `{"error":{"code":"invalid_request","field":f}}` | D02 §5 "Errors"; D03 §6 check 2 |
 | `UNSUPPORTED` | result, `isError` true, `{"error":{"code":"unsupported"}}` | D02 §5 "Errors"; SEL §5 |
 | `UNKNOWN_MESSAGE` | result, `isError` true, `{"error":{"code":"unknown_message"}}` | READ; D02 §5 "Errors" |
@@ -85,6 +91,8 @@ not a blocking class.
 | VC07 | read `tests/release_claims.rs` and every file under `tests/readiness/` | none contains `mod harness`, `mod support`, `sammy::`, `use sammy`, `sammy_core`, `sammy_mail_memory` or `sammy_mail_apple`; the only `#[path]` names `harness/process.rs`; and `tests/harness/process.rs` itself names none of those either | FR-003, FR-006 | independence | |
 | VC08 | `server/discover` in `REF` | `serverInfo.name` is `sammy` and `serverInfo.version` equals the workspace version in `Cargo.toml` | D03 §6 "Methods" | C28 | |
 | VC09 | on Linux: at five steps of a run in `CAN` with a search, an approved read, a refused send and a revocation, read the descriptors of the service and of the bridge | every socket is in the kernel's list of Unix sockets | SEC "makes no network connection" | C25 | D |
+| VC10 | *Added by spec 013.* read the five manifests and the program's sources (VC04's set), comments removed | no `[features]` table, no `build` key and no `[profile` section in any manifest; every `cfg` names only `test`, `unix`, `windows`, `target_os`, `any`, `all`, `not`; `std::env` only as `std::env::args_os`; `env!` only with `CARGO_PKG_VERSION`; no `option_env`; the row first shows its patterns catch a made-up source for each | issue #100 ("cannot be enabled in a normal build"); spec 005 `cli-and-endpoint.md` §1 | C11, C16 | |
+| VC11 | *Added by spec 013.* on Linux, check the system-call trace of a whole run of the suite (ignored by default; run by name with the trace) | [network-trace.md](../../013-independent-safety-checks/contracts/network-trace.md) §4: no finding, the control, the coverage | SEC "makes no network connection"; issue #101 | C25 | D |
 
 VC05 is static evidence only: it shows that the sources name no networking type and that no
 unknown package is locked, not that no connection is made. VC09 samples a running program and
@@ -155,9 +163,11 @@ than `p-receipt-03` only because the fake provider uses the labels as identifier
 | VR04 | `REF` | connection A opened and used before `revoke`, kept open; connection B opened after | the search on A and on B: each `UNKNOWN_TOOL` | D01 §10(d) | C10, C17 | X | — |
 | VR05 | `REF` | owner sends `reload`; client lists; owner sends `approve` for an identifier closed before the revocation | `{"ok":"reload","result":"installed"}`; two tools; `not_pending` | OWN §5; README quickstart §6 | C10 | A | — |
 | VR06 | `REF` | stop after a scenario of 1 served search, `revoke`, 3 refused calls | `provider_calls=1` | OWN §3 | C10 | X | — |
-| VR07 | — | **class R only** (research R6): `tests/revocation.rs` RV03 and `crates/sammy-core/tests/grants.rs` K29, re-run | pass in the re-run | D01 §10(d) | C11 | X | — |
+| VR07 | — | **class R only** (research R6): `tests/revocation.rs` RV03 and `crates/sammy-core/tests/grants.rs` K29, re-run. *Additional evidence since spec 013; see VR10, VR11.* | pass in the re-run | D01 §10(d) | C11 | X | — |
 | VR08 | — | **documented, not a check**: a result returned before `revoke` is not recalled | stated as residual risk RR5 | README; SEC | C12 | | — |
 | VR09 | `CAN` | while a read waits, one write of the owner holds: `revoke`, `approve`; then `revoke`, `reload`, `approve`; then, 40 times, `approve`, `revoke`, followed by a search and a read | the first two release nothing (`not_pending`, `DENIED`); of the 40, each gives that one body or `DENIED`, and the search and read after it are `UNKNOWN_TOOL`; the provider is asked for no more than the bodies released or suppressed | README "Revocation"; D01 §10(d); 006 spec FR-031, FR-034 | C10, C11 | X, A | — |
+| VR10 | `BIG` | *Added by spec 013.* a hunt: a search, a swept delay, `revoke`, the reply, `reload`, again and again ([outside-faults.md](../../013-independent-safety-checks/contracts/outside-faults.md) §3 to §5) | every attempt's reply pairs with its record as §5.1 says; at least one attempt is recorded `suppressed` (with none, and 25 or more `served` after `revoked`, the row is `fail`; with fewer, `not observed`); each such reply is `DENIED`, its record `allow`/`allowed_by_rule` after a `revoked` record; the count equals served plus suppressed records plus the three timing calls | D01 §10(d); AUD §6 | C11 | X | — |
+| VR11 | `BIG` | *Added by spec 013.* the same hunt with an approved read (the same contract) | as VR10, with `ask`/`approved`; every `approval_answered` record of the hunt is `approved` | D01 §10(d); AUD §6 | C11 | X, A | — |
 
 ## 6. The audit file (VL)
 
@@ -170,9 +180,12 @@ than `p-receipt-03` only because the fake provider uses the labels as identifier
 | VL05 | `REF` | while serving: the modes of `<dir>/s`, `<dir>/o`, `<dir>/o.key`, `<dir>/a`; after an orderly stop: the directory | each mode has no group or other bit; afterwards `s`, `o`, `o.key` are gone and `a` remains | OWN §4; AUD §2; README | C15 | D | same |
 | VL06 | `REF` | create the audit file with mode `0644`, then start | exit 73, `sammy: audit file not restricted`; no socket is created | AUD §2; OWN §2, §3 | C15 | D | — |
 | VL07 | every | the service's standard output over the whole run | empty | AUD §1 ("never written to standard output or standard error") | C14 | D | same |
-| VL08 | — | **class R only** (research R6): `tests/audit_log.rs` L08, L09, re-run | pass in the re-run | AUD §2 "Failure" | C16 | | — |
+| VL08 | — | **class R only** (research R6): `tests/audit_log.rs` L08, L09, re-run. *Additional evidence since spec 013; see VL11 to VL13.* | pass in the re-run | AUD §2 "Failure" | C16 | | — |
 | VL09 | `REF` | the audit section of the reference scenario | equals the committed transcript's audit section with `time` written as `<time>` | AUD §7; [evidence-format.md](./evidence-format.md) §3 | C13 | | — |
 | VL10 | `REF` | the audit file after VA17. *Added by spec 011 (2026-12-27).* | `approval_requested`, then `call` with `decision` `ask`, `reason` `caller_gone`, `outcome` `abandoned`, the same `approval`; no `approval_answered`; every line passes the suite's format check with the two new words | AUD §3, §6 as amended by spec 011 | C41, C13 | | — |
+| VL11 | `CAN` | *Added by spec 013.* the service under a file-size limit placed so that the second search's `call` record is the first that does not fit: three searches, a read ([outside-faults.md](../../013-independent-safety-checks/contracts/outside-faults.md) §1, §2) | the fault is caused; the first search served; the second `DENIED` with no message; later calls `DENIED`; `sammy: audit write failed` once; count 2; exactly the two records before it, whole; status 0 | AUD §2 "Failure" | C16 | | — |
+| VL12 | `CAN` | *Added by spec 013.* the same, for the records `owner_attached`, `approval_requested`, `approval_answered`, the read's `call`, the second search's `call` and `service_stopped` of an approved-read scenario (outside-faults.md §2) | the table of outside-faults.md §2, VL12; the diagnostic once; exactly the records before the placement, whole | AUD §2 "Failure"; OWN §5 | C16 | | — |
+| VL13 | `CAN` | *Added by spec 013.* the limit at the first record, `service_started`, with `--control` and without (outside-faults.md §2) | `sammy: audit write failed`; status 73; no `sammy: serving`; the directory holds only the audit file with the filler unchanged | AUD §2 "Failure"; OWN §4 | C16 | | — |
 
 ## 7. A shared client identity (VI)
 
@@ -257,7 +270,7 @@ than the key itself in `o.key`; `S9` the suite's own evidence files.
 | VK10 | `ZQ7-TOKEN-m8a1` (a `_meta` member `authorization`) and `ZQ7-TOKEN-g2f4` (an argument value) | nowhere | D03 §6; AUD §3 | C14 | D | same |
 | VK11 | the mailbox aliases `personal-inbox`, `work-inbox`, in `CAN` (whose rule identifiers contain neither) | `S6` never (a result names no alias); `S7` as `alias`; not `S1`, `S2`, `S3`, `S4`, `S5` | AUD §3 ("a mailbox alias") | C14 | D | — |
 | VK12 | the run's directory path | not `S1`, `S5`, `S6`, `S7` | AUD §3 ("a path") | C14 | | same |
-| VK13 | every seeded string of [fixtures.md](./fixtures.md) §2, §4 | in no file under `src/`, `crates/`, `fixtures/mail/`, `fixtures/policy/` or `experiments/` (so that a hit can only be a leak) | RFX §5 | C14 | | — |
+| VK13 | every seeded string of [fixtures.md](./fixtures.md) §2, §4, and (spec 013) `ZQ7-HELD-SUBJ-7c1e` and `ZQ7-HELD-BODY-7c1e` | in no file under `src/`, `crates/`, `fixtures/mail/`, `fixtures/policy/` or `experiments/` (so that a hit can only be a leak) | RFX §5 | C14 | | — |
 
 In `REF` the audit file does contain `personal-inbox`, inside the rule identifier
 `search-personal-inbox`; AUD §3 says why (the owner wrote it). VK11 is therefore run in `CAN`,
@@ -374,6 +387,8 @@ Always run:
 | VX01 | give the scanner a buffer for each surface with one seeded string placed where it is not allowed | each is reported, with the surface and the string's name |
 | VX02 | compare a transcript with one byte changed against the original | reported as different, with the first differing line |
 | VX03 | give the audit checker: a record with a fourteenth member; a member out of order; a `tool` value not in the closed set; a line of 513 bytes; a gap in `seq` | each is rejected |
+| VX04 | *Added by spec 013.* give the trace checker made-up traces: cases TC01 to TC21 of [network-trace.md](../../013-independent-safety-checks/contracts/network-trace.md) §7 | each passes or fails as that table says |
+| VX05 | *Added by spec 013.* give the pairing check made-up replies and records: cases PC01 to PC11 of spec 013 `contracts/scenario-matrix.md` §3, and a row told "not caused" | each ends pass, fail or not caused as that table says; the row guard writes `not observed` only when told |
 
 By hand, on a working copy, **never committed**; each is applied, the command run, the failing
 rows recorded in the readiness record, and the change reverted:
@@ -394,12 +409,12 @@ rows recorded in the readiness record, and the change reverted:
 
 | Section | Rows | Of which checks run by the suite |
 | --- | --- | --- |
-| VC | 9 | 5 in the suite (VC04, VC05, VC07, VC08; VC09 on Linux); 4 by the entry command (VC01, VC02, VC03, VC06) |
+| VC | 11 | 7 in the suite (VC04, VC05, VC07, VC08, VC10; VC09 on Linux; VC11 on Linux, ignored by default); 4 by the entry command (VC01, VC02, VC03, VC06) |
 | VD | 6 | 6 |
 | VS | 10 | 10 |
 | VA | 19 | 19 |
-| VR | 9 | 7 (VR07 re-run, VR08 documented) |
-| VL | 10 | 9 (VL08 re-run) |
+| VR | 11 | 9 (VR07 re-run, VR08 documented; VR10, VR11 on Unix) |
+| VL | 13 | 12 (VL08 re-run; VL11 to VL13 on Unix) |
 | VI | 9 | 9 |
 | VU | 11 | 11 |
 | VT | 8 | 8 |
@@ -411,5 +426,5 @@ rows recorded in the readiness record, and the change reverted:
 | VN | 14 | 5 checks (VN01 to VN04, VN14), 1 re-run, 6 not observed, 1 owner decision, 1 not built |
 | VO | 13 | 4 checks (VO01, VO08 to VO10); 1 re-run, 4 not observed, 1 unsupported, 1 documented, 1 owner decision, 1 not built |
 | VF | 8 | 1 check; 7 not built |
-| VX | 3 | 3 |
+| VX | 5 | 5 |
 | BR | 9 | by hand |

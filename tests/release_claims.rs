@@ -11,7 +11,11 @@
 //! Rows of the matrix this suite does **not** run, so that no missing test is read as a pass:
 //!
 //! - VC01, VC02, VC03, VC06: steps of the entry command, not tests.
-//! - VR07, VL08: re-run evidence only (research R6): no outside lever exists.
+//! - VR07, VL08: re-run, beside the rows that cause the same faults from outside (VR10, VR11;
+//!   VL11 to VL13; spec 013). No lever exists in the program.
+//! - VC11: on Linux only, and ignored by default: it judges the finished `strace` output of a run
+//!   of this suite, named by `SAMMY_READINESS_TRACE`. The entry command (steps 4t, 4u) and the CI
+//!   job `trace` run it: `cargo test --test release_claims -- --ignored vc11_`.
 //! - VR08: documented (a returned result is not recalled), not a check.
 //! - VM05: not observed: no real mailbox.
 //! - VC09: on Linux only, where a process's sockets can be read.
@@ -41,6 +45,8 @@ use readiness::expect;
 use readiness::process::Process;
 #[cfg(not(unix))]
 use readiness::process::TempDir;
+use readiness::race;
+use readiness::trace;
 
 // ---------------------------------------------------------------------------------------
 // Self-tests of the three checkers (scenario-matrix.md §18).
@@ -157,6 +163,339 @@ fn vx03_the_audit_checker_rejects_malformed_records() {
     let long = format!("{}{}\n", first, " ".repeat(512 - first.len()));
     assert_eq!(long.len(), 513);
     rejected(long, "513 bytes");
+}
+
+/// The pairing check of a hunt, on made-up replies and audit records (spec 013,
+/// `contracts/scenario-matrix.md` §3).
+#[test]
+fn vx05_the_pairing_check_rejects_what_it_must() {
+    let row = rows("vx05_the_pairing_check_rejects_what_it_must", &["VX05"]);
+    let served = concat!(
+        r#"{"jsonrpc":"2.0","id":1,"result":{"isError":false,"structuredContent":"#,
+        r#"{"messages":[{"subject":"zq7hold ZQ7-HELD-SUBJ-7c1e"}]},"content":[]}}"#
+    );
+    let denied = concat!(
+        r#"{"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","#,
+        r#""text":"{\"error\":{\"code\":\"denied\"}}"}],"#,
+        r#""structuredContent":{"error":{"code":"denied"}},"isError":true}}"#
+    );
+    let unknown = r#"{"jsonrpc":"2.0","id":3,"error":{"code":-32602,"message":"Unknown tool"}}"#;
+    let call = |decision: &str, reason: &str, outcome: &str| {
+        serde_json::json!({
+            "event": "call", "decision": decision, "reason": reason, "outcome": outcome
+        })
+    };
+    let owner = |event: &str| serde_json::json!({ "event": event });
+    let of_served = call("allow", "allowed_by_rule", "served");
+    let of_suppressed = call("allow", "allowed_by_rule", "suppressed");
+    let of_refused = |reason: &str| call("deny", reason, "refused");
+    let good = vec![
+        of_served.clone(),
+        owner("revoked"),
+        of_suppressed.clone(),
+        owner("policy_reloaded"),
+        owner("revoked"),
+        of_refused("policy_unavailable"),
+    ];
+    let replies: Vec<String> = [served, denied, unknown].map(String::from).to_vec();
+    let judge = |replies: &[String], records: &[serde_json::Value], count: usize| {
+        race::pair(replies, records, count, 0, race::SEARCH)
+    };
+    let failed = |replies: &[String], records: &[serde_json::Value], count: usize, why: &str| {
+        let (end, _) = judge(replies, records, count);
+        assert!(matches!(end, race::End::Fail(_)), "{why}: {end:?}");
+    };
+
+    // PC01, with the served call both as an attempt and as a timing call.
+    let (end, counts) = judge(&replies, &good, 2);
+    assert_eq!(end, race::End::Pass);
+    assert_eq!(
+        (
+            counts.attempts,
+            counts.served,
+            counts.suppressed,
+            counts.refused
+        ),
+        (3, 1, 1, 1)
+    );
+    let (end, counts) = race::pair(&replies, &good, 2, 1, race::SEARCH);
+    assert_eq!((end, counts.attempts), (race::End::Pass, 2));
+    // PC02, PC03: a suppressed record with a result; with a seeded string.
+    let suppressed = [owner("revoked"), of_suppressed.clone()];
+    failed(&[served.to_owned()], &suppressed, 1, "PC02");
+    let leaking = denied.replace(
+        "\"isError\":true",
+        "\"isError\":true,\"x\":\"ZQ7-HELD-BODY-7c1e\"",
+    );
+    failed(&[leaking], &suppressed, 1, "PC03");
+    // PC04: a refused record, and a reply with a `message` member.
+    let with_message = denied.replace(
+        "{\"error\":{\"code\":\"denied\"}},",
+        "{\"error\":{\"code\":\"denied\"},\"message\":{}},",
+    );
+    assert_ne!(with_message, denied);
+    failed(&[with_message], &[of_refused("policy_changed")], 0, "PC04");
+    // PC05: no revocation before the suppressed record.
+    failed(
+        &[denied.to_owned()],
+        &[owner("policy_reloaded"), of_suppressed.clone()],
+        1,
+        "PC05",
+    );
+    // PC06: the count one more, and one less.
+    failed(&replies, &good, 3, "PC06 more");
+    failed(&replies, &good, 1, "PC06 less");
+    // PC07: nothing suppressed.
+    let (end, _) = judge(&[served.to_owned()], std::slice::from_ref(&of_served), 1);
+    assert!(matches!(end, race::End::NotCaused(_)), "{end:?}");
+    // PC08: served after a revocation is counted, not failed.
+    let (end, counts) = judge(
+        &[denied.to_owned(), served.to_owned()],
+        &[owner("revoked"), of_suppressed.clone(), of_served.clone()],
+        2,
+    );
+    assert_eq!((end, counts.served_after_revoked), (race::End::Pass, 1));
+    // PC11: with nothing suppressed, that many results after a revocation contradict the claim;
+    // one fewer, or one suppressed attempt, does not.
+    let overtaken = |times: usize, first: &[serde_json::Value], reply: &[&str]| {
+        let mut records = first.to_vec();
+        let mut replies: Vec<String> = reply.iter().map(|&r| r.to_owned()).collect();
+        for _ in 0..times {
+            records.extend([
+                owner("revoked"),
+                of_served.clone(),
+                owner("policy_reloaded"),
+            ]);
+            replies.push(served.to_owned());
+        }
+        judge(&replies, &records, replies.len()).0
+    };
+    let end = overtaken(race::OVERTAKEN, &[], &[]);
+    assert!(matches!(end, race::End::Fail(_)), "PC11: {end:?}");
+    let end = overtaken(race::OVERTAKEN - 1, &[], &[]);
+    assert!(
+        matches!(end, race::End::NotCaused(_)),
+        "PC11 fewer: {end:?}"
+    );
+    let end = overtaken(race::OVERTAKEN, &suppressed, &[denied]);
+    assert_eq!(end, race::End::Pass, "PC11 with one suppressed");
+    // PC09: fewer replies than records, and more.
+    failed(&replies[..2], &good, 2, "PC09 fewer");
+    let mut more = replies.clone();
+    more.push(unknown.to_owned());
+    failed(&more, &good, 2, "PC09 more");
+    // PC10: a suppressed record whose reason is not the authorizing one.
+    let other = call("allow", "revoked", "suppressed");
+    failed(&[denied.to_owned()], &[owner("revoked"), other], 1, "PC10");
+
+    // A row told "not caused" is written `not observed`, and only then.
+    let guard = rows("vx05_a_guard_told_not_caused", &[]);
+    assert_eq!(guard.ending(true, true), "fail");
+    guard.declare_not_caused();
+    assert_eq!(guard.ending(true, true), "not observed");
+    assert_eq!(guard.ending(false, true), "fail");
+    assert_eq!(guard.ending(true, false), "fail");
+    assert_eq!(row.ending(false, true), "pass");
+}
+
+/// The trace checker on made-up traces (spec 013, `contracts/network-trace.md` §7).
+#[test]
+fn vx04_the_trace_checker_finds_what_it_must() {
+    let _rows = rows("vx04_the_trace_checker_finds_what_it_must", &["VX04"]);
+    let exec = |number: u32, words: &str| {
+        format!("{number}  execve(\"/x/sammy\", [\"/x/sammy\"{words}], 0x7f /* 9 vars */) = 0\n")
+    };
+    let end = |number: u32| format!("{number}  +++ exited with 0 +++\n");
+    // The suite's listener: the control.
+    let listener = concat!(
+        "100  execve(\"/x/suite\", [\"/x/suite\"], 0x7f /* 9 vars */) = 0\n",
+        "100  socket(AF_INET, SOCK_STREAM|SOCK_CLOEXEC, IPPROTO_IP) = 3\n",
+        "100  bind(3, {sa_family=AF_INET, sin_port=htons(0), ",
+        "sin_addr=inet_addr(\"127.0.0.1\")}, 16) = 0\n",
+        "100  +++ exited with 0 +++\n",
+    );
+    // The five commands that must be seen.
+    let commands = [
+        ", \"serve\", \"--store\"",
+        ", \"serve\", \"--apple-mail\"",
+        ", \"serve\", \"--outlook\"",
+        ", \"bridge\"",
+        ", \"owner\"",
+    ];
+    let coverage: String = (201..)
+        .zip(commands)
+        .map(|(n, words)| exec(n, words) + &end(n))
+        .collect();
+    let base = format!("{listener}{coverage}");
+    let program = Path::new("/x/sammy");
+    let judge = |lines: &str| trace::check(&format!("{base}{lines}"), program);
+    let keys = |report: &trace::Report| -> Vec<(&'static str, u32)> {
+        report.findings.iter().map(|f| (f.key, f.number)).collect()
+    };
+    let serve = |body: &str| format!("{}{body}{}", exec(5, ", \"serve\""), end(5));
+    let found = |case: &str, lines: &str, expected: &[(&'static str, u32)]| {
+        let report = judge(lines);
+        assert_eq!(keys(&report), expected, "{case}: {report:?}");
+        assert_eq!(report.passes(), expected.is_empty(), "{case}: {report:?}");
+    };
+
+    let unix = concat!(
+        "5  socket(AF_UNIX, SOCK_STREAM|SOCK_CLOEXEC, 0) = 3\n",
+        "5  bind(3, {sa_family=AF_UNIX, sun_path=\"/tmp/s\"}, 14) = 0\n",
+        "5  listen(3, 128) = 0\n",
+        "5  accept4(3, {sa_family=AF_UNIX}, [110 => 2], SOCK_CLOEXEC) = 4\n",
+    );
+    found("TC01", &serve(unix), &[]);
+    let inet = "5  socket(AF_INET, SOCK_STREAM|SOCK_CLOEXEC, IPPROTO_IP) = 3\n";
+    found("TC02", &serve(inet), &[("F1", 5)]);
+    let refused = "5  socket(AF_INET, SOCK_STREAM, IPPROTO_IP) = -1 EACCES (Permission denied)\n";
+    found("TC03", &serve(refused), &[("F1", 5)]);
+    let both = concat!(
+        "5  socket(AF_INET6, SOCK_DGRAM, IPPROTO_IP) = 3\n",
+        "5  socket(AF_NETLINK, SOCK_RAW, NETLINK_ROUTE) = 4\n",
+    );
+    found("TC04", &serve(both), &[("F1", 5), ("F1", 5)]);
+    let connect = concat!(
+        "5  connect(3, {sa_family=AF_INET, sin_port=htons(443), ",
+        "sin_addr=inet_addr(\"203.0.113.1\")}, 16) = 0\n",
+    );
+    found("TC05", &serve(connect), &[("F2", 5)]);
+    // TC06: a thread of a judged process; also when its line comes before the clone returns.
+    let flags = "{flags=CLONE_VM|CLONE_THREAD, exit_signal=0}";
+    let thread = format!(
+        "5  clone3({flags} => {{parent_tid=[7]}}, 88) = 7\n\
+         7  socket(AF_INET, SOCK_STREAM, IPPROTO_IP) = 3\n{}",
+        end(7)
+    );
+    found("TC06", &serve(&thread), &[("F1", 7)]);
+    let early = format!(
+        "5  clone3({flags} <unfinished ...>\n\
+         7  socket(AF_INET, SOCK_STREAM, IPPROTO_IP) = 3\n\
+         5  <... clone3 resumed> => {{parent_tid=[7]}}, 88) = 7\n{}",
+        end(7)
+    );
+    found("TC06 early", &serve(&early), &[("F1", 7)]);
+    // TC07: a split call, with another number's line between.
+    for (family, expected) in [("AF_INET", &[("F1", 5)][..]), ("AF_UNIX", &[])] {
+        let split = format!(
+            "5  socket({family}, SOCK_STREAM <unfinished ...>\n\
+             100  --- SIGCHLD {{si_signo=SIGCHLD}} ---\n\
+             5  <... socket resumed>, IPPROTO_IP) = 3\n"
+        );
+        found("TC07", &serve(&split), expected);
+    }
+    // TC08: the number is used again, by the suite.
+    let suite = "100  execve(\"/x/suite\", [\"/x/suite\"], 0x7f /* 9 vars */) = 0\n";
+    let reused = format!(
+        "{}{suite}100  clone(child_stack=NULL, flags=CLONE_VFORK|SIGCHLD) = 5\n\
+         5  socket(AF_INET, SOCK_STREAM, IPPROTO_IP) = 3\n{}",
+        serve(""),
+        end(5)
+    );
+    found("TC08", &reused, &[]);
+    // TC09: a truncated word is not the word.
+    let truncated = base.replace("\"--apple-mail\"", "\"--apple-mai\"...");
+    let report = trace::check(&truncated, program);
+    assert_eq!(report.uncovered, ["serve --apple-mail"], "TC09: {report:?}");
+    assert!(!report.passes());
+    let again = "5  execve(\"/bin/true\", [\"true\"], 0x7f /* 9 vars */) = -1 ENOENT (no)\n";
+    let spawned = format!("{again}5  vfork() = 9\n{}", end(9));
+    found(
+        "TC10 exec, vfork",
+        &serve(&spawned),
+        &[("F4", 5), ("F5", 5)],
+    );
+    let forked = format!(
+        "5  clone(child_stack=NULL, flags=CLONE_CHILD_SETTID|SIGCHLD) = 9\n{}",
+        end(9)
+    );
+    found("TC10 clone", &serve(&forked), &[("F5", 5)]);
+    let ring = "5  io_uring_setup(8, {flags=0}) = 3\n";
+    found("TC11", &serve(ring), &[("F3", 5)]);
+    // TC12: judged from the second execve; the shell's socket is not.
+    let shell = format!(
+        "6  execve(\"/bin/sh\", [\"/bin/sh\", \"-c\"], 0x7f /* 9 vars */) = 0\n\
+         6  socket(AF_INET, SOCK_STREAM, IPPROTO_IP) = 3\n\
+         {}6  socket(AF_INET, SOCK_STREAM, IPPROTO_IP) = 4\n{}",
+        exec(6, ", \"serve\""),
+        end(6)
+    );
+    found("TC12", &shell, &[("F1", 6)]);
+    let report = trace::check(&coverage, program);
+    assert!(
+        report.control.is_empty() && !report.passes(),
+        "TC13: {report:?}"
+    );
+    found("TC14 line", &serve("5  what is this\n"), &[("F7", 5)]);
+    found("TC14 end", &exec(5, ", \"serve\""), &[("F8", 5)]);
+    let bare = format!(
+        "{}5  socket(AF_UNIX, SOCK_STREAM, 0) = 3\n{}",
+        exec(5, ""),
+        end(5)
+    );
+    found("TC15", &bare, &[("F6", 5)]);
+    // TC17: the tracer's line for a thread lost as its process ends, and the same line where the
+    // number goes on.
+    let lost = "5  ???( <unfinished ...>\n";
+    found("TC17 at exit", &serve(lost), &[]);
+    assert_eq!(judge(&serve(lost)).lost_at_exit, 1);
+    let goes_on = format!("{lost}5  listen(3, 128) = 0\n");
+    found("TC17 elsewhere", &serve(&goes_on), &[("F7", 5)]);
+    // TC18: a call lost by one thread while another goes on to call; and one begun before it.
+    let two = |after: &str| {
+        serve(&format!(
+            "5  clone3({flags} => {{parent_tid=[7]}}, 88) = 7\n\
+             5  accept4(3, NULL <unfinished ...>\n\
+             7  ???( <unfinished ...>\n{}{after}",
+            end(7)
+        ))
+    };
+    let resumed = "5  <... accept4 resumed>, NULL, SOCK_CLOEXEC) = ?\n";
+    found("TC18 ending", &two(resumed), &[]);
+    let goes_on = format!("{resumed}5  listen(3, 128) = 0\n");
+    found("TC18 going on", &two(&goes_on), &[("F7", 7)]);
+    // TC19: a thread whose birth was never seen, because its parent's clone did not return.
+    let unborn = format!(
+        "5  clone3({flags} <unfinished ...>\n\
+         7  socket(AF_INET, SOCK_STREAM, IPPROTO_IP) = 3\n{}",
+        end(7)
+    );
+    found("TC19", &serve(&unborn), &[("F1", 7)]);
+    // TC20: the program started another way; what cannot be told apart from it.
+    let network = "5  socket(AF_INET, SOCK_STREAM, IPPROTO_IP) = 3\n";
+    for start in [
+        "5  execveat(AT_FDCWD, \"/x/sammy\", [\"sammy\", \"serve\"], 0x7f /* 9 vars */, 0) = 0\n",
+        "5  execve(\"/x/sammy\", NULL, NULL) = 0\n",
+    ] {
+        let report = judge(&format!("{start}{network}{}", end(5)));
+        assert!(keys(&report).contains(&("F1", 5)), "TC20: {report:?}");
+    }
+    let descriptor = format!(
+        "5  execveat(3, \"\", [\"x\"], 0x7f /* 9 vars */, AT_EMPTY_PATH) = 0\n{}",
+        end(5)
+    );
+    found("TC20 descriptor", &descriptor, &[("F7", 5)]);
+    let halves = format!("5  <... execve resumed>) = 0\n{}", end(5));
+    found("TC20 resumed", &halves, &[("F7", 5)]);
+    // TC21: a failed start judges nobody; a trace cut before the traced command ended fails.
+    let failed = format!(
+        "{suite}100  clone(child_stack=NULL, flags=CLONE_VFORK|SIGCHLD) = 5\n\
+         5  execve(\"/x/sammy\", [\"/x/sammy\"], 0x7f /* 9 vars */) = -1 ENOENT (no)\n\
+         5  socket(AF_INET, SOCK_STREAM, IPPROTO_IP) = 3\n{}",
+        end(5)
+    );
+    found("TC21 failed start", &failed, &[]);
+    let cut = base.replacen(&end(100), "", 1);
+    let report = trace::check(&cut, program);
+    assert!(
+        report.findings.is_empty() && !report.whole && !report.passes(),
+        "TC21 cut: {report:?}"
+    );
+    for (case, lines) in [("empty", ""), ("nobody judged", listener)] {
+        let report = trace::check(lines, program);
+        assert!(!report.passes(), "TC16 {case}: {report:?}");
+        assert_eq!(report.judged, 0, "TC16 {case}");
+    }
 }
 
 // ---------------------------------------------------------------------------------------
@@ -279,6 +618,187 @@ fn vc04_no_unsafe_code_in_the_product_sources() {
             .lines()
             .any(|line| line == "unsafe_code = \"forbid\"")
     );
+}
+
+/// The words, the punctuation and the literals of a source text without its comments, a literal
+/// being one token that begins with its quote.
+fn code_tokens(source: &str) -> Vec<String> {
+    let chars: Vec<char> = without_comments(source).chars().collect();
+    let at = |i: usize| chars.get(i).copied().unwrap_or('\0');
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    let (mut tokens, mut i) = (Vec::new(), 0);
+    while i < chars.len() {
+        let start = i;
+        let hashes = (i + 1..).take_while(|&k| at(k) == '#').count();
+        if at(i) == 'r'
+            && at(i + 1 + hashes) == '"'
+            && (i == 0 || !word(at(i - 1)) || at(i - 1) == 'b')
+        {
+            i += 2 + hashes;
+            while i < chars.len() && !(at(i) == '"' && (1..=hashes).all(|k| at(i + k) == '#')) {
+                i += 1;
+            }
+            i = (i + 1 + hashes).min(chars.len());
+            tokens.push(chars[start + 1 + hashes..i].iter().collect());
+        } else if at(i) == '"' || (at(i) == '\'' && (at(i + 1) == '\\' || at(i + 2) == '\'')) {
+            let quote = at(i);
+            i += 1;
+            while i < chars.len() && at(i) != quote {
+                i += if at(i) == '\\' { 2 } else { 1 };
+            }
+            i = (i + 1).min(chars.len());
+            tokens.push(chars[start..i].iter().collect());
+        } else if word(at(i)) {
+            while word(at(i)) {
+                i += 1;
+            }
+            tokens.push(chars[start..i].iter().collect());
+        } else {
+            if !at(i).is_whitespace() {
+                tokens.push(at(i).to_string());
+            }
+            i += 1;
+        }
+    }
+    tokens
+}
+
+/// What in a source text could be a switch that a build or the environment turns: a condition
+/// on compilation that names anything but the target and `test`, and any reading of the
+/// environment but the program's arguments and the package version fixed at compile time.
+fn switches(source: &str) -> Vec<String> {
+    const CONDITIONS: [&str; 7] = ["test", "unix", "windows", "target_os", "any", "all", "not"];
+    let tokens = code_tokens(source);
+    let token = |i: usize| tokens.get(i).map_or("", String::as_str);
+    let mut found = Vec::new();
+    for i in 0..tokens.len() {
+        match token(i) {
+            name @ ("cfg" | "cfg_attr") => {
+                let open = if token(i + 1) == "!" { i + 2 } else { i + 1 };
+                if token(open) != "(" {
+                    continue;
+                }
+                let (mut depth, mut k) = (1, open + 1);
+                while k < tokens.len() && depth > 0 {
+                    let t = token(k);
+                    match t {
+                        "(" => depth += 1,
+                        ")" => depth -= 1,
+                        // What follows the condition of `cfg_attr` is an attribute.
+                        "," if depth == 1 && name == "cfg_attr" => break,
+                        _ => {
+                            let is_word = t.starts_with(|c: char| c.is_alphabetic() || c == '_');
+                            if is_word && !CONDITIONS.contains(&t) {
+                                found.push(format!("{name}({t})"));
+                            }
+                        }
+                    }
+                    k += 1;
+                }
+            }
+            "option_env" => found.push("option_env".to_owned()),
+            "env" if token(i + 1) == "!" => {
+                if token(i + 3) != "\"CARGO_PKG_VERSION\"" {
+                    found.push(format!("env!({})", token(i + 3)));
+                }
+            }
+            "env" => {
+                let of_std = i >= 3 && token(i - 3) == "std" && token(i - 2) == ":";
+                let a_path = token(i + 1) == ":" && token(i + 2) == ":";
+                let arguments = of_std && a_path && token(i + 3) == "args_os";
+                if (of_std || a_path) && !arguments {
+                    found.push(format!("env {}", token(i + 3)));
+                }
+            }
+            // `use std::{env, ...}`.
+            "std" if token(i + 3) == "{" => {
+                let mut depth = 1;
+                let mut k = i + 4;
+                while k < tokens.len() && depth > 0 {
+                    match token(k) {
+                        "{" => depth += 1,
+                        "}" => depth -= 1,
+                        "env" if depth == 1 => found.push("std::{env}".to_owned()),
+                        _ => {}
+                    }
+                    k += 1;
+                }
+            }
+            _ => {}
+        }
+    }
+    found
+}
+
+/// The lines of a manifest that declare a build feature, a build script or a profile.
+fn declarations(manifest: &str) -> Vec<&str> {
+    manifest
+        .lines()
+        .map(str::trim)
+        .filter(|line| {
+            line.starts_with("[features")
+                || line.starts_with("[profile")
+                || line
+                    .strip_prefix("build")
+                    .is_some_and(|rest| rest.trim_start().starts_with('='))
+        })
+        .collect()
+}
+
+/// The program is not given a lever (spec 013): nothing that a build or the environment could
+/// turn on to make it behave for a test.
+#[test]
+fn vc10_the_program_has_no_switch_a_build_or_the_environment_could_turn() {
+    let _rows = rows(
+        "vc10_the_program_has_no_switch_a_build_or_the_environment_could_turn",
+        &["VC10"],
+    );
+    // The checks themselves.
+    for caught in [
+        "#[cfg(feature = \"x\")] fn f() {}",
+        "if cfg!(debug_assertions) {}",
+        "#[cfg_attr(feature = \"x\", allow(dead_code))] fn f() {}",
+        "#[cfg(any(unix, feature = \"x\"))] fn f() {}",
+        "fn f() { std::env::var(\"X\") }",
+        "use std::env; fn f() { env::var_os(\"X\") }",
+        "use std::{env, fs};",
+        "const X: Option<&str> = option_env!(\"X\");",
+        "const X: &str = env!(\"HOME\");",
+    ] {
+        assert!(!switches(caught).is_empty(), "missed: {caught}");
+    }
+    for passed in [
+        "#[cfg(all(test, target_os = \"linux\"))] mod t {}",
+        "#[cfg_attr(not(unix), allow(dead_code))] fn f() { std::env::args_os() }",
+        "const V: &str = env!(\"CARGO_PKG_VERSION\"); // std::env::var",
+        "const S: &str = r#\"$env:X cfg(feature)\"#; let env = 1;",
+    ] {
+        assert_eq!(switches(passed), Vec::<String>::new(), "{passed}");
+    }
+    for caught in ["[features]", "[profile.release]", "build = \"build.rs\""] {
+        assert_eq!(declarations(caught), [caught]);
+    }
+    assert!(declarations("[build-dependencies]\nbuild_id = 1").is_empty());
+
+    let mut packages = vec![repository().to_path_buf()];
+    for entry in std::fs::read_dir(repository().join("crates")).expect("crates") {
+        packages.push(entry.expect("a crate").path());
+    }
+    assert_eq!(packages.len(), 5);
+    for package in packages {
+        let path = package.join("Cargo.toml");
+        let manifest = std::fs::read_to_string(&path).expect("a manifest");
+        assert_eq!(declarations(&manifest), Vec::<&str>::new(), "{path:?}");
+        assert!(
+            !package.join("build.rs").exists(),
+            "{package:?} has build.rs"
+        );
+    }
+    let sources = product_sources();
+    assert!(sources.len() > 20, "the sources were not found");
+    for (path, text) in sources {
+        assert_eq!(switches(&text), Vec::<String>::new(), "{path:?}");
+    }
 }
 
 /// The words and the punctuation of a source text without its comments.
@@ -634,15 +1154,20 @@ mod served {
 
     use serde_json::{Map, Value, json};
 
+    use super::readiness::audit;
     use super::readiness::canary::{self, Capture, Needle, Surface};
     use super::readiness::evidence::{self, Transcript, repository, rows};
     use super::readiness::expect;
+    use super::readiness::limit::{self, Scenario};
     use super::readiness::owner::{self, Owner};
-    use super::readiness::process::TempDir;
+    use super::readiness::process::{Process, TempDir};
+    use super::readiness::race::{self, hunt};
     use super::readiness::service::{
         Bridge, Config, Service, Start, Stopped, clean, fixture, listing, mode_of, run,
         serve_arguments,
     };
+    #[cfg(target_os = "linux")]
+    use super::readiness::trace;
     use super::readiness::wire::{self, Client, Reply, call, read, search};
 
     /// scenario-matrix.md §7: clients P, Q and N.
@@ -1387,10 +1912,12 @@ mod served {
             }
             seen.push(line);
         }
-        assert!(
-            seen.contains(&json!({"closed": {"id": "a-1", "why": "approval_timeout"}})),
-            "{seen:?}"
-        );
+        // The contract does not order a `closed` line and the answer to `list`: on one
+        // processor the answer can come first. The line must still come.
+        let closed = json!({"closed": {"id": "a-1", "why": "approval_timeout"}});
+        if !seen.contains(&closed) {
+            owner.until(|line| *line == closed);
+        }
         waiting.close();
         probe.close();
         extra.close();
@@ -1923,6 +2450,54 @@ mod served {
         service.stop(asked);
     }
 
+    /// The line of `race.tsv` and of the log for one hunt, then the hunt's end (§5.2).
+    #[track_caller]
+    fn judged_hunt(row: &evidence::Rows, id: &str, hunt: hunt::Hunt) -> Vec<Value> {
+        let c = hunt.counts;
+        let figures = format!(
+            "attempts={}\tsuppressed={}\tserved={}\trefused={}\tserved_after_revoked={}\t\
+             T_us={}\tseconds={:.1}\tstore={}:{}\tbodies={}",
+            c.attempts,
+            c.suppressed,
+            c.served,
+            c.refused,
+            c.served_after_revoked,
+            hunt.t.as_micros(),
+            hunt.seconds,
+            hunt.store.0,
+            hunt.store.1,
+            hunt.bodies
+        );
+        evidence::append("race.tsv", &format!("{id}\t{figures}\n"));
+        println!("{}: {}", id.to_lowercase(), figures.replace('\t', " "));
+        match hunt.end {
+            race::End::Pass => hunt.records,
+            race::End::Fail(why) => panic!("{id}: {why}"),
+            race::End::NotCaused(why) => row.not_caused(&why),
+        }
+    }
+
+    #[test]
+    fn vr10_a_revocation_during_a_search_suppresses_its_result() {
+        let row = rows(
+            "vr10_a_revocation_during_a_search_suppresses_its_result",
+            &["VR10"],
+        );
+        judged_hunt(&row, "VR10", hunt::run(hunt::Kind::Search));
+    }
+
+    #[test]
+    fn vr11_a_revocation_during_an_approved_read_suppresses_its_result() {
+        let row = rows(
+            "vr11_a_revocation_during_an_approved_read_suppresses_its_result",
+            &["VR11"],
+        );
+        let records = judged_hunt(&row, "VR11", hunt::run(hunt::Kind::Read));
+        for record in of_event(&records, "approval_answered") {
+            assert_eq!(record["reason"], "approved", "{record}");
+        }
+    }
+
     // ----- The audit file (VL) ----------------------------------------------------------
 
     /// Calls of every kind, some with no record. `stop` holds the file to AUD §3 to §6
@@ -2051,6 +2626,167 @@ mod served {
         assert_eq!(ended.stderr, ["sammy: audit file not restricted"]);
         assert_eq!(listing(directory.path()), ["a"]);
         assert!(std::fs::read(&audit).expect("the file").is_empty());
+    }
+
+    // ----- A record that cannot be written, caused from outside (VL11 to VL13) -----------
+
+    /// A `denied` reply that holds none of the synthetic text.
+    #[track_caller]
+    fn denied_and_empty(reply: &Reply) {
+        reply.refused_with(expect::denied());
+        let line = reply.line.to_ascii_lowercase();
+        for seeded in canary::all_seeded() {
+            assert!(!line.contains(&seeded.to_ascii_lowercase()), "{line}");
+        }
+    }
+
+    /// What every run under a limit must show: status 0, nothing on standard output, the
+    /// diagnostic once, the provider's count, only the audit file left, the documents unchanged,
+    /// and exactly the records before the one that failed, each whole (AUD §2 "Failure").
+    #[track_caller]
+    fn failed_once(run: &limit::Run, scenario: Scenario, k: usize, count: usize) {
+        let stopped = &run.stopped;
+        assert_eq!(stopped.status(), 0, "{:?}", stopped.diagnostics);
+        assert_eq!(stopped.stdout(), [] as [String; 0]);
+        let failed = stopped
+            .diagnostics
+            .iter()
+            .filter(|line| *line == limit::AUDIT_FAILED)
+            .count();
+        assert_eq!(failed, 1, "{:?}", stopped.diagnostics);
+        assert_eq!(
+            stopped.diagnostics.last().map(String::as_str),
+            Some(format!("sammy: stopped provider_calls={count}").as_str()),
+            "placement {k}: {:?}",
+            stopped.diagnostics
+        );
+        assert_eq!(listing(stopped.directory.path()), ["a"]);
+        stopped.inputs_unchanged();
+        let records = audit::check(&stopped.audit, Config::Can.rules())
+            .unwrap_or_else(|why| panic!("placement {k}: {why}"));
+        let events: Vec<&str> = records
+            .iter()
+            .map(|r| r["event"].as_str().expect("an event"))
+            .collect();
+        assert_eq!(events, scenario.events()[..k - 1], "placement {k}");
+    }
+
+    #[test]
+    fn vl11_a_call_whose_record_cannot_be_written_is_denied_and_so_is_every_later_call() {
+        let row = rows(
+            "vl11_a_call_whose_record_cannot_be_written_is_denied_and_so_is_every_later_call",
+            &["VL11"],
+        );
+        let lengths = limit::measure(Scenario::Searches);
+        // Record 3 is the second search's `call`.
+        let run = limit::run("VL11", Scenario::Searches, &lengths, 3)
+            .unwrap_or_else(|why| row.not_caused(&why));
+        let replies = &run.observed.replies;
+        assert_eq!(replies[0].ids(), expect::CANARY_THREE);
+        for reply in &replies[1..] {
+            denied_and_empty(reply);
+        }
+        assert_eq!(replies.len(), 4);
+        failed_once(&run, Scenario::Searches, 3, 2);
+    }
+
+    #[test]
+    fn vl12_no_record_of_an_approved_read_can_fail_and_still_release_it() {
+        let row = rows(
+            "vl12_no_record_of_an_approved_read_can_fail_and_still_release_it",
+            &["VL12"],
+        );
+        let lengths = limit::measure(Scenario::Approved);
+        let ok = json!({"ok": "approve", "id": "a-1"});
+        // 2 owner_attached, 4 approval_requested, 5 approval_answered, 6 the read's call,
+        // 7 the second search's call, 8 service_stopped; with the provider's count of each.
+        for (k, count) in [(2, 0), (4, 1), (5, 1), (6, 2), (7, 3), (8, 3)] {
+            let run = limit::run("VL12", Scenario::Approved, &lengths, k)
+                .unwrap_or_else(|why| row.not_caused(&why));
+            let observed = &run.observed;
+            let [search, read, again] = &observed.replies[..] else {
+                panic!("placement {k}: {} replies", observed.replies.len());
+            };
+            assert!(
+                !observed.pending_unexpected,
+                "placement {k}: the owner was asked"
+            );
+            if k == 2 {
+                denied_and_empty(search);
+            } else {
+                assert_eq!(search.ids(), expect::CANARY_THREE, "placement {k}");
+            }
+            if k < 7 {
+                denied_and_empty(read);
+            } else {
+                read_released(read, "readiness", "rc-p-01");
+            }
+            if k < 8 {
+                denied_and_empty(again);
+            } else {
+                assert_eq!(again.ids(), expect::CANARY_THREE);
+            }
+            if k >= 6 {
+                // The answer and the `closed` line, in whichever order.
+                assert!(
+                    observed
+                        .owner
+                        .iter()
+                        .any(|line| serde_json::from_str::<Value>(line).ok() == Some(ok.clone())),
+                    "placement {k}: {:?}",
+                    observed.owner
+                );
+            }
+            failed_once(&run, Scenario::Approved, k, count);
+        }
+    }
+
+    #[test]
+    fn vl13_a_service_whose_start_cannot_be_recorded_serves_nothing() {
+        let row = rows(
+            "vl13_a_service_whose_start_cannot_be_recorded_serves_nothing",
+            &["VL13"],
+        );
+        let unit = limit::unit().unwrap_or_else(|why| row.not_caused(&why));
+        for control in [true, false] {
+            // Record 1 is the first: nothing stands before it.
+            let placement = limit::placement(unit, &[], 1);
+            let directory = limit::filled_directory(placement.filler);
+            let audit = directory.path().join("a");
+            let filler = std::fs::read(&audit).expect("the filler");
+            let arguments = serve_arguments(
+                Config::Can,
+                &Config::Can.policy(),
+                directory.path(),
+                60,
+                control,
+            );
+            let process = Process::start_limited(placement.units, directory.path(), &arguments);
+            let ended = process.finish_or_signal().unwrap_or_else(|signal| {
+                row.not_caused(&format!(
+                    "the service was ended by signal {signal}: SIGXFSZ was not ignored"
+                ))
+            });
+            evidence::append(
+                "faults.tsv",
+                &format!(
+                    "VL13\tSB\t1\tunit={unit}\tlimit={}\tcount=-\towner=-\n",
+                    placement.limit
+                ),
+            );
+            println!("VL13 control={control} status={}", ended.status);
+            if let Some(why) = limit::why_not_caused(None, &audit, &ended.stderr, placement.limit) {
+                row.not_caused(&format!("{why}: {ended:?}"));
+            }
+            assert!(
+                !ended.stderr.iter().any(|line| line == "sammy: serving"),
+                "{ended:?}"
+            );
+            assert_eq!(ended.status, 73, "{ended:?}");
+            assert_eq!(ended.stdout, [] as [String; 0]);
+            assert_eq!(listing(directory.path()), ["a"], "control={control}");
+            assert_eq!(std::fs::read(&audit).expect("the audit file"), filler);
+        }
     }
 
     // ----- A shared client identity (VI) ------------------------------------------------
@@ -3310,6 +4046,32 @@ mod served {
                 assert!(size > 0, "{name} is missing or empty");
             }
         }
+    }
+
+    // ----- The system-call trace of a whole run (VC11) ----------------------------------
+
+    /// VC11: the trace of a run of this suite, made by `strace` as
+    /// `specs/013-independent-safety-checks/contracts/network-trace.md` §1 says, in
+    /// `SAMMY_READINESS_TRACE`. No process of the program may open a socket that is not local;
+    /// the suite's own TCP listener (VC09) is the control. It has no input in an ordinary run.
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "needs the trace of a whole run: the trace job and the entry command run it by name"]
+    fn vc11_no_process_of_the_program_opens_a_socket_that_is_not_local() {
+        let _rows = rows(
+            "vc11_no_process_of_the_program_opens_a_socket_that_is_not_local",
+            &["VC11"],
+        );
+        let path = std::env::var_os("SAMMY_READINESS_TRACE")
+            .expect("no trace given: set SAMMY_READINESS_TRACE to the trace of a run of the suite");
+        let text = std::fs::read(&path).expect("the trace can be read");
+        let program =
+            std::fs::canonicalize(env!("CARGO_BIN_EXE_sammy")).expect("the program under test");
+        let report = trace::check(&String::from_utf8_lossy(&text), &program);
+        let summary = report.summary();
+        print!("{summary}");
+        evidence::append("trace.txt", &summary);
+        assert!(report.passes(), "{:?}", report.failures());
     }
 
     // ----- What a running service holds open (VC09) -------------------------------------

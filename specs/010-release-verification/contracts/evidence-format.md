@@ -18,6 +18,8 @@ dependencies are fetched, no account, no key, no model and no mail application.
 | 2 | the captures of §2 | | `environment.txt` |
 | 3 | `CARGO_TARGET_DIR=$B cargo build --release --locked` | I (VC01) | `build.txt` |
 | 4 | `CARGO_TARGET_DIR=$B SAMMY_READINESS_OUT=<evidence> cargo test --release --locked --test release_claims` | I | `independent.txt`; and, written by the suite: `transcript.txt`, `leak-scan.txt`, `rows.tsv` |
+| 4t | *Added by spec 013.* after step 3 succeeded, on Linux with `strace` installed: the traced run of [network-trace.md](../../013-independent-safety-checks/contracts/network-trace.md) §1 with `CARGO_TARGET_DIR=$B`, `SAMMY_READINESS_OUT=<evidence>/traced` and `-o <evidence>/trace-raw.txt`; otherwise `skipped: strace not installed` or `skipped: not Linux` | I (VC11's input) | `traced.txt`; `trace-raw.txt`; `traced/` |
+| 4u | *Added by spec 013.* if 4t ran: `SAMMY_READINESS_TRACE=<evidence>/trace-raw.txt SAMMY_READINESS_OUT=<evidence> cargo test --release --locked --test release_claims -- --ignored vc11_`, failing unless exactly one test ran and passed; otherwise `skipped` with 4t's reason | I (VC11) | `trace-check.txt`; `trace.txt`; a line of `rows.tsv` |
 | 5a | `cargo fmt --all -- --check` | R | `rerun.txt` |
 | 5b | `CARGO_TARGET_DIR=$B RUSTFLAGS="-D warnings" cargo clippy --all-targets --all-features --locked -- -D warnings` | R | `rerun.txt` |
 | 5c | `CARGO_TARGET_DIR=$B RUSTFLAGS="-D warnings" cargo test --all-features --locked` | R | `rerun.txt` |
@@ -59,6 +61,7 @@ One `key: value` per line, in this order. A command that cannot run gives `unava
 | `experiments_lock_sha256` | of `experiments/mcp/Cargo.lock` |
 | `packages` | every `name version` of `Cargo.lock`, sorted, joined with `, ` |
 | `sammy_version` | the workspace version in `Cargo.toml` |
+| `strace` | *Added by spec 013.* the first line of `strace -V`, or `unavailable` |
 
 A run whose `tree` is `dirty` may be used while developing. **The readiness record may cite only
 a run whose `tree` is `clean`**, and names its `commit`.
@@ -152,9 +155,17 @@ value. A line with `allowed` `no` and a count above 0 is a failure, and the suit
 failed on it.
 
 `rows.tsv`: `<row id>\t<test function>\t<outcome>`, written by each test as it ends, for the
-rows it covers. `outcome` is `pass` or `fail`. A row that is not selected on the platform is
+rows it covers. `outcome` is `pass` or `fail`; *amended by spec 013:* or, for VR10, VR11 and
+VL11 to VL13 only, `not observed` (the fault was not caused; the test failed). A row that is not selected on the platform is
 absent; the record takes `unsupported`, `skipped`, `not built` and `not observed` from the
 matrix, never from an absent line alone.
+
+*Added by spec 013.* More files: `faults.tsv` (one line per placement run of VL11 to VL13),
+`race.tsv` (one line per hunt of VR10, VR11), `traced.txt`, `trace-raw.txt`, `trace-check.txt`,
+`trace.txt` (VC11's summary) and the directory `traced/` (the traced run's own evidence, not
+cited). `counts.txt` gains the key `trace` (the judged processes and findings from `trace.txt`,
+or `skipped`). **`trace-raw.txt` is never committed and never attached to an issue**: it holds
+paths and argument words of the run, though no payload.
 
 ## 5. What is committed and what is not
 

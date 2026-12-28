@@ -27,3 +27,14 @@ limit 5 gives `rc-p-02`, `rc-p-01`, `rc-p-03`. The file stores the messages in a
 | `policy-search-only.json` | only the search rule |
 | `policy-send-allowed.json` | the send rule says allow |
 | `policy-work-bound.json` | the work inbox is bound too; the rules are unchanged |
+
+## Documents made at run time
+
+Rows VR10 and VR11 (spec 013) need a search and a read that take long enough to be raced. The suite
+writes two documents into each run's directory and **commits neither**; no file is added here.
+`big-store.json`: one account `personal` with `INBOX`, the alias `personal-inbox`, and as many
+identical messages `rc-big-00000`… as fit in 1,000,000 bytes, each with the subject
+`zq7hold ZQ7-HELD-SUBJ-7c1e`. `big-bodies.json`: one body, for the last of them, holding the line
+`ZQ7-HELD-BODY-7c1e` and a filler up to the same bound. The two `ZQ7-HELD-` strings are seeded
+strings like the others: a denied reply must hold neither. The full rule is
+[outside-faults.md](../../specs/013-independent-safety-checks/contracts/outside-faults.md) §3.

@@ -82,3 +82,38 @@ jobs:
       # they are compiled for Unix only; elsewhere the programs are checked to report unsupported.
       - run: cargo clippy --manifest-path experiments/remote/Cargo.toml --all-targets --all-features --locked -- -D warnings
       - run: cargo test --manifest-path experiments/remote/Cargo.toml --all-features --locked
+
+  # Spec 013 (#101): "makes no network connection" is watched, not only read from the sources.
+  # The whole release-claims suite runs under a system-call trace, and row VC11 fails on a socket
+  # of the program that is not Unix-domain. A tracer that cannot be installed or used fails the job.
+  trace:
+    name: Trace (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Linux x86_64, os: ubuntu-latest }
+          - { name: Linux aarch64, os: ubuntu-24.04-arm }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: command -v strace || { sudo apt-get update && sudo apt-get install -y --no-install-recommends strace; }
+      - run: strace -V
+      # Both are built here, so that the traced command compiles nothing.
+      - run: cargo build --release --locked
+      - run: cargo test --release --locked --test release_claims --no-run
+      # `?`: aarch64 has no `fork` or `vfork`, and a name the tracer does not know is an error.
+      - name: The release-claims suite under a system-call trace
+        run: >
+          strace -f -s 16 --seccomp-bpf -o "$RUNNER_TEMP/sammy-trace.txt"
+          -e "trace=socket,socketpair,connect,bind,listen,accept,accept4,io_uring_setup,execve,execveat,clone,clone3,?fork,?vfork"
+          cargo test --release --locked --test release_claims
+      - name: No process of the program opened a socket that is not local (row VC11)
+        env:
+          SAMMY_READINESS_TRACE: ${{ runner.temp }}/sammy-trace.txt
+        run: |
+          set -o pipefail
+          cargo test --release --locked --test release_claims -- --ignored --nocapture vc11_ | tee "$RUNNER_TEMP/vc11.txt"
+          grep -q '^test result: ok. 1 passed; 0 failed; 0 ignored' "$RUNNER_TEMP/vc11.txt"

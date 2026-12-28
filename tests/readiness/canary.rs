@@ -242,6 +242,10 @@ pub const CLIENT_VERSION: &str = "ZQ7-VERSION-71ab";
 pub const META_TOKEN: &str = "ZQ7-TOKEN-m8a1";
 pub const ARG_TOKEN: &str = "ZQ7-TOKEN-g2f4";
 
+// The generated documents of spec 013 (`contracts/outside-faults.md` §3).
+pub const HELD_SUBJECT: &str = "ZQ7-HELD-SUBJ-7c1e";
+pub const HELD_BODY: &str = "ZQ7-HELD-BODY-7c1e";
+
 /// Every seeded string, for the check that none is in the program's or the old fixtures' text.
 pub fn all_seeded() -> Vec<&'static str> {
     let mut all: Vec<&str> = WORK
@@ -268,6 +272,8 @@ pub fn all_seeded() -> Vec<&'static str> {
         CLIENT_VERSION,
         META_TOKEN,
         ARG_TOKEN,
+        HELD_SUBJECT,
+        HELD_BODY,
         "zq7needle",
     ]);
     all
