@@ -177,3 +177,19 @@ is being rewritten by pull request 121, which this branch does not contain. Unti
 brought together, this section is where this run is written down. Nothing was run on macOS,
 Windows or Linux aarch64, and no CI result of this commit is recorded yet.
 
+
+## 11. After main was merged in (specs 012 and 013 together)
+
+Pull request 121 (spec 013) was merged into `main` first, and `main` was then merged into this
+branch as commit `7424a18`. The entry command was run on that commit with a clean tree, on
+Linux x86_64, on 2026-12-28. It ended with status 0.
+
+| What | Observed |
+| --- | --- |
+| The release suite | 104 passed, 0 failed, 1 ignored (VC11, run by step 4u) |
+| Root tests | 62 test binaries, 820 passed, 0 failed, 2 ignored |
+| Row records | 197, none other than `pass` |
+| The system-call trace (VC11) | 286 `sammy` processes judged (173 bridge, 111 serve, 1 owner, 1 other), no finding: with the remote endpoint in the suite, every socket of the program is still a local one |
+
+The header of [readiness.md](readiness.md) still cites the run on `19f5689`, which did not
+contain this part.
