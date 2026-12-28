@@ -190,9 +190,13 @@ pub struct Connection(UnixStream);
 impl Connection {
     pub fn open(path: &Path) -> Self {
         let stream = UnixStream::connect(path).expect("the endpoint accepts");
-        stream
-            .set_read_timeout(Some(PATIENCE))
-            .expect("a guard against a hang");
+        // A guard against a hang. The service may already have answered `busy` and closed,
+        // and macOS then refuses to set a time limit on the socket (`Invalid argument`, seen
+        // in CI run 52407862592); a socket whose other end has gone cannot hang a read, so
+        // that one refusal is let pass.
+        if let Err(e) = stream.set_read_timeout(Some(PATIENCE)) {
+            assert_eq!(e.kind(), std::io::ErrorKind::InvalidInput, "a guard: {e}");
+        }
         Self(stream)
     }
 
