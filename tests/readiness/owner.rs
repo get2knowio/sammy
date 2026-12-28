@@ -100,6 +100,33 @@ impl Owner {
         Some(line)
     }
 
+    /// The next line if one arrives within `patience`: `None` if nothing did, `Some(None)` if
+    /// the service closed the connection.
+    pub fn line_within(&mut self, patience: Duration) -> Option<Option<String>> {
+        let set = |reader: &BufReader<UnixStream>, to| {
+            reader
+                .get_ref()
+                .set_read_timeout(Some(to))
+                .expect("a timeout")
+        };
+        set(&self.reader, patience);
+        // An empty buffer and a timeout: nothing was due. A line once begun is read whole.
+        let waited = std::io::BufRead::fill_buf(&mut self.reader).map(|b| b.len());
+        set(&self.reader, PATIENCE);
+        match waited {
+            Ok(_) => Some(self.next_line()),
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ) =>
+            {
+                None
+            }
+            Err(e) => panic!("the owner's endpoint: {e}"),
+        }
+    }
+
     pub fn next(&mut self) -> Value {
         let line = self.next_line().expect("the owner's connection is open");
         serde_json::from_str(&line).expect("the service sends JSON lines")

@@ -117,9 +117,34 @@ impl Process {
         S: AsRef<OsStr>,
     {
         let mut command = Command::new(SAMMY);
+        command.args(arguments).envs(environment.iter().copied());
+        Self::spawn(command)
+    }
+
+    /// The program behind a POSIX shell that ignores `SIGXFSZ` and limits the size of any file
+    /// it writes to `units` of the shell's unit, then **replaces itself** with the program: the
+    /// process held is `sammy`, with its streams, its status and kill-on-drop. Started in
+    /// `directory`.
+    #[cfg(unix)]
+    pub fn start_limited<I, S>(units: u64, directory: &Path, arguments: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<OsStr>,
+    {
+        let mut command = Command::new("/bin/sh");
         command
+            .arg("-c")
+            .arg(format!(
+                "trap \"\" XFSZ; ulimit -f {units}; exec \"$0\" \"$@\""
+            ))
+            .arg(SAMMY)
             .args(arguments)
-            .envs(environment.iter().copied())
+            .current_dir(directory);
+        Self::spawn(command)
+    }
+
+    fn spawn(mut command: Command) -> Self {
+        command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -169,15 +194,36 @@ impl Process {
 
     /// Waits for the process to end and collects what it left.
     pub fn wait(mut self) -> Ended {
+        let status = self.ended_status();
+        let status = status.code().expect("the process was not signalled");
+        self.ended(status)
+    }
+
+    /// Closes standard input, waits, and says whether a signal ended the process instead of its
+    /// own exit.
+    #[cfg(unix)]
+    pub fn finish_or_signal(mut self) -> Result<Ended, i32> {
+        use std::os::unix::process::ExitStatusExt;
+        self.close_input();
+        let status = self.ended_status();
+        match status.code() {
+            Some(code) => Ok(self.ended(code)),
+            None => Err(status.signal().expect("a signal ended it")),
+        }
+    }
+
+    fn ended_status(&mut self) -> std::process::ExitStatus {
         let started = Instant::now();
-        let status = loop {
+        loop {
             match self.child.try_wait().expect("the child can be asked") {
-                Some(status) => break status,
+                Some(status) => return status,
                 None if started.elapsed() < PATIENCE => sleep(Duration::from_millis(5)),
                 None => panic!("the process did not end"),
             }
-        };
-        let status = status.code().expect("the process was not signalled");
+        }
+    }
+
+    fn ended(&self, status: i32) -> Ended {
         let rest = |receiver: &Receiver<Vec<u8>>| {
             std::iter::from_fn(|| receiver.recv_timeout(PATIENCE).ok())
                 .map(text)

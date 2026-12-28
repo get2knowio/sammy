@@ -17,6 +17,7 @@ use super::evidence::{note, repository};
 use super::expect;
 use super::owner::Owner;
 use super::process::{Ended, Process, TempDir};
+use super::race;
 use super::wire::{self, CLIENT, Client, Reply};
 
 /// Only a guard against a hang.
@@ -33,6 +34,8 @@ pub enum Config {
     Am,
     /// Classic Outlook selected, for the profile `rc-profile`, with the example policy.
     Ol,
+    /// The policy of `Can` with the generated documents in the run's directory (spec 013).
+    Big,
 }
 
 pub fn fixture(name: &str) -> PathBuf {
@@ -43,17 +46,18 @@ impl Config {
     pub fn policy(self) -> PathBuf {
         match self {
             Self::Ref | Self::Am | Self::Ol => fixture("policy/example-owner-policy.json"),
-            Self::Can => fixture("readiness/policy.json"),
+            Self::Can | Self::Big => fixture("readiness/policy.json"),
             Self::CanSo => fixture("readiness/policy-search-only.json"),
             Self::CanSa => fixture("readiness/policy-send-allowed.json"),
             Self::CanWb => fixture("readiness/policy-work-bound.json"),
         }
     }
 
-    /// The store and the bodies, unless the source is a mail application.
+    /// The committed store and bodies, unless the source is a mail application or the documents
+    /// are generated in the run's directory.
     pub fn documents(self) -> Option<(PathBuf, PathBuf)> {
         let directory = match self {
-            Self::Am | Self::Ol => return None,
+            Self::Am | Self::Ol | Self::Big => return None,
             Self::Ref => "mail",
             _ => "readiness",
         };
@@ -93,6 +97,10 @@ pub fn serve_arguments(
     push("--endpoint", Some(&directory.join("s")));
     push("--policy", Some(policy));
     match config.documents() {
+        None if config == Config::Big => {
+            push("--store", Some(&directory.join(race::hunt::STORE)));
+            push("--bodies", Some(&directory.join(race::hunt::BODIES)));
+        }
         Some((store, bodies)) => {
             push("--store", Some(&store));
             push("--bodies", Some(&bodies));
@@ -158,6 +166,9 @@ pub struct Start {
     pub wait_s: u32,
     pub control: bool,
     pub environment: Vec<(String, String)>,
+    /// Units of the shell's `ulimit -f` under which to start the service (spec 013), with
+    /// `SIGXFSZ` ignored. The environment is not passed then.
+    pub limit: Option<u64>,
 }
 
 impl Default for Start {
@@ -167,6 +178,7 @@ impl Default for Start {
             wait_s: 60,
             control: true,
             environment: Vec::new(),
+            limit: None,
         }
     }
 }
@@ -243,6 +255,10 @@ impl Service {
         if let Some((store, bodies)) = config.documents() {
             inputs.extend([store, bodies]);
         }
+        if config == Config::Big {
+            inputs
+                .extend([race::hunt::STORE, race::hunt::BODIES].map(|n| directory.path().join(n)));
+        }
         let inputs = inputs
             .into_iter()
             .map(|path| {
@@ -263,7 +279,10 @@ impl Service {
             .iter()
             .map(|(k, v)| (k.as_str(), v.as_str()))
             .collect();
-        let process = Process::start(&arguments, &environment);
+        let process = match start.limit {
+            Some(units) => Process::start_limited(units, directory.path(), &arguments),
+            None => Process::start(&arguments, &environment),
+        };
         let mut service = Self {
             config,
             process,
@@ -428,11 +447,20 @@ impl Service {
 
     /// Stops the service in order and keeps everything it wrote, on every surface, with
     /// nothing checked: a scan then sees a leak that a check would have stopped at.
-    pub fn finish(mut self) -> Stopped {
+    pub fn finish(self) -> Stopped {
+        match self.finish_or_signal() {
+            Ok(stopped) => stopped,
+            Err(signal) => panic!("the service was ended by signal {signal}"),
+        }
+    }
+
+    /// As [`finish`](Self::finish), but a service that a signal ended is returned as that
+    /// signal's number.
+    pub fn finish_or_signal(mut self) -> Result<Stopped, i32> {
         let mut capture = self.capture.lock().expect("the capture").clone();
         capture_files(&mut capture, self.directory.path());
         let started = Instant::now();
-        let ended = self.process.finish();
+        let ended = self.process.finish_or_signal()?;
         note(&format!(
             "service ended after {:?}: {ended:?}",
             started.elapsed()
@@ -450,7 +478,7 @@ impl Service {
         for line in audit.split_inclusive(|&b| b == b'\n') {
             capture.push(Surface::S1, line);
         }
-        Stopped {
+        Ok(Stopped {
             capture,
             diagnostics: self.diagnostics,
             audit,
@@ -462,11 +490,28 @@ impl Service {
             inputs: self.inputs,
             calls: self.calls.load(Ordering::SeqCst),
             holds_work_text: self.holds_work_text,
-        }
+        })
     }
 }
 
 impl Stopped {
+    pub fn status(&self) -> i32 {
+        self.status
+    }
+
+    pub fn stdout(&self) -> &[String] {
+        &self.stdout
+    }
+
+    /// VM01: the policy, store and bodies files are as they were.
+    #[track_caller]
+    pub fn inputs_unchanged(&self) {
+        for (path, before) in &self.inputs {
+            let after = std::fs::read(path).expect("a fixture");
+            assert!(*before == after, "VM01: {path:?} changed");
+        }
+    }
+
     /// What every run must show: VA12 (the provider count), VL01 to VL03 (the audit file),
     /// VL07 (nothing on standard output), VM01 (the input files), VM03 (what is left in the
     /// directory) and, for the committed fixtures, VS06.
@@ -480,10 +525,7 @@ impl Stopped {
             "VA12: {:?}",
             self.diagnostics
         );
-        for (path, before) in &self.inputs {
-            let after = std::fs::read(path).expect("a fixture");
-            assert!(*before == after, "VM01: {path:?} changed");
-        }
+        self.inputs_unchanged();
         assert_eq!(listing(self.directory.path()), ["a"], "VM03");
         self.records = audit::check(&self.audit, self.config.rules()).expect("VL01, VL03");
         let recorded = self.records.iter().filter(|r| r["event"] == "call").count();

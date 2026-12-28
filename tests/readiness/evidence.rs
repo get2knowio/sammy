@@ -1,6 +1,7 @@
 //! The transcript (contracts/evidence-format.md §3), `rows.tsv` and `leak-scan.txt` (§4).
 //! Nothing is written unless `SAMMY_READINESS_OUT` names a directory.
 
+use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -66,28 +67,57 @@ fn fixtures_at_first() -> &'static BTreeMap<PathBuf, Vec<u8>> {
     FIRST.get_or_init(fixtures)
 }
 
-/// The rows one test covers. When the test ends it reports them, `pass` or `fail`, and
-/// checks that the fixtures are as they were before the first test began (VM04): the last
-/// test to end has then compared them after all the others.
+/// The rows one test covers. When the test ends it reports them, `pass` or `fail` (or, for a
+/// row that must first cause a fault and could not, `not observed`), and checks that the
+/// fixtures are as they were before the first test began (VM04): the last test to end has then
+/// compared them after all the others.
 pub struct Rows {
     ids: &'static [&'static str],
     test: &'static str,
+    /// Set by a fault-causing row that could not cause its fault.
+    not_caused: Cell<bool>,
 }
 
 pub fn rows(test: &'static str, ids: &'static [&'static str]) -> Rows {
     fixtures_at_first();
     note(&format!("test {test}"));
-    Rows { ids, test }
+    Rows {
+        ids,
+        test,
+        not_caused: Cell::new(false),
+    }
+}
+
+impl Rows {
+    /// Says that the test's fault was not caused. Only the rows that must first cause one (VR10,
+    /// VR11, VL11 to VL13) may use it, and the test must then fail.
+    pub fn declare_not_caused(&self) {
+        self.not_caused.set(true);
+    }
+
+    /// Ends the test with `not caused:`; its rows are recorded `not observed`.
+    #[track_caller]
+    #[cfg_attr(not(unix), allow(dead_code))]
+    pub fn not_caused(&self, why: &str) -> ! {
+        self.declare_not_caused();
+        panic!("not caused: {why}");
+    }
+
+    /// The word written for the rows. A test that declared the fault not caused and then passed
+    /// is a failure, never a pass.
+    pub fn ending(&self, panicking: bool, fixtures_unchanged: bool) -> &'static str {
+        match (fixtures_unchanged, panicking, self.not_caused.get()) {
+            (true, false, false) => "pass",
+            (true, true, true) => "not observed",
+            _ => "fail",
+        }
+    }
 }
 
 impl Drop for Rows {
     fn drop(&mut self) {
         let unchanged = *fixtures_at_first() == fixtures();
-        let outcome = if std::thread::panicking() || !unchanged {
-            "fail"
-        } else {
-            "pass"
-        };
+        let outcome = self.ending(std::thread::panicking(), unchanged);
         for id in self.ids {
             append("rows.tsv", &format!("{id}\t{}\t{outcome}\n", self.test));
         }
