@@ -422,8 +422,7 @@ service's lock file to the 16 packages it had; both are amended in place.
 - `libc` is the system's C interface, so the lock now names a package that declares networking
   calls. `cpufeatures` asks for it on some targets to find out what the processor can do. That
   Sammy's own sources call no networking function is still VC05; what the running programs
-  open is still VC09 and VC11, and the entry command's trace on the commit of this change is in
-  the pull request's description. Whether `sha2`'s processor-specific code contains `unsafe` was
+  open is still VC09 and VC11; the entry command's run on the commit of this change is in §18. Whether `sha2`'s processor-specific code contains `unsafe` was
   not looked at; none of the nine packages was audited.
 - The published vectors (`tests/sha256.rs`, CT12) pass against the package, unchanged.
 
@@ -432,3 +431,25 @@ registered keep working, a new one is refused, and a revoked one is stopped at o
 what part 1 built (§9); FR-018 and the edge case beside it said "no client MUST be accepted"
 for a file that cannot be read *or written*, and now say it for a file that cannot be read or
 is open to another account.
+
+## 18. The entry command on the commit of §17
+
+`sh docs/verification/readiness.sh` was run on commit `e44f32d` with a clean tree, on Linux
+x86_64, on 2026-12-29. It ended with status 0.
+
+| What | Observed |
+| --- | --- |
+| The release suite | 106 passed, 0 failed, 2 ignored (the two trace rows, run by their own steps) |
+| Root tests | 62 test binaries, 826 passed, 0 failed, 3 ignored |
+| `http/` tests | 16 test binaries, 58 passed, 0 failed |
+| `experiments/mcp` | 29 passed, 0 failed |
+| Row records | 200, none other than `pass` |
+| Trace of `sammy` (VC11) | 286 processes judged (173 bridge, 111 serve, 1 owner, 1 other), no finding |
+| Trace of the `http/` suite (VH05) | 306 processes judged (107 `sammy-http`, 149 bridge, 50 serve), no finding |
+
+So with `sha2` and `libc` in the lock, no traced `sammy` process opened a socket other than a
+local one, and `sammy-http` did nothing but listen on loopback and connect to the service's
+socket. This is one run on one machine. The header of [readiness.md](readiness.md) still cites
+the run on `19f5689`.
+
+Not run here: anything on macOS, Windows or Linux aarch64; CI on this commit.
