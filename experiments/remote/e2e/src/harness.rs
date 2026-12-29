@@ -414,6 +414,23 @@ impl Owner {
         assert_eq!(self.line()["closed"]["why"], "denied_by_owner");
     }
 
+    /// Denies `id`, whose caller may already have gone. The service looks for a departed caller
+    /// from time to time (spec 011), so it may close the request as `caller_gone` before the
+    /// denial arrives, and the denial is then answered `not_pending`. Both orders are right;
+    /// which one happens is a matter of timing (the second was first seen on macOS x86_64, CI
+    /// run 52431410393).
+    pub fn deny_or_gone(&mut self, id: &str) {
+        let first = self.tell(&format!("deny {id}"));
+        if first["ok"] == "deny" {
+            assert_eq!(self.line()["closed"]["why"], "denied_by_owner");
+            return;
+        }
+        assert_eq!(first["closed"]["id"], id, "{first}");
+        assert_eq!(first["closed"]["why"], "caller_gone", "{first}");
+        let answer = self.line();
+        assert_eq!(answer["error"], "not_pending", "{answer}");
+    }
+
     /// The service closes `id` because its caller has gone (spec 011): it is no longer listed,
     /// and `command` for it (`approve` or `deny`) is answered `not_pending`.
     pub fn caller_gone(&mut self, id: &str, command: &str) {
