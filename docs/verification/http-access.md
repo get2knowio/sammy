@@ -586,3 +586,21 @@ x86_64, on 2026-12-29. It ended with status 0.
 | Trace of the `http/` suite (VH05) | 306 processes judged (107 `sammy-http`), no finding |
 
 Not run here: anything on macOS, Windows or Linux aarch64; CI on this commit.
+
+## 22. Per platform, from CI on pull request 129 (token expiry)
+
+Run 52446268562 on `83f4119`:
+
+| Leg | The four workspaces summed |
+| --- | --- |
+| Linux x86_64 | 1037 passed, 0 failed, 3 ignored |
+| Linux aarch64 | 1037 passed, 0 failed, 3 ignored |
+| macOS x86_64 | 1035 passed, 0 failed, 1 ignored |
+| macOS aarch64 | 1035 passed, 0 failed, 1 ignored, on the leg's second attempt: the first was cancelled before any step ran |
+| Windows x86_64 | 696 passed, 0 failed, 1 ignored |
+| Windows aarch64 | 696 passed, 0 failed, 1 ignored |
+
+Both Trace jobs, the supply-chain check, the minimum-Rust checks, lint, CodeQL and dependency
+review passed. The logs were read for totals only; a passing test is covered by "0 failed" on
+its leg. On Windows the remote endpoint is unsupported, so the expiry tests that need it are
+not built there. Still not observed: a real clock change, a sleeping computer, a real agent.
