@@ -41,6 +41,20 @@ updates:
       cargo-minor-patch:
         update-types: [minor, patch]
 
+  # The HTTP program has its own workspace and lock file (spec 012).
+  - package-ecosystem: cargo
+    directory: /http
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+      semver-major-days: 14
+    commit-message:
+      prefix: "build(deps)"
+    groups:
+      cargo-minor-patch:
+        update-types: [minor, patch]
+
   - package-ecosystem: github-actions
     directory: /
     schedule:

@@ -15,6 +15,12 @@ pub(crate) struct Error {
     message: &'static str,
 }
 
+impl Error {
+    pub(crate) fn code(self) -> i32 {
+        self.code
+    }
+}
+
 /// E1.
 const UNKNOWN_TOOL: Error = Error {
     code: -32602,
@@ -36,7 +42,7 @@ pub(crate) const INVALID_REQUEST: Error = Error {
     message: "Invalid request",
 };
 /// E6.
-const UNSUPPORTED_VERSION: Error = Error {
+pub(crate) const UNSUPPORTED_VERSION: Error = Error {
     code: -32022,
     message: "Unsupported protocol version",
 };

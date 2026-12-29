@@ -6,6 +6,7 @@ mod support;
 
 use harness::matrix::{self, ProtocolRan, protocol_rows, run_protocol};
 use harness::{MARKER, default_request, five, ids, protocol_error, request, send, service};
+use sammy::mcp::{Finding, MAX_LINE_BYTES, preflight};
 use serde_json::{Value, json};
 
 /// Runs a row and checks what holds for every one: nothing entered the provider, the next
@@ -257,4 +258,149 @@ fn there_is_no_method_besides_the_three() {
         );
     }
     assert_eq!(service.provider().calls(), 0);
+}
+
+/// The finding a line is given, as contracts/http-surface.md §3 of spec 012 names them.
+fn finding(line: &[u8]) -> Finding {
+    preflight(line)
+}
+
+/// The refusal a finding holds: its code and the reply line.
+fn refused(line: &str) -> (i64, Value) {
+    match finding(line.as_bytes()) {
+        Finding::Refused { code, line } => (code, support::json(&line)),
+        other => panic!("not refused: {other:?}"),
+    }
+}
+
+/// `preflight` is the part of `handle_line` that asks no provider: for every protocol row it
+/// says what the server then does.
+#[test]
+fn preflight_agrees_with_the_server_on_every_protocol_row() {
+    for (label, lines) in protocol_rows() {
+        let service = service("example");
+        let server = harness::server(&service);
+        for line in lines {
+            let answered = server.handle_line(&harness::verified(), &line).line;
+            match (finding(&line), answered) {
+                (Finding::Unreadable | Finding::NoAnswer, None) => {}
+                (Finding::Refused { code, line }, Some(answered)) => {
+                    assert_eq!(line, answered, "{label}");
+                    assert_eq!(
+                        support::json(&line)["error"]["code"],
+                        json!(code),
+                        "{label}"
+                    );
+                }
+                (other, answered) => panic!("{label}: {other:?} {answered:?}"),
+            }
+        }
+        assert_eq!(service.provider().calls(), 0, "{label}");
+    }
+}
+
+#[test]
+fn preflight_gives_each_parity_row_its_finding() {
+    // P1.
+    let long = vec![b' '; MAX_LINE_BYTES + 1];
+    assert!(matches!(
+        finding(&long),
+        Finding::Refused { code: -32600, .. }
+    ));
+    // P2, and an empty line.
+    let deep = format!("{}{}", "[".repeat(200), "]".repeat(200));
+    for line in [
+        &b"not json"[..],
+        &[b'{', 0xff, b'}'],
+        b"{} {}",
+        deep.as_bytes(),
+        br#"{"jsonrpc":"2.0","id":1,"method":"tools/list","x":1e999}"#,
+        b"",
+    ] {
+        assert!(matches!(finding(line), Finding::Unreadable), "{line:?}");
+    }
+    // P3 to P7.
+    for line in [
+        "[]",
+        r#""text""#,
+        r#"{"id":1,"method":"tools/list"}"#,
+        r#"{"jsonrpc":"2.0","id":1}"#,
+        r#"{"jsonrpc":"2.0","id":null,"method":"tools/list"}"#,
+        r#"{"jsonrpc":"2.0","id":1.5,"method":"tools/list"}"#,
+        r#"{"jsonrpc":"2.0","id":1,"id":1,"method":"tools/list"}"#,
+    ] {
+        assert_eq!(refused(line).0, -32600, "{line}");
+    }
+    // P8 to P12.
+    let older = r#"{"jsonrpc":"2.0","id":8,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}"#;
+    assert_eq!(refused(older).0, -32022);
+    assert_eq!(
+        refused(r#"{"jsonrpc":"2.0","id":8,"method":"initialize"}"#).0,
+        -32602
+    );
+    assert_eq!(
+        refused(&request("9", "ping", r#"{}"#)).0,
+        -32601,
+        "ping is not served"
+    );
+    assert_eq!(
+        refused(r#"{"jsonrpc":"2.0","id":10,"method":"tools/list"}"#).0,
+        -32602
+    );
+    assert_eq!(
+        refused(r#"{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{}}"#).0,
+        -32602
+    );
+    let other = default_request("12").replace("2026-07-28", "2025-11-25");
+    let (code, line) = refused(&other);
+    assert_eq!(code, -32022);
+    assert_eq!(line["error"]["data"]["requested"], "2025-11-25");
+    // P13.
+    for line in [
+        r#"{"jsonrpc":"2.0","method":"notifications/cancelled"}"#,
+        r#"{"jsonrpc":"2.0","id":1,"result":{}}"#,
+    ] {
+        assert!(matches!(finding(line.as_bytes()), Finding::NoAnswer));
+    }
+}
+
+/// What passes names the id, the method and, for a call, the tool, and nothing is decided:
+/// a tool that does not exist and arguments that break the contract both pass.
+#[test]
+fn preflight_passes_what_the_service_decides() {
+    let Finding::Request { id, method, tool } = finding(default_request("5").as_bytes()) else {
+        panic!("not a request");
+    };
+    assert_eq!((id, method), (json!(5), "tools/call"));
+    assert_eq!(tool.as_deref(), Some("mail.search"));
+    for method in ["server/discover", "tools/list"] {
+        let line = request(r#""a""#, method, &harness::default_meta());
+        let Finding::Request {
+            id,
+            method: found,
+            tool,
+        } = finding(line.as_bytes())
+        else {
+            panic!("not a request: {method}");
+        };
+        assert_eq!((id, found, tool), (json!("a"), method, None));
+    }
+    let unknown = default_request("6").replace("mail.search", "mail.send");
+    assert!(matches!(
+        finding(unknown.as_bytes()),
+        Finding::Request { .. }
+    ));
+}
+
+/// What a finding prints holds nothing that was sent.
+#[test]
+fn a_finding_prints_nothing_of_the_request() {
+    let line = default_request(&format!(r#""{MARKER}""#)).replace("mail.search", MARKER);
+    let printed = format!("{:?}", finding(line.as_bytes()));
+    assert!(!printed.contains(MARKER), "{printed}");
+    let printed = format!(
+        "{:?}",
+        finding(format!(r#"{{"jsonrpc":"2.0","id":"{MARKER}","method":"x"}}"#).as_bytes())
+    );
+    assert!(!printed.contains(MARKER), "{printed}");
 }

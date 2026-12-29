@@ -38,7 +38,7 @@ RE01 to RE09 (remote-endpoint.md), CT01 to CT12 (clients-and-tokens.md), PR01 to
 | HL02 | slow headers, slow body, never-ending body, 16 KiB of headers, 1 MiB + 1 | `limits.rs` |
 | HD01 | the client closes during a wait: the request leaves the owner's list within 1 s; `caller_gone`, `abandoned`; a later `approve` is `not_pending`; count 0 | `departure.rs` |
 | HD02 | a half-close is a departure | `departure.rs` |
-| HD03 | bytes behind the request hide the departure: the request ends at the waiting time; documented | `departure.rs` |
+| HD03 | bytes behind the request do not hide the departure (*changed by the review of the second pull request: they did, and it was to be documented*); more than 64 KiB of them ends the request; a caller that stays is answered | `departure.rs` |
 | HR01 | `client revoke` during a wait: closed within 1 s; the next request 401 (SC-006) | `revocation.rs` |
 | HR02 | `revoke` (the policy) stops both paths | `revocation.rs` |
 | HO01 | default deny: no `remote` member, every call denied, `tools/list` empty, count 0 (SC-004) | `policy.rs` |

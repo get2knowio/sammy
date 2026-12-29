@@ -78,6 +78,15 @@ repeated as one constant in the checker and in the readiness record under C25.
 | `bridge` | `AF_UNIX` sockets | `AF_UNIX` |
 | `owner` | `AF_UNIX` sockets | `AF_UNIX` |
 | any other argument list (a usage error) | nothing | nothing |
+| `sammy-http`, another program, judged by its path (spec 012) | `AF_UNIX` stream; one `AF_INET` or `AF_INET6` stream | `AF_UNIX`; its own listen address in `bind`; a loopback peer in `accept`. A `connect` naming any family but `AF_UNIX` is a finding |
+
+*Added by spec 012.* The HTTP program's line is judged on a second trace, of the suite of `http/`
+(`check_http`, row VH05 of `specs/012-http-access/contracts/release-verification.md`), with its own
+coverage: a `sammy-http` started with `--listen` and `--service`, a `serve --store` and a
+`serve --http-endpoint`. The control is the same. `sendto` is not traced (§1): a datagram needs a
+socket that the line does not allow, and a stream socket of the network for which no `bind` named an
+address is itself a finding (F1). So is a `listen` after no `bind` that worked, because the system
+then listens on every address. Cases TC22 to TC26 of row VX04 check the line.
 
 A later opt-in listener (issue #102) changes a row of this table. It must change with row VC11
 of the scenario matrix, row VC05 and the sentence in `SECURITY.md`, in one commit, towards
@@ -94,7 +103,7 @@ For a judged number, each of these is a finding, **whether or not the call succe
 | F2 | `sa_family=` followed by anything but `AF_UNIX` in any traced call |
 | F3 | `io_uring_setup(` |
 | F4 | `execve(` or `execveat(` after the one that made it judged |
-| F5 | `fork(`, `vfork(`, or a `clone`/`clone3` whose flags do not include `CLONE_THREAD` |
+| F5 | `fork(`, `vfork(`, or a `clone`/`clone3` whose flags do not include `CLONE_THREAD`. *Changed 2026-12-29, by the review of the HTTP program*: a `clone3` whose flags the tracer could not read, never returned and followed by its number's end line, is a call lost at exit, as `???(` is (TC17, TC27); a number it may have started is judged as before (TC19) |
 | F6 | a socket created by a command whose row of §3 says "nothing" |
 | F7 | a line that is none of the shapes of §2, or a call left unfinished at the end of the trace |
 | F8 | no end line for the number |
@@ -222,6 +231,8 @@ is about them.
 | TC19 | a thread of a judged process whose `clone3` never returned creates an `AF_INET` socket | F1 |
 | TC20 | the program started by `execveat`, or with an unreadable argument list, creates an `AF_INET` socket; `execveat` of a descriptor; `<... execve resumed>` with no first half | F1, twice; F7; F7 |
 | TC21 | a failed `execve` of the program, then an `AF_INET` socket of that number; a trace without the end line of its first number | pass; fails by rule 5 |
+| TC22 to TC26 | *added by spec 012*: the `sammy-http` line, §3 | F1, F2 |
+| TC27 | *added 2026-12-29*: `clone3(0x…, 88 <unfinished ...>` before the end line of its number; the same with the process going on to call; the same returned, or with readable flags, or `clone`; a child of it with an `AF_INET` socket | pass, counted; F7; F5; F1 |
 
 ## 8. What the trace does not show
 

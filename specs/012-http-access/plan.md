@@ -335,7 +335,7 @@ Sammy's own test with the gate, and the gate's test fails with the gate step rem
 | D2 | A notification or a response (P13) gets 202 and no body | (b) the transport defines it |
 | D3 | An `id` that is not a string or an integer written plainly within ±(2⁶³−1) is refused over HTTP with `-32600` "Invalid request" and no `id`. Stdio serves `2.0` and 18446744073709551615. The SDK cannot return them unchanged (observed) | (a) narrower |
 | D4 | HTTP status codes exist: `-32601` → 404; `-32600`, `-32700`, `-32022`, an envelope `-32602` → 400; everything that reaches a tool → 200 | (b) |
-| D5 | Members of a result may be in a different order, and numbers that are whole may be written without a fraction | (b) serialization; values equal |
+| D5 | Members of a result may be in a different order | (b) serialization; values equal |
 | D6 | Refusals that only HTTP has: credential, `Origin`, `Host`, headers, limits | (b) |
 
 **Leaking (FR-070).** Every gate answer is a constant. The service's answers are what stdio
@@ -355,6 +355,8 @@ stdio, the 16 others are header cases the product's gate takes over (D6), one ve
 | Time to send the body | 5 s | the gate | 408 |
 | Header block | 16 KiB | hyper buffer bound | 431 |
 | Body | 1,048,576 bytes, as stdio | the gate, and the service again | 413 with stdio's "Invalid request" (P1) |
+| Time to take the answer | 5 s, as the service gives | `sammy-http` | the connection is closed |
+| Bytes behind a request that waits | 64 KiB, read only to see the end of input and thrown away | `sammy-http` | the connection is closed |
 | Requests per connection | 1 | `keep_alive(false)` | `Connection: close` |
 | Remote-endpoint connections at once | 32 | the service | `busy` → 503 |
 | Calls per client | 60 a minute | the service | `limit` → 429 |
@@ -367,8 +369,7 @@ policy denial uses (FR-044). Bounds that matter for safety are in the service, b
 program is not what the service trusts. None of them touches the 16 local places.
 
 **What is not noticed (FR-039)**: a caller that leaves after the last look; a departure hidden by
-an intermediary; and a caller that sends more bytes behind its request before leaving (observed,
-R-V4). Each ends at the service's waiting time, and the per-client bounds cap how many.
+an intermediary. Each ends at the service's waiting time, and the per-client bounds cap how many.
 
 ### 6. Release verification and claims (FR-052, FR-053, SC-009)
 

@@ -1,0 +1,23 @@
+# What the dependency check holds the root workspace to (spec 012; run by the "Supply chain"
+# job). http/ has its own file, with the longer licence list its tree needs.
+
+[graph]
+all-features = true
+
+[advisories]
+version = 2
+yanked = "deny"
+
+[licenses]
+version = 2
+allow = ["AGPL-3.0-only", "Apache-2.0", "MIT"]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+# Sammy's own crates depend on each other by path, without a version.
+allow-wildcard-paths = true
