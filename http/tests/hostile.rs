@@ -319,7 +319,20 @@ fn hh01_nothing_over_http_reaches_the_owners_commands() {
     assert_eq!(response.reply()["error"]["message"], "Unknown tool");
 
     assert_eq!(world.owner.waiting(), 1);
-    assert_eq!(world.owner.tell("client list"), clients);
+    // Every member but `last_used` is as it was: that one tells of the requests above, which
+    // carried the client's token and were accepted.
+    let (mut before, mut after) = (clients, world.owner.tell("client list"));
+    assert_eq!(before["clients"][0]["last_used"], "not since start");
+    assert_ne!(after["clients"][0]["last_used"], "not since start");
+    for list in [&mut before, &mut after] {
+        for client in list["clients"].as_array_mut().expect("clients") {
+            client
+                .as_object_mut()
+                .expect("a client")
+                .remove("last_used");
+        }
+    }
+    assert_eq!(after, before);
     world.owner.approve(&id);
     let reply = waiting.response().expect("an answer").reply();
     assert_eq!(reply["result"]["isError"], false);

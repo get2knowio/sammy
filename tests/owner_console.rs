@@ -614,8 +614,8 @@ fn oc13_what_the_owner_types() {
     assert_eq!(
         screen,
         format!(
-            "list\napprove <id>\ndeny <id>\nrevoke\nreload\nclient add <name>\nclient list\n\
-             client revoke <name>\nquit\nhelp\n{}",
+            "list\napprove <id>\ndeny <id>\nrevoke\nreload\nclient add <name> [expires=<days>]\n\
+             client list\nclient revoke <name>\nquit\nhelp\n{}",
             "not a command; type help\n".repeat(4)
         )
     );
@@ -854,9 +854,46 @@ fn ct_the_three_commands_are_typed() {
     );
     assert_eq!(ended, Ended::Finished);
     let (_, help, _) = typed(&["help", "quit"]);
-    for line in ["client add <name>", "client list", "client revoke <name>"] {
+    for line in [
+        "client add <name> [expires=<days>]",
+        "client list",
+        "client revoke <name>",
+    ] {
         assert!(help.lines().any(|l| l == line), "{help}");
     }
+}
+
+#[test]
+fn ct_an_expiry_is_typed_after_the_name() {
+    let (sent, shown, _) = typed(&[
+        "client add laptop-agent expires=1",
+        "client add other expires=3650",
+        "client add a expires=0",
+        "client add a expires=3651",
+        "client add a expires=",
+        "client add A expires=1",
+        "client add a expires=1 more",
+        "client add expires=1",
+        "quit",
+    ]);
+    assert_eq!(
+        sent,
+        "client add laptop-agent expires=1\nclient add other expires=3650\n"
+    );
+    assert_eq!(
+        shown,
+        "client refused: bad_expiry\nclient refused: bad_expiry\nclient refused: bad_expiry\n\
+         client refused: bad_name\nnot a command; type help\nclient refused: bad_name\n"
+    );
+}
+
+/// The closing of a request whose client's token expired is told in the owner's words.
+#[test]
+fn ct_an_expired_client_is_told_as_the_reason() {
+    assert_eq!(
+        shown(&[r#"{"closed":{"id":"a-1","why":"credential_expired"}}"#.to_owned()]),
+        "closed a-1: credential_expired\n"
+    );
 }
 
 #[test]
@@ -870,12 +907,25 @@ fn ct_their_replies_are_shown_and_the_token_once() {
     );
     assert_eq!(text.matches(&token).count(), 1);
     let listed = json!({ "ok": "clients", "clients": [
-        { "name": "a", "registered_at": "2026-12-24T10:00:00Z" },
-        { "name": "b", "registered_at": "2026-12-24T10:00:01Z" },
+        { "name": "a", "registered_at": "2026-12-24T10:00:00Z",
+          "expires_at": "never", "last_used": "not since start" },
+        { "name": "b", "registered_at": "2026-12-24T10:00:01Z",
+          "expires_at": "2027-01-23T10:00:01Z", "last_used": "2026-12-24T11:00:00Z" },
     ] });
     assert_eq!(
         shown(&[listed.to_string()]),
-        "a  registered 2026-12-24T10:00:00Z\nb  registered 2026-12-24T10:00:01Z\n"
+        "a  registered 2026-12-24T10:00:00Z  expires never  last used not since start\n\
+         b  registered 2026-12-24T10:00:01Z  expires 2027-01-23T10:00:01Z  \
+         last used 2026-12-24T11:00:00Z\n"
+    );
+    // Neither column takes a word the service does not say.
+    let odd = json!({ "ok": "clients", "clients": [
+        { "name": "a", "registered_at": "2026-12-24T10:00:00Z",
+          "expires_at": "not since start", "last_used": "never" },
+    ] });
+    assert_eq!(
+        shown(&[odd.to_string()]),
+        "a  registered 2026-12-24T10:00:00Z  expires (invalid)  last used (invalid)\n"
     );
     let none = json!({ "ok": "clients", "clients": [] });
     assert_eq!(shown(&[none.to_string()]), "no clients\n");
@@ -903,6 +953,7 @@ fn ct_each_refusal_word_is_shown() {
         "no_such_client",
         "http_off",
         "store_failed",
+        "bad_expiry",
     ] {
         assert_eq!(
             shown(&[json!({ "error": word }).to_string()]),

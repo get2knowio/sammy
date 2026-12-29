@@ -43,6 +43,11 @@ In memory only, never written: calls this minute, requests waiting, requests ask
   and `profile` per client; a schema-2 program reads schema 1 and writes schema 2 only after the
   owner uses a new command. "Last used" is not in this file: it would mean a write per request.
 
+**Schema 2** (issue #116): as schema 1, and a client may have `"expires_at":"YYYY-MM-DDTHH:MM:SSZ"`.
+Written while some client has one. In memory only, also: when the last request of a client was
+accepted, whether its token has been found expired, and when it ends on the clock that never goes
+back.
+
 ## 4. Token
 
 `sammy1-` followed by 64 lowercase hex digits (32 random bytes). 71 characters. The prefix lets
@@ -78,7 +83,7 @@ The core does not learn the client's name. The name travels beside the caller, i
 | --- | --- |
 | `caller` | `remote-<name>` for a remote call; `local-<n>`, `owner`, `service` unchanged |
 | `event` | new: `client_registered`, `client_revoked`, `credentials_refused`, `limit_reached` |
-| `reason` | new: `registered`, `client_revoked`, `unknown_credential`, `rate_limit`, `waiting_limit`, `connection_limit` |
+| `reason` | new: `registered`, `client_revoked`, `unknown_credential`, `rate_limit`, `waiting_limit`, `connection_limit`; `credential_expired` (issue #116) |
 | `count` | a fourteenth member, a number, present only on `credentials_refused` and `limit_reached` |
 
 A counted event is written when the first one of a minute happens and again at the end of that

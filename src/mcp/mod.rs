@@ -342,7 +342,7 @@ impl<'s, P: MailProvider, H: Host> Server<'s, P, H> {
             }
             (Method::List | Method::Call, _) => answer(reply::tool_list(
                 id,
-                schema::tools(&self.port.visible(caller)),
+                schema::tools(&self.port.visible(self.tag, caller)),
             )),
         }
     }

@@ -78,8 +78,8 @@ The owner's commands:
 | `deny a-N` | Refuse it |
 | `revoke` | Withdraw every permission at once; both tools disappear |
 | `reload` | Read the policy file again and install it |
-| `client add <name>` | Register a remote client and show its token, once |
-| `client list` | Show the remote clients |
+| `client add <name> [expires=<days>]` | Register a remote client and show its token, once; with `expires=` (1 to 3650) the token ends after that many days |
+| `client list` | Show the remote clients: when each was registered, when its token ends (or `never`), and when it was last used since the service started |
 | `client revoke <name>` | Take a client's token out of use and close its waiting requests |
 | `quit` | Leave; waiting requests are refused |
 
@@ -153,8 +153,15 @@ A remote caller is decided by the `remote` rules of the policy file and by no ot
 2. "Ask" keeps the owner in the decision for each read.
 3. "Allow" for `mail.read` there sends message bodies to whoever presents that client's token,
    with nobody asked and nothing shown at the device.
-4. A token does not expire.
+4. A token does not expire unless the owner asks when adding the client
+   (`client add <name> expires=<days>`). Without that, an "allow" rule goes on working, with
+   nobody there, for as long as the client is registered.
 5. Revoking the client is how to stop it.
+
+`last used` in `client list` is the time of the last request accepted with that token, whatever
+became of the request. It is kept in memory only: after a restart it says `not since start`,
+which does not mean the token was never used. Expiry goes by the system's clock; what a wrong
+clock does is in [SECURITY.md](SECURITY.md).
 
 | Limit | Value |
 | --- | --- |

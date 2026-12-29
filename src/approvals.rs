@@ -71,6 +71,8 @@ pub enum Closed {
     CallerGone,
     /// The caller's client was revoked (spec 012).
     ClientRevoked,
+    /// The caller's token expired (issue #116).
+    ClientExpired,
 }
 
 impl Closed {
@@ -84,6 +86,7 @@ impl Closed {
             Self::PolicyChanged => "policy_changed",
             Self::CallerGone => "caller_gone",
             Self::ClientRevoked => "client_revoked",
+            Self::ClientExpired => "credential_expired",
         }
     }
 }
@@ -305,8 +308,21 @@ impl Registry {
         clock: &dyn Clock,
         presence: &mut dyn Presence,
     ) -> Result<Grant, Closed> {
+        self.wait_while(id, clock, presence, &|| false)
+    }
+
+    /// As [`Registry::wait`], for a caller whose token can expire: `expired` is asked at each
+    /// step as `presence` is, with the lock released, and closes the entry likewise.
+    pub fn wait_while(
+        &self,
+        id: ApprovalId,
+        clock: &dyn Clock,
+        presence: &mut dyn Presence,
+        expired: &dyn Fn() -> bool,
+    ) -> Result<Grant, Closed> {
         let mut inner = self.lock().ok_or(Closed::Unavailable)?;
         let mut gone = false;
+        let mut lapsed = false;
         loop {
             let Some(entry) = inner.entries.get(&id) else {
                 return Err(Closed::Unavailable);
@@ -316,6 +332,8 @@ impl Registry {
                     inner.close(id, Closed::Timeout);
                 } else if gone {
                     inner.close(id, Closed::CallerGone);
+                } else if lapsed {
+                    inner.close(id, Closed::ClientExpired);
                 } else {
                     inner = self
                         .changed
@@ -326,6 +344,7 @@ impl Registry {
                     // became of the entry meanwhile is read again above.
                     drop(inner);
                     gone = presence.gone();
+                    lapsed = expired();
                     inner = self.lock().ok_or(Closed::Unavailable)?;
                     continue;
                 }

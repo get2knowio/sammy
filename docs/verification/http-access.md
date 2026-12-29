@@ -486,3 +486,86 @@ The logs were read for totals and for the tests named here; a passing test not n
 covered only by "0 failed" on its leg. Still not observed anywhere: a real agent product, a
 private network, a second device (#119), and the per-connection account check under two
 accounts (#126).
+
+## 20. Token expiry and "last used" (issue #116, follow-on Phase 12)
+
+On a tree based on `29a06d8`, **uncommitted when measured**, Linux x86_64, synthetic mail, tokens
+made by the runs. No readiness run is cited and `readiness.sh` was not run.
+
+### 20.1 What it does
+
+`client add <name> expires=<days>` (1 to 3650) gives a token an end; without it a token does not
+expire. The end is in the clients file (schema 2). An expired token is answered `credential`, as
+an unknown one is; the audit reason is `credential_expired`. `client list` shows `expires_at` or
+`never`, and `last_used` or `not since start`.
+
+### 20.2 Observed
+
+| What | Test (`tests/clients.rs` unless named) |
+| --- | --- |
+| Refused after the header, with the same bytes as an unknown token; counted by the minute | CT15 |
+| Refused after the body | CT16 |
+| Nothing for a call admitted in time and decided afterwards | CT17 |
+| Waiting requests closed at the next step of the wait; other clients' stay | CT18 |
+| An approval given in time is not redeemed afterwards | CT19 |
+| A result the provider was looking up is dropped, `suppressed` | CT20 |
+| The owner is not asked for a token that expired during the preview | CT21 |
+| A token found expired stays so when the clock is set back; a clock that reports no time ends every expiring token; an end that cannot be written registers nothing | CT22 |
+| Within a run a clock set back does not lengthen a life, for a client added in it or read from the file | CT27 |
+| `expires=` is refused while the clock reports no time | CT28 |
+| An error the provider failed with, in a read or a preview, is dropped for a client expired or revoked meanwhile | CT25 |
+| Neither the list of tools nor a refusal by argument is given to a client that ended after it was admitted | CT26 |
+| 32 expiring clients with the longest names fit in the file and are read again | CT29 |
+| An expired token stays refused while the clients file cannot be written | CT30 |
+| Schema 2 is read strictly; a bad `expires_at` stops `sammy serve` | CT23 |
+| A schema-1 file keeps its meaning and is not rewritten by being read | CT13 |
+| The bounds 1 and 3650 | CT14 |
+| "Last used" is of accepted requests, writes no file and is lost at a restart | CT24 |
+| Every stored hash is compared, expired entries among them | CT09 |
+| The real program with the system's clock refuses a token that ended | `tests/remote_executable.rs` |
+
+The tests other than the last use a clock the test sets; none waits for time to pass.
+
+**Checks shown able to fail.** With the expiry check removed, ten rows failed, CT15 among them.
+Then each place was switched off alone, and in each case one test failed: after the header
+(CT15), after the body (CT16), before the decision (CT17), before the owner is asked (CT21),
+after the approval (CT19), in the wait (CT18), before release (CT20). The sources were restored
+and their checksums matched. The review then made 37 changes to the product, one at a time (bounds,
+clocks, schema, comparison, each check, counting, "last used", the console); each failed at least one
+test, one of them (a waiting place not given back) in `tests/remote_limits.rs` and not here.
+
+**Found by the review and fixed**, each with a test seen to fail first: an error the provider failed
+with reached a client expired or revoked meanwhile (CT25); a call with a repeated argument told such
+a client that the operation is granted (CT26); a clock set back while the service ran lengthened a
+life (CT27); a token was made while the clock reported no time (CT28).
+
+**An older program.** `sammy` built from `29a06d8` was started on a clients file of schema 1,
+which it served, and on one of schema 2, which it refused (`clients file refused`, exit 73).
+This was done by hand and is not in the suite.
+
+| Gate | Result |
+| --- | --- |
+| `fmt --check`, `clippy -D warnings`: root, `http/`, both experiments | clean |
+| Tests: root; `http/`; `experiments/mcp`; `experiments/remote` | 852 passed, 0 failed, 3 ignored; 58; 29; 98 passed, 0 failed |
+| `tests/{clients,owner_console,remote_executable,audit_log}.rs` and `http/tests/hostile.rs`, five times and once on one processor | 87 and 4 passed, 0 failed, each time |
+| `cargo +1.85 check` (root), `cargo +1.89 check` (`http/`) | passed |
+| Clippy for `aarch64-apple-darwin`, `x86_64-pc-windows-msvc`, root and `http/` | clean (cross-checked; nothing was run there) |
+| `cargo test --release --locked --test release_claims` | 106 passed, 0 failed, 2 ignored |
+
+No manifest, lock file or file under `crates/` changed.
+
+### 20.3 Documented, not tested
+
+- After a restart, a clock set back gives a life back to an expired token: nothing on disk records
+  that it was found expired. Within a run the count of time that passes may leave out the time the
+  computer sleeps, so a clock set back and a sleep together can lengthen a life.
+- The first refusal of a kind in a minute writes a record before the answer, and expired and
+  unknown tokens are counted apart. Someone who holds an expired token and times answers might
+  learn that it was once a client's. The difference was not measured.
+- The default is still no expiry. An "allow" rule for `mail.read` then goes on unattended until
+  the client is revoked (FR-027a).
+
+### 20.4 Not observed
+
+Anything on macOS, Windows or Linux aarch64; CI; the system-call traces (VC11, VH05) on this
+tree; a real agent meeting an expired token (#119); the two new columns on a real terminal.

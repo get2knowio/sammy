@@ -244,8 +244,8 @@ each, never part of PR 1 or PR 2.
 
 ## Phase 11: The parent session
 
-- [ ] T090 The readiness run on a clean commit of PR 2 (`docs/verification/readiness.sh`), its transcript committed
-- [ ] T091 After each pull request exists: the six CI legs, the 1.89 check and the supply-chain job, per platform, written into `docs/verification/http-access.md` as CI results; CL07 and CL08 stop being "unverified" only then
+- [X] T090 The readiness run on a clean commit of PR 2 (`docs/verification/readiness.sh`), its transcript committed *(Done by the parent session; recorded in `docs/verification/http-access.md` §18.)*
+- [X] T091 After each pull request exists: the six CI legs, the 1.89 check and the supply-chain job, per platform, written into `docs/verification/http-access.md` as CI results; CL07 and CL08 stop being "unverified" only then *(Done by the parent session; recorded in `docs/verification/http-access.md` §19.)*
 - [ ] T092 The pull request text carries the sentence on the constitution (FR-055) and the list of changed assertions
 
 ---
@@ -254,12 +254,12 @@ each, never part of PR 1 or PR 2.
 
 Needs PR 1 merged only: it changes the service and the console, not the HTTP program, so it can land beside PR 2. Design: contracts/follow-on.md §3. Default per question Q1, option (a), unless the maintainer answers otherwise.
 
-- [ ] T093 [P] `tests/clients.rs`: schema 2 read and written; a schema-1 file still loads and is not rewritten by reading; `expires=` bounds; an expired token is refused like an unknown one with the reason `credential_expired`; a waiting request of an expiring client closes; `client list` shows `expires_at` and `last_used`; seen to fail
-- [ ] T094 `src/clients.rs`: schema 2 with optional `expires_at`; `last_used` in memory
-- [ ] T095 `src/control.rs`, `src/owner.rs`, `src/service.rs`: `client add <name> expires=<days>`; the list's two new columns; the close on expiry
-- [ ] T096 `src/audit.rs`: the reason `credential_expired`, counted
-- [ ] T097 `SECURITY.md`, `README.md`, `http/README.md`, `docs/verification/http-access.md`: expiry and what "last used" does and does not show (not kept across a restart)
-- [ ] T098 A breakage: the expiry check removed, the expired-token test fails; gates; comment on #116
+- [X] T093 [P] `tests/clients.rs`: schema 2 read and written; a schema-1 file still loads and is not rewritten by reading; `expires=` bounds; an expired token is refused like an unknown one with the reason `credential_expired`; a waiting request of an expiring client closes; `client list` shows `expires_at` and `last_used`; seen to fail
+- [X] T094 `src/clients.rs`: schema 2 with optional `expires_at`; `last_used` in memory
+- [X] T095 `src/control.rs`, `src/owner.rs`, `src/service.rs`: `client add <name> expires=<days>`; the list's two new columns; the close on expiry
+- [X] T096 `src/audit.rs`: the reason `credential_expired`, counted
+- [X] T097 `SECURITY.md`, `README.md`, `http/README.md`, `docs/verification/http-access.md`: expiry and what "last used" does and does not show (not kept across a restart)
+- [X] T098 A breakage: the expiry check removed, the expired-token test fails; gates; comment on #116
 
 ## Phase 13: Follow-on — #114 a profile per client (its own pull request)
 

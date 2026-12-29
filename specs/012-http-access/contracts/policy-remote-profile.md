@@ -37,8 +37,9 @@ table named the second.)
 
 Five statements, each in the policy file's documentation, the README's HTTP section and
 SECURITY.md: the remote profile is empty and denies everything until the owner writes a rule; a
-rule there may allow a read outright; with such a rule and a token that does not expire, whoever
-holds the token reads mail unattended until the client is revoked; the safer rule is `ask`; the
+rule there may allow a read outright; with such a rule and a token that does not expire (the
+default; issue #116 added `expires=`), whoever holds the token reads mail unattended until the
+client is revoked; the safer rule is `ask`; the
 local rules never apply to a remote caller.
 
 ## 4. Rows

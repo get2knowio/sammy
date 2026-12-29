@@ -47,6 +47,8 @@ impl Bound {
 pub enum Counted {
     /// A token that is no client's.
     Credentials,
+    /// A client's token presented after it expired.
+    Expired(ClientName),
     /// The endpoint had no free place.
     Connections,
     /// A client's bound on calls or on requests put before the owner.
@@ -60,6 +62,8 @@ struct Usage {
     calls: VecDeque<u64>,
     asked: VecDeque<u64>,
     waiting: usize,
+    /// When the last request was accepted, in seconds since 1970.
+    last_used: Option<u64>,
 }
 
 #[derive(Debug)]
@@ -99,6 +103,19 @@ impl Limits {
         } else {
             Err(Bound::Calls)
         }
+    }
+
+    /// Notes that a request of `client` was accepted at `unix_seconds`.
+    pub fn used(&mut self, client: ClientRef, unix_seconds: u64) {
+        self.clients.entry(client.serial).or_default().last_used = Some(unix_seconds);
+    }
+
+    /// When the last request of `client` was accepted, if one was since the service started.
+    #[must_use]
+    pub fn last_used(&self, client: ClientRef) -> Option<u64> {
+        self.clients
+            .get(&client.serial)
+            .and_then(|usage| usage.last_used)
     }
 
     /// Takes a place for a request of `client` about to be put before the owner, to be given

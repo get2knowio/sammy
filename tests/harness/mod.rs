@@ -512,22 +512,24 @@ impl<P: MailProvider> Rig<P> {
 }
 
 /// Spec 011: `abandoned` and `caller_gone` occur together, and only on a `call` record. Spec
-/// 012 adds one other way to be abandoned: the caller's client was revoked, on a `call` record
-/// of a remote caller.
+/// 012 adds two other ways to be abandoned: the caller's client was revoked, or (issue #116)
+/// its token expired, on a `call` record of a remote caller.
 pub fn abandoned_means_caller_gone(audit: &str) {
     for line in audit
         .lines()
         .filter_map(|line| serde_json::from_str::<Value>(line).ok())
     {
         let abandoned = line["outcome"] == "abandoned";
-        let revoked_client = line["event"] == "call" && line["reason"] == "client_revoked";
+        let ended_client = line["event"] == "call"
+            && (line["reason"] == "client_revoked" || line["reason"] == "credential_expired");
+        let suppressed = line["reason"] == "credential_expired" && line["outcome"] == "suppressed";
         assert_eq!(
             abandoned,
-            line["reason"] == "caller_gone" || revoked_client,
+            line["reason"] == "caller_gone" || (ended_client && !suppressed),
             "{line}"
         );
         assert!(
-            !revoked_client
+            !ended_client
                 || line["caller"]
                     .as_str()
                     .is_some_and(|c| c.starts_with("remote-")),

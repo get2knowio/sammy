@@ -17,6 +17,11 @@
 //! more just after it. A reply made from a result that `run` had already released is not
 //! recalled, and neither is one already written.
 //!
+//! **A client's token** is looked at as often: at the endpoint after the header and after the
+//! body, and here before the decision, before the owner is asked, at every step of the wait,
+//! after an approval and before release. A client revoked or expired at any of them gets
+//! nothing.
+//!
 //! **A caller that leaves** (spec 011). A call the policy asks about asks [`Presence`] before
 //! the owner is asked, on every step of the wait, and once more after an approval and before the
 //! grant is redeemed. **That is the last check for a departed caller.** A caller that leaves
@@ -39,7 +44,9 @@ use crate::audit::{
     Actor, AnyWriter, AuditLog, DecisionCode, Event, OutcomeCode, ReasonCode, Record, Tool,
     timestamp,
 };
-use crate::clients::{ClientName, ClientRef, ClientRefusal, Clients, MAX_CLIENTS};
+use crate::clients::{
+    ClientName, ClientRef, ClientRefusal, Clients, ExpiryDays, MAX_CLIENTS, Now, Standing,
+};
 use crate::clock::Clock;
 use crate::diag;
 use crate::limits::{Bound, Counted, Limits};
@@ -228,6 +235,20 @@ impl Drop for Asking<'_> {
     }
 }
 
+/// One client of the list the owner is shown.
+#[derive(Debug)]
+pub struct ListedClient {
+    /// Its name.
+    pub name: ClientName,
+    /// When it was registered.
+    pub registered_at: String,
+    /// When its token ends; `None` if it does not.
+    pub expires_at: Option<String>,
+    /// When a request with its token was last accepted; `None` if none was since the service
+    /// started.
+    pub last_used: Option<String>,
+}
+
 /// An engine, a provider, a host, the waiting requests and the audit log.
 pub struct Service<P, H> {
     engine: RwLock<Engine>,
@@ -268,9 +289,10 @@ impl Note {
         self.0.outcome = Some(OutcomeCode::Abandoned);
     }
 
-    /// The client was revoked while its call was on the way: as a caller that has gone.
-    fn client_revoked(&mut self) {
-        self.0.reason = ReasonCode::ClientRevoked;
+    /// The client was revoked, or its token expired, while its call was on the way: as a
+    /// caller that has gone.
+    fn client_ended(&mut self, why: ReasonCode) {
+        self.0.reason = why;
         self.0.outcome = Some(OutcomeCode::Abandoned);
     }
 
@@ -306,7 +328,8 @@ impl<P: MailProvider, H: Host> Service<P, H> {
 
     /// The same service with a table of remote clients, for the remote endpoint.
     #[must_use]
-    pub fn with_clients(self, clients: Clients) -> Self {
+    pub fn with_clients(self, mut clients: Clients) -> Self {
+        clients.table.start(self.time());
         Self {
             remote: Some(Remote {
                 clients: Mutex::new(clients),
@@ -378,6 +401,14 @@ impl<P: MailProvider, H: Host> Service<P, H> {
         self.clock.now().as_millis()
     }
 
+    /// The time by both clocks, for whether a token has expired.
+    fn time(&self) -> Now {
+        Now {
+            unix: self.clock.unix_seconds(),
+            elapsed: self.now(),
+        }
+    }
+
     /// Records the counts of the minutes that are over, or of all of them.
     fn flush_counted(&self, all: bool) {
         let Some(remote) = &self.remote else {
@@ -403,12 +434,18 @@ impl<P: MailProvider, H: Host> Service<P, H> {
         }
     }
 
-    /// Whether the client of this caller, if it has one, is still registered.
-    fn registered(&self, tag: CallerTag) -> bool {
-        match (tag.client, &self.remote) {
-            (None, _) => true,
-            (Some(client), Some(remote)) => held(&remote.clients).table.holds(client),
-            (Some(_), None) => false,
+    /// Why the client of this caller, if it has one, may get nothing more: it was revoked or
+    /// its token has expired.
+    fn ended(&self, tag: CallerTag) -> Option<ReasonCode> {
+        let client = tag.client?;
+        let Some(remote) = &self.remote else {
+            return Some(ReasonCode::ClientRevoked);
+        };
+        let now = self.time();
+        match held(&remote.clients).table.standing(client, now) {
+            Standing::Good => None,
+            Standing::Revoked => Some(ReasonCode::ClientRevoked),
+            Standing::Expired => Some(ReasonCode::CredentialExpired),
         }
     }
 
@@ -448,7 +485,9 @@ impl<P: MailProvider, H: Host> Service<P, H> {
                 let asker = Asker { tag, presence };
                 self.decide(&mut note, asker, caller, claimed, tool, arguments)
             }
-            Arguments::Repeated(field) => self.repeated(&mut note, caller, claimed, tool, field),
+            Arguments::Repeated(field) => {
+                self.repeated(&mut note, tag, caller, claimed, tool, field)
+            }
         };
         if note.1 || self.write(&note.0) {
             reply
@@ -463,6 +502,7 @@ impl<P: MailProvider, H: Host> Service<P, H> {
     fn repeated(
         &self,
         note: &mut Note,
+        tag: CallerTag,
         caller: &Caller,
         claimed: &ClaimedMetadata,
         tool: &str,
@@ -473,6 +513,12 @@ impl<P: MailProvider, H: Host> Service<P, H> {
             note.refused(ReasonCode::PolicyUnavailable);
             return CallReply::Denied;
         };
+        // The answer below tells whether the operation is granted.
+        if let Some(why) = self.ended(tag) {
+            note.decided(DecisionCode::Deny, None, engine.revision());
+            note.client_ended(why);
+            return CallReply::Denied;
+        }
         let decision = engine.decide(Call {
             caller,
             claimed,
@@ -517,9 +563,9 @@ impl<P: MailProvider, H: Host> Service<P, H> {
             return CallReply::Denied;
         };
         // Seen with the engine held, which a revocation of the client takes too.
-        if !self.registered(asker.tag) {
+        if let Some(why) = self.ended(asker.tag) {
             note.decided(DecisionCode::Deny, None, engine.revision());
-            note.client_revoked();
+            note.client_ended(why);
             return CallReply::Denied;
         }
         match engine.decide(Call { ..call }) {
@@ -594,7 +640,12 @@ impl<P: MailProvider, H: Host> Service<P, H> {
         };
         let shown = match self.shown(asker.tag, &pending) {
             Ok(shown) => shown,
+            // What the lookup failed with tells of the mailbox, as a result does.
             Err(PreviewError::Failed(error)) => {
+                if let Some(why) = self.ended(asker.tag) {
+                    note.client_ended(why);
+                    return CallReply::Denied;
+                }
                 note.0.error = Some(error);
                 note.refused(ReasonCode::PreviewFailed);
                 return CallReply::Failed(error);
@@ -618,8 +669,8 @@ impl<P: MailProvider, H: Host> Service<P, H> {
             note.refused(Reason::PolicyChanged);
             return CallReply::Denied;
         }
-        if !self.registered(asker.tag) {
-            note.client_revoked();
+        if let Some(why) = self.ended(asker.tag) {
+            note.client_ended(why);
             return CallReply::Denied;
         }
         let Some(id) = self.registry.reserve() else {
@@ -645,7 +696,10 @@ impl<P: MailProvider, H: Host> Service<P, H> {
             return CallReply::Denied;
         }
         drop(engine);
-        let waited = self.registry.wait(id, self.clock.as_ref(), asker.presence);
+        let expired = || self.ended(tag) == Some(ReasonCode::CredentialExpired);
+        let waited = self
+            .registry
+            .wait_while(id, self.clock.as_ref(), asker.presence, &expired);
         drop(place);
         let grant = match waited {
             Ok(grant) => grant,
@@ -654,7 +708,11 @@ impl<P: MailProvider, H: Host> Service<P, H> {
                 return CallReply::Denied;
             }
             Err(Closed::ClientRevoked) => {
-                note.client_revoked();
+                note.client_ended(ReasonCode::ClientRevoked);
+                return CallReply::Denied;
+            }
+            Err(Closed::ClientExpired) => {
+                note.client_ended(ReasonCode::CredentialExpired);
                 return CallReply::Denied;
             }
             Err(closed) => {
@@ -678,9 +736,9 @@ impl<P: MailProvider, H: Host> Service<P, H> {
             note.refused(ReasonCode::PolicyUnavailable);
             return CallReply::Denied;
         };
-        // An approval does not outlive the client it was given for.
-        if !self.registered(asker.tag) {
-            note.client_revoked();
+        // An approval does not outlive the client it was given for, or its token.
+        if let Some(why) = self.ended(asker.tag) {
+            note.client_ended(why);
             return CallReply::Denied;
         }
         // The state of the host may have changed while the owner decided.
@@ -702,14 +760,24 @@ impl<P: MailProvider, H: Host> Service<P, H> {
     }
 
     /// Notes what a dispatch came to and gives the reply. What the provider answered for a
-    /// client revoked meanwhile is dropped, as the core drops it when the policy has changed.
+    /// client revoked or expired meanwhile is dropped, as the core drops it when the policy
+    /// has changed; what it failed with is dropped too, since "no such message" tells of the
+    /// mailbox.
     fn released(&self, note: &mut Note, tag: CallerTag, outcome: Outcome) -> CallReply {
         // The revocation holds the clients until it is recorded, so its record comes first.
-        if matches!(outcome, Outcome::Served(_) | Outcome::Read(_)) && !self.registered(tag) {
-            note.0.outcome = Some(OutcomeCode::Suppressed);
-            return CallReply::Denied;
+        // Nothing records that a token expired, so the call's own record says it.
+        let ended = match outcome {
+            Outcome::Served(_) | Outcome::Read(_) | Outcome::Failed(_) => self.ended(tag),
+            Outcome::Refused(_) | Outcome::Suppressed(_) => None,
+        };
+        let Some(why) = ended else {
+            return ran(note, outcome);
+        };
+        note.0.outcome = Some(OutcomeCode::Suppressed);
+        if why == ReasonCode::CredentialExpired {
+            note.0.reason = why;
         }
-        ran(note, outcome)
+        CallReply::Denied
     }
 
     /// What the owner is to be shown: for a read, with the preview the core allows.
@@ -794,6 +862,7 @@ fn reason_of(closed: Closed) -> ReasonCode {
         Closed::PolicyChanged => Reason::PolicyChanged.into(),
         Closed::CallerGone => ReasonCode::CallerGone,
         Closed::ClientRevoked => ReasonCode::ClientRevoked,
+        Closed::ClientExpired => ReasonCode::CredentialExpired,
     }
 }
 
@@ -805,6 +874,11 @@ fn counted(what: Counted, count: u64) -> Record {
             Event::CredentialsRefused,
             Actor::Service,
             ReasonCode::UnknownCredential,
+        ),
+        Counted::Expired(name) => (
+            Event::CredentialsRefused,
+            remote(name),
+            ReasonCode::CredentialExpired,
         ),
         Counted::Connections => (
             Event::LimitReached,
@@ -847,18 +921,26 @@ impl<P: MailProvider, H: Host> RemotePort<'_, P, H> {
         self.service.remote.is_none()
     }
 
-    /// Whether the token is a registered client's; one that is not is counted. It is asked as
-    /// soon as the token is there, so that nothing more is read for a caller without one. It
-    /// admits nothing: [`RemotePort::admit`] checks again.
+    /// Whether the token is a registered client's and has not expired; one that is not is
+    /// counted. It is asked as soon as the token is there, so that nothing more is read for a
+    /// caller without one. It admits nothing: [`RemotePort::admit`] checks again.
     pub fn recognizes(&self, token: &str) -> bool {
-        let Some(remote) = &self.service.remote else {
-            return false;
-        };
-        let known = held(&remote.clients).table.verify(token).client.is_some();
-        if !known {
-            self.service.count(Counted::Credentials);
+        self.client_of(token).is_some()
+    }
+
+    /// The client whose token this is now. One that is nobody's, or has expired, is counted:
+    /// the caller is answered alike, and only the record tells the two apart.
+    fn client_of(&self, token: &str) -> Option<ClientRef> {
+        let remote = self.service.remote.as_ref()?;
+        let now = self.service.time();
+        let verified = held(&remote.clients).table.verify(token, now);
+        if verified.client.is_none() {
+            self.service.count(match verified.expired {
+                Some(client) => Counted::Expired(client.name),
+                None => Counted::Credentials,
+            });
         }
-        known
+        verified.client
     }
 
     /// Checks the token of the request on the connection with this ordinal and counts the call.
@@ -866,18 +948,20 @@ impl<P: MailProvider, H: Host> RemotePort<'_, P, H> {
         let Some(remote) = &self.service.remote else {
             return Admission::Unknown;
         };
-        let verified = held(&remote.clients).table.verify(token);
-        let Some(client) = verified.client else {
-            self.service.count(Counted::Credentials);
+        let Some(client) = self.client_of(token) else {
             return Admission::Unknown;
         };
         let now = self.service.now();
         let taken = held(&remote.limits).call(client, now);
         match taken {
-            Ok(()) => Admission::Client(CallerTag {
-                ordinal,
-                client: Some(client),
-            }),
+            Ok(()) => {
+                let unix = self.service.clock.unix_seconds();
+                held(&remote.limits).used(client, unix);
+                Admission::Client(CallerTag {
+                    ordinal,
+                    client: Some(client),
+                })
+            }
             Err(bound) => {
                 self.service.count(Counted::Rate(client.name));
                 Admission::Limited(bound)
@@ -931,8 +1015,12 @@ impl<P, H> Clone for CallerPort<'_, P, H> {
 impl<P, H> Copy for CallerPort<'_, P, H> {}
 
 impl<P: MailProvider, H: Host> CallerPort<'_, P, H> {
-    /// The operations this caller may be shown: [`Engine::visible_operations`].
-    pub fn visible(&self, caller: &Caller) -> Vec<Operation> {
+    /// The operations this caller may be shown: [`Engine::visible_operations`], and none for a
+    /// client revoked or expired since its request was admitted.
+    pub fn visible(&self, tag: CallerTag, caller: &Caller) -> Vec<Operation> {
+        if self.service.ended(tag).is_some() {
+            return Vec::new();
+        }
         self.service
             .engine()
             .map(|engine| engine.visible_operations(caller))
@@ -1107,8 +1195,12 @@ impl<P: MailProvider, H: Host> OwnerPort<'_, P, H> {
 
     /// Registers a client and gives its token, which is kept nowhere and not given again. The
     /// file is written before the table, and a client that cannot be recorded is not
-    /// registered.
-    pub fn client_add(&self, name: &str) -> Result<(ClientName, String), ClientRefusal> {
+    /// registered. The token expires only if `expiry` says after how long.
+    pub fn client_add(
+        &self,
+        name: &str,
+        expiry: Option<ExpiryDays>,
+    ) -> Result<(ClientName, String), ClientRefusal> {
         let service = self.service;
         let remote = service.remote.as_ref().ok_or(ClientRefusal::HttpOff)?;
         let name = ClientName::parse(name).ok_or(ClientRefusal::BadName)?;
@@ -1122,10 +1214,19 @@ impl<P: MailProvider, H: Host> OwnerPort<'_, P, H> {
         if service.audit.failed() {
             return Err(ClientRefusal::StoreFailed);
         }
+        let now = service.clock.unix_seconds();
+        // An end the file cannot hold is refused: the next start would refuse the file.
+        let expires_at = expiry
+            .map(|days| days.end(now).ok_or(ClientRefusal::StoreFailed))
+            .transpose()?;
         let token = (clients.new_token)().ok_or(ClientRefusal::StoreFailed)?;
         let mut table = clients.table.clone();
         table.drop_stopped();
-        table.add(name, timestamp(service.clock.unix_seconds()), &token);
+        table.add(name, timestamp(now), expires_at, &token);
+        table.start(Now {
+            unix: now,
+            elapsed: service.now(),
+        });
         if !(clients.save)(&table.text()) {
             return Err(ClientRefusal::StoreFailed);
         }
@@ -1143,13 +1244,20 @@ impl<P: MailProvider, H: Host> OwnerPort<'_, P, H> {
         Ok((name, token))
     }
 
-    /// The clients, by name, with when each was registered.
-    pub fn client_list(&self) -> Result<Vec<(ClientName, String)>, ClientRefusal> {
+    /// The clients, by name.
+    pub fn client_list(&self) -> Result<Vec<ListedClient>, ClientRefusal> {
         let remote = self.service.remote.as_ref().ok_or(ClientRefusal::HttpOff)?;
-        Ok(held(&remote.clients)
+        let clients = held(&remote.clients);
+        let limits = held(&remote.limits);
+        Ok(clients
             .table
             .iter()
-            .map(|client| (client.id.name, client.registered_at.clone()))
+            .map(|client| ListedClient {
+                name: client.id.name,
+                registered_at: client.registered_at.clone(),
+                expires_at: client.expires_at.map(timestamp),
+                last_used: limits.last_used(client.id).map(timestamp),
+            })
             .collect())
     }
 
