@@ -978,10 +978,22 @@ fn network_names(source: &str) -> Vec<String> {
     found
 }
 
-/// The locked packages: the five of this repository and eleven that read and write JSON.
-/// None of them has a networking interface. A new one is a finding until someone has looked.
-const LOCKED: [&str; 16] = [
+/// The locked packages: the five of this repository, eleven that read and write JSON, and
+/// nine that came with `sha2`, the hash of a client token (spec 012; the maintainer chose the
+/// package over a hash written here). One of the nine, `libc`, is the system's C interface and
+/// so does name networking calls; `cpufeatures` asks for it on some targets, to find out what
+/// the processor can do. That Sammy's own sources call none of them is VC05's other half, and
+/// what the running programs do is VC09 and VC11. A new package is a finding until someone
+/// has looked.
+const LOCKED: [&str; 25] = [
+    "block-buffer",
+    "cfg-if",
+    "cpufeatures",
+    "crypto-common",
+    "digest",
+    "hybrid-array",
     "itoa",
+    "libc",
     "memchr",
     "proc-macro2",
     "quote",
@@ -994,7 +1006,9 @@ const LOCKED: [&str; 16] = [
     "serde_core",
     "serde_derive",
     "serde_json",
+    "sha2",
     "syn",
+    "typenum",
     "unicode-ident",
     "zmij",
 ];

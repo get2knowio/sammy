@@ -102,7 +102,7 @@ waiting requests within 1 s (SC-006).
 | `src/control.rs:19, 22, 100-131, 215` | 256-byte lines, the five commands, the constant-time greeting compare, `"local-{n}"` |
 | `src/mcp/mod.rs:42, 45, 146-168, 170-277`; `src/mcp/wire.rs:125-202` | revision, 1 MiB bound, `handle_line_watching`, the strict reading (`pub(crate)`) |
 | `src/policy_file.rs` | the strict loader: repeated keys and unknown members refused |
-| `tests/independence.rs:41, 78, 112` | six dependencies; no network name in `src/`; only `endpoint/` names `local_endpoint` |
+| `tests/independence.rs:41, 78, 112` | six dependencies (seven since `sha2`, 2026-12-29); no network name in `src/`; only `endpoint/` names `local_endpoint` |
 | `tests/release_claims.rs:348, 391-442, 470-480, 548-556` | `LOCKED` (16), VC05, the two `PROGRAM` constants, the usage line |
 | `experiments/remote/e2e/src/build.rs:36` | a nested workspace building the product with `cargo build`: the pattern `http/` reuses |
 
@@ -224,6 +224,8 @@ HTTP caller sends chooses the socket.
 token the caller presented. The service computes its SHA-256 and compares, in constant time,
 with every stored hash. Sending a hash from the HTTP program was rejected: any process of the
 owner's account can read the hash file, so a hash proves nothing; the token does.
+
+**Amended 2026-12-29 (maintainer, 2026-12-29: "Use the sha2 crate"): the hash is the `sha2` package's, behind the same function; see `docs/verification/http-access.md` §17. The paragraph below is the superseded design.**
 
 **No new dependency for the hash.** `src/sha256.rs`: the function as published in FIPS 180-4,
 about 90 lines of safe Rust over `u32` arithmetic, tested against the published vectors (empty
@@ -469,7 +471,7 @@ cargo clippy --manifest-path http/Cargo.toml --all-targets --all-features --lock
 | --- | --- |
 | The SDK changes what it answers by itself in a later release | exact pin; the safety-net count; the parity suite runs on every dependabot pull request |
 | The gate and the stdio layer drift | one function, `preflight`, used by both |
-| A hand-written hash is wrong | the published vectors; it guards 256-bit random tokens, not passwords |
+| A hand-written hash is wrong (superseded: the hash is `sha2`'s since 2026-12-29) | the published vectors; it guards 256-bit random tokens, not passwords |
 | macOS differs (socket options, close detection) | CI legs; departure tests use the service's bound, not the SDK's speed |
 | The tree does not build on 1.89 | the CI step; if it fails, the declared minimum is raised and said, never the root's |
 | A forwarder hides a close | documented; bounded by the waiting time |
@@ -479,6 +481,6 @@ cargo clippy --manifest-path http/Cargo.toml --all-targets --all-features --lock
 
 | Cost | Why it is needed | Simpler alternative rejected because |
 | --- | --- | --- |
-| A hand-written SHA-256 in `src/` | FR-018 wants a one-way hash, FR-074 wants the service to check the token itself, and `sammy serve` must keep its dependency list | adding `sha2` to the root lock breaks SC-017; hashing in `sammy-http` breaks FR-074; storing tokens breaks FR-018 |
+| A hand-written SHA-256 in `src/` (superseded 2026-12-29: the maintainer chose `sha2` and amended SC-017) | FR-018 wants a one-way hash, FR-074 wants the service to check the token itself, and `sammy serve` must keep its dependency list | adding `sha2` to the root lock breaks SC-017; hashing in `sammy-http` breaks FR-074; storing tokens breaks FR-018 |
 | A fourteenth audit member, `count`, on two new events | FR-031 and FR-044 want a count per period, and the format has no place for a number | one record per refusal lets a hostile caller fill the log; a count hidden in another member would break that member's grammar |
 | A second workspace | the root lock and the 1.85 check must not change | see Packaging |

@@ -129,7 +129,8 @@ one, so a row not named here is covered only by "0 failed" on its leg.
 - No HTTP program, no network listener, no real MCP client, agent product, private network or
   second device.
 - That another operating-system account is refused at the socket (gap G1, as for the local one).
-- The hash in `src/sha256.rs` has had no review outside the project. Token comparison is written
+- The hash is the `sha2` package's since §17; this project has audited neither it nor the eight
+  packages it brings. Token comparison is written
   to take the same time for every entry; that is by reading and by counting comparisons (CT09),
   not by timing.
 - A connection that sends no request is counted in memory only; no record and no diagnostic shows
@@ -155,7 +156,7 @@ What it changed:
 - The test of RE03 read the count of bad frames after sending one, and failed in 4 of 6 runs on two
   processors when the service was quicker. It now reads the count first; 15 further runs passed.
 
-`src/sha256.rs` was compared with `sha256sum` (GNU coreutils) on 617 inputs of random bytes: 14
+`src/sha256.rs` (then written in this repository; replaced in §17) was compared with `sha256sum` (GNU coreutils) on 617 inputs of random bytes: 14
 boundary lengths, 600 random lengths from 0 to 2000, and three of 5 to 8 MiB. All were equal, in a
 build with overflow checks and in an optimized one. The comparison was made once and is not in the
 suite.
@@ -308,7 +309,8 @@ from 81 outside packages (80 on macOS aarch64), 70 of them not in the root lock;
 audited**, and 58 (57) contain the word `unsafe` in their sources. Licences in the lock: MIT,
 Apache-2.0, BSD-3-Clause, Unicode-3.0, Unlicense, Zlib and LGPL-2.1-or-later (both only as one
 choice of several), Apache-2.0 WITH LLVM-exception (likewise), AGPL-3.0-only (Sammy). Minimum Rust
-declared: 1.89. The root lock is byte for byte what it was.
+declared: 1.89. The root lock was byte for byte what it was when this was counted; §17 then added nine packages
+to it and six to this one, and the counts in this paragraph are from before that.
 
 ### 12.7 Per platform
 
@@ -400,3 +402,33 @@ beyond D1 to D6 (133 got the limit of 60 calls a minute and so were not compared
 Still open to a reader: a request with both `Content-Length` and `Transfer-Encoding` is read by the
 second alone, because `hyper` removes the first before the gate; one request on each connection
 leaves nothing to smuggle. `Content-Encoding` is ignored and the body read as sent.
+
+## 17. Two answers from the maintainer, applied after the review (2026-12-29)
+
+**"Use the sha2 crate."** The hash written in this repository (139 lines) is replaced by
+`sha2` 0.11.0 behind the same one function, `sammy::sha256::digest`. Nothing else in `src/`
+changed. This reverses a decision of the plan and success criterion SC-017, which held the
+service's lock file to the 16 packages it had; both are amended in place.
+
+| What | Before | After |
+| --- | --- | --- |
+| Root dependencies | 6 | 7 (`sha2`, without default features) |
+| Packages in the root lock | 16 | 25: `sha2`, `digest`, `block-buffer`, `crypto-common`, `hybrid-array`, `typenum`, `cpufeatures`, `cfg-if`, `libc` |
+| Packages in `http/Cargo.lock` | 140 | 146 |
+| The pins | `LOCKED` of 16; six dependencies | `LOCKED` of 25; seven dependencies. Both were edited on purpose, in the same commit |
+
+- `sha2` 0.11.0 was taken, not 0.11.3, because the later ones need Rust 1.88 and the root's
+  minimum is 1.85. `cargo +1.85 check --workspace --all-targets --locked` passes.
+- `libc` is the system's C interface, so the lock now names a package that declares networking
+  calls. `cpufeatures` asks for it on some targets to find out what the processor can do. That
+  Sammy's own sources call no networking function is still VC05; what the running programs
+  open is still VC09 and VC11, and the entry command's trace on the commit of this change is in
+  the pull request's description. Whether `sha2`'s processor-specific code contains `unsafe` was
+  not looked at; none of the nine packages was audited.
+- The published vectors (`tests/sha256.rs`, CT12) pass against the package, unchanged.
+
+**"Keep clients working."** When the clients file cannot be written, the clients already
+registered keep working, a new one is refused, and a revoked one is stopped at once. That is
+what part 1 built (§9); FR-018 and the edge case beside it said "no client MUST be accepted"
+for a file that cannot be read *or written*, and now say it for a file that cannot be read or
+is open to another account.

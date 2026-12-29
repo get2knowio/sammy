@@ -26,7 +26,7 @@ http/
 | File | Change |
 | --- | --- |
 | `Cargo.toml` | `exclude` gains `"http"`. Nothing else: no dependency, no member |
-| `Cargo.lock` | **none**. `LOCKED` in `tests/release_claims.rs` is not edited |
+| `Cargo.lock` | **none** from the HTTP program. Amended 2026-12-29: `sha2` and the eight packages it brings, by the maintainer's choice; `LOCKED` in `tests/release_claims.rs` was edited for those nine only |
 | `release-please-config.json` | `extra-files` gains `http/Cargo.toml` and six jsonpath entries for `http/Cargo.lock` (`sammy-http`, `sammy`, `sammy-core`, `sammy-mail-memory`, `sammy-mail-apple`, `sammy-mail-outlook`) |
 | `.github/dependabot.yml` | a `cargo` entry for `/http`, weekly, the same cooldown as the others |
 

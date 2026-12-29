@@ -59,7 +59,8 @@ The repository is a Cargo workspace whose root is also the `sammy` package.
 - `http/`: the HTTP program `sammy-http`, a workspace of its own with its own
   lock file and minimum Rust (1.89). **The one place where network code and the
   MCP SDK may be.** It depends on the root `sammy` package for `preflight`; the
-  root never depends on it, and no package enters the root lock because of it.
+  root never depends on it, and no package enters the root lock because of it. (The root's own
+  `sha2`, for the hash of a client token, is the maintainer's choice.)
   It listens only on loopback, connects only to the service's Unix socket, and
   holds no decision. Its tests start the real service and program.
 - `experiments/`: prototypes, each with its own workspace. Its independent probe

@@ -4,11 +4,14 @@ axum
 axum-core
 base64
 bitflags
+block-buffer
 bumpalo
 bytes
 cfg-if
 chacha20
 cpufeatures
+crypto-common
+digest
 displaydoc
 dyn-clone
 equivalent
@@ -30,6 +33,7 @@ http-body
 http-body-util
 httparse
 httpdate
+hybrid-array
 hyper
 hyper-util
 icu_collections
@@ -85,6 +89,7 @@ serde_derive
 serde_derive_internals
 serde_json
 serde_path_to_error
+sha2
 signal-hook-registry
 slab
 smallvec
@@ -110,6 +115,7 @@ tracing
 tracing-attributes
 tracing-core
 try-lock
+typenum
 unicode-general-category
 unicode-ident
 unicode-normalization

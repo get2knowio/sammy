@@ -38,7 +38,7 @@ fn sources() -> Vec<(String, String)> {
 }
 
 #[test]
-fn the_root_package_has_six_dependencies_and_no_other_table() {
+fn the_root_package_has_seven_dependencies_and_no_other_table() {
     let manifest = read(&root().join("Cargo.toml"));
     let lines: Vec<&str> = manifest
         .lines()
@@ -63,7 +63,8 @@ fn the_root_package_has_six_dependencies_and_no_other_table() {
             "sammy-mail-apple",
             "sammy-mail-outlook",
             "serde",
-            "serde_json"
+            "serde_json",
+            "sha2"
         ]
     );
     for line in &lines {
