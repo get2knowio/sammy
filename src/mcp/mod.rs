@@ -1,6 +1,10 @@
 //! The MCP surface: one request line in, at most one reply line out
 //! (contracts/mcp-surface.md). It knows the [`Service`], and no socket, thread, file or
 //! process.
+//!
+//! [`preflight`] is public so that the HTTP program can refuse, in HTTP's words, what this
+//! surface refuses (specs/012-http-access, contracts/http-surface.md §2). It reads the same
+//! bytes with the same code and reaches neither the service nor the policy.
 
 mod reply;
 mod schema;
@@ -43,6 +47,169 @@ pub const PROTOCOL_VERSION: &str = "2026-07-28";
 
 /// The bound on a request line, in bytes, not counting its line feed.
 pub const MAX_LINE_BYTES: usize = 1 << 20;
+
+/// What the checks that ask no provider and no policy say of one request line: the finding of
+/// [`preflight`]. A program that carries requests over another transport uses it to answer a
+/// refusal in that transport's words; the service makes the same checks again on what it is
+/// sent.
+pub enum Finding {
+    /// Not one JSON value, or empty. No line is due.
+    Unreadable,
+    /// A notification or a response. No line is due.
+    NoAnswer,
+    /// Refused: the protocol error's code, and the line that answers it.
+    Refused {
+        /// The JSON-RPC error code.
+        code: i64,
+        /// The reply line.
+        line: String,
+    },
+    /// A request the server dispatches.
+    Request {
+        /// The id to echo: a string or a number.
+        id: Value,
+        /// One of the three methods served.
+        method: &'static str,
+        /// The tool a call names, which need not exist.
+        tool: Option<String>,
+    },
+}
+
+/// The id, the name and the line can each hold what a caller sent, so none is printed.
+impl fmt::Debug for Finding {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unreadable => f.write_str("Unreadable"),
+            Self::NoAnswer => f.write_str("NoAnswer"),
+            Self::Refused { code, .. } => write!(f, "Refused({code})"),
+            Self::Request { method, .. } => write!(f, "Request({method})"),
+        }
+    }
+}
+
+/// The finding for one line, without its line feed. These are the checks
+/// [`Server::handle_line`] makes before it dispatches, run by the same code.
+#[must_use]
+pub fn preflight(line: &[u8]) -> Finding {
+    let tree = match read(line) {
+        Ok(tree) => tree,
+        Err(finding) => return finding,
+    };
+    match check(&tree) {
+        Ok(passed) => Finding::Request {
+            method: passed.method(),
+            tool: passed.call.map(|(name, _)| name.to_owned()),
+            id: passed.id,
+        },
+        Err(finding) => finding,
+    }
+}
+
+/// The line as one JSON value, after its bound.
+fn read(line: &[u8]) -> Result<Node, Finding> {
+    if line.len() > MAX_LINE_BYTES {
+        return Err(refusal(None, reply::INVALID_REQUEST));
+    }
+    if line.is_empty() {
+        return Err(Finding::Unreadable);
+    }
+    wire::parse(line).ok_or(Finding::Unreadable)
+}
+
+fn refusal(id: Option<&Value>, error: reply::Error) -> Finding {
+    Finding::Refused {
+        code: i64::from(error.code()),
+        line: reply::error(id, error),
+    }
+}
+
+fn other_revision(id: &Value, requested: &str) -> Finding {
+    Finding::Refused {
+        code: i64::from(reply::UNSUPPORTED_VERSION.code()),
+        line: reply::unsupported_version(id, requested),
+    }
+}
+
+/// A request that passed, borrowing what the dispatch reads from its tree.
+struct Passed<'t> {
+    id: Value,
+    method: Method,
+    meta: &'t Node,
+    /// The name and the arguments of a call.
+    call: Option<(&'t str, &'t [(String, Node)])>,
+}
+
+impl Passed<'_> {
+    fn method(&self) -> &'static str {
+        match self.method {
+            Method::Discover => "server/discover",
+            Method::List => "tools/list",
+            Method::Call => "tools/call",
+        }
+    }
+}
+
+/// The shape of the message, the older handshake, the method, the parameters and the revision,
+/// in the order of contracts/mcp-surface.md §6.
+fn check(tree: &Node) -> Result<Passed<'_>, Finding> {
+    let (id, method, tree) = match wire::classify(tree) {
+        Shape::Notification | Shape::Response => return Err(Finding::NoAnswer),
+        Shape::Invalid { id } => return Err(refusal(id.as_ref(), reply::INVALID_REQUEST)),
+        Shape::Request { id, method, tree } => (id, method, tree),
+    };
+    let params = tree.get("params");
+    let invalid = |id: &Value| refusal(Some(id), reply::INVALID_PARAMS);
+    let method = match method {
+        // The older handshake: there is none here, so it asks for another revision.
+        "initialize" => {
+            return Err(
+                match params
+                    .and_then(|p| p.get("protocolVersion"))
+                    .and_then(Node::text)
+                {
+                    Some(requested) => other_revision(&id, requested),
+                    None => invalid(&id),
+                },
+            );
+        }
+        "server/discover" => Method::Discover,
+        "tools/list" => Method::List,
+        "tools/call" => Method::Call,
+        _ => return Err(refusal(Some(&id), reply::METHOD_NOT_FOUND)),
+    };
+
+    // A missing or non-object `params` or `_meta` has no member to find.
+    let Some(meta) = params.and_then(|p| p.get("_meta")) else {
+        return Err(invalid(&id));
+    };
+    let revision = meta.get(PROTOCOL_KEY).and_then(Node::text);
+    let capabilities = meta.get(CAPABILITIES_KEY).and_then(Node::members);
+    let (Some(revision), Some(_)) = (revision, capabilities) else {
+        return Err(invalid(&id));
+    };
+    let call = match method {
+        Method::Call => {
+            let name = params.and_then(|p| p.get("name")).and_then(Node::text);
+            let arguments = params
+                .and_then(|p| p.get("arguments"))
+                .and_then(Node::members);
+            match (name, arguments) {
+                (Some(name), Some(arguments)) => Some((name, arguments)),
+                _ => return Err(invalid(&id)),
+            }
+        }
+        Method::Discover | Method::List => None,
+    };
+    if revision != PROTOCOL_VERSION {
+        return Err(other_revision(&id, revision));
+    }
+    Ok(Passed {
+        id,
+        method,
+        meta,
+        call,
+    })
+}
 
 /// Answers request lines for one connection. It holds a caller's port and the connection's
 /// tag, and nothing else: it has no way to the owner's side.
@@ -149,81 +316,24 @@ impl<'s, P: MailProvider, H: Host> Server<'s, P, H> {
         line: &[u8],
         presence: &mut dyn Presence,
     ) -> Reply {
-        if line.len() > MAX_LINE_BYTES {
-            return answer(reply::error(None, reply::INVALID_REQUEST));
-        }
-        if line.is_empty() {
-            return silence();
-        }
-        let Some(tree) = wire::parse(line) else {
-            return silence();
+        // The same reading and the same checks as `preflight`.
+        let tree = match read(line) {
+            Ok(tree) => tree,
+            Err(finding) => return unserved(finding),
         };
-        match wire::classify(&tree) {
-            Shape::Notification | Shape::Response => silence(),
-            Shape::Invalid { id } => answer(reply::error(id.as_ref(), reply::INVALID_REQUEST)),
-            Shape::Request { id, method, tree } => {
-                self.request(caller, &id, method, tree, presence)
-            }
+        match check(&tree) {
+            Ok(passed) => self.dispatch(caller, passed, presence),
+            Err(finding) => unserved(finding),
         }
     }
 
-    fn request(
-        &self,
-        caller: &Caller,
-        id: &Value,
-        method: &str,
-        tree: &Node,
-        presence: &mut dyn Presence,
-    ) -> Reply {
-        let params = tree.get("params");
-        let invalid = || answer(reply::error(Some(id), reply::INVALID_PARAMS));
-        let method = match method {
-            // The older handshake: there is none here, so it asks for another revision.
-            "initialize" => {
-                return match params
-                    .and_then(|p| p.get("protocolVersion"))
-                    .and_then(Node::text)
-                {
-                    Some(requested) => answer(reply::unsupported_version(id, requested)),
-                    None => invalid(),
-                };
-            }
-            "server/discover" => Method::Discover,
-            "tools/list" => Method::List,
-            "tools/call" => Method::Call,
-            _ => return answer(reply::error(Some(id), reply::METHOD_NOT_FOUND)),
-        };
-
-        // A missing or non-object `params` or `_meta` has no member to find.
-        let Some(meta) = params.and_then(|p| p.get("_meta")) else {
-            return invalid();
-        };
-        let revision = meta.get(PROTOCOL_KEY).and_then(Node::text);
-        let capabilities = meta.get(CAPABILITIES_KEY).and_then(Node::members);
-        let (Some(revision), Some(_)) = (revision, capabilities) else {
-            return invalid();
-        };
-        let call = match method {
-            Method::Call => {
-                let name = params.and_then(|p| p.get("name")).and_then(Node::text);
-                let arguments = params
-                    .and_then(|p| p.get("arguments"))
-                    .and_then(Node::members);
-                match (name, arguments) {
-                    (Some(name), Some(arguments)) => Some((name, arguments)),
-                    _ => return invalid(),
-                }
-            }
-            Method::Discover | Method::List => None,
-        };
-        if revision != PROTOCOL_VERSION {
-            return answer(reply::unsupported_version(id, revision));
-        }
-
-        match (method, call) {
+    fn dispatch(&self, caller: &Caller, passed: Passed<'_>, presence: &mut dyn Presence) -> Reply {
+        let id = &passed.id;
+        match (passed.method, passed.call) {
             (Method::Discover, _) => answer(reply::discover(id)),
             (Method::Call, Some((name, arguments))) => {
-                let outcome = self.call(caller, &claimed(meta), name, arguments, presence);
+                let claimed = claimed(passed.meta);
+                let outcome = self.call(caller, &claimed, name, arguments, presence);
                 let (line, class) = reply::call(id, &outcome);
                 Reply {
                     line: Some(line),
@@ -286,6 +396,14 @@ fn claimed(meta: &Node) -> ClaimedMetadata {
             .map(str::to_owned)
     };
     ClaimedMetadata::new(text("name"), text("version"))
+}
+
+/// The reply to a line that is not dispatched.
+fn unserved(finding: Finding) -> Reply {
+    match finding {
+        Finding::Refused { line, .. } => answer(line),
+        Finding::Unreadable | Finding::NoAnswer | Finding::Request { .. } => silence(),
+    }
 }
 
 fn answer(line: String) -> Reply {

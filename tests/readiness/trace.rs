@@ -3,16 +3,22 @@
 //! self-test (VX04) runs on every platform; only row VC11 needs Linux.
 
 use std::collections::{BTreeMap, VecDeque};
-use std::path::{Path, PathBuf};
+use std::net::SocketAddr;
+use std::path::Path;
 
 /// **The allowed-sockets table** (network-trace.md §3): per command of the program, the families
 /// it may create and name. Any other argument list may create and name nothing. A change here
 /// comes with a change to that table, to row VC11, to row VC05 and to `SECURITY.md`.
-pub const ALLOWED: [(&str, &[&str]); 3] = [
+pub const ALLOWED: [(&str, &[&str]); 4] = [
     ("serve", &["AF_UNIX", "AF_LOCAL"]),
     ("bridge", &["AF_UNIX", "AF_LOCAL"]),
     ("owner", &["AF_UNIX", "AF_LOCAL"]),
+    // Another program, judged by its path (spec 012): one listener at the address it was given,
+    // loopback peers, and otherwise only Unix sockets. See `http_call`.
+    (HTTP, &["AF_UNIX", "AF_LOCAL", "AF_INET", "AF_INET6"]),
 ];
+
+const HTTP: &str = "sammy-http";
 
 /// The families no command may leave (F1, F2).
 const LOCAL: [&str; 2] = ["AF_UNIX", "AF_LOCAL"];
@@ -24,6 +30,14 @@ const COVERAGE: [(&str, &[&str]); 5] = [
     ("serve --outlook", &["serve", "--outlook"]),
     ("bridge", &["bridge"]),
     ("owner", &["owner"]),
+];
+
+/// The starts that the trace of a run of the HTTP program's suite must hold. Its tests speak to
+/// the owner's endpoint themselves, so no `owner` is among them.
+const HTTP_COVERAGE: [(&str, &[&str]); 3] = [
+    (HTTP, &["--listen", "--service"]),
+    ("serve --store", &["serve", "--store"]),
+    ("serve --http-endpoint", &["serve", "--http-endpoint"]),
 ];
 
 /// One finding of §4: its key, the process or thread number and the line, from 1.
@@ -127,7 +141,8 @@ enum Event {
     /// The process or thread ended.
     End,
     Signal,
-    /// `???( <unfinished ...>` as the last thing before the end of its number.
+    /// `???( <unfinished ...>`, or a `clone3` with its flags unread, as the last thing before the
+    /// end of its number.
     Lost,
     /// `starts` if the text names an `execve`: what the number then runs is not known.
     Unreadable {
@@ -158,6 +173,16 @@ fn is_call(text: &str) -> bool {
     text.split_once('(').is_some_and(|(name, _)| {
         !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
     })
+}
+
+/// A `clone3` of which `strace` could write only where its flags were: their memory was gone, as
+/// the process was ending. Whether it asked for a thread is then not known.
+fn flags_unread(half: &str) -> bool {
+    half.strip_prefix("clone3(0x")
+        .and_then(|rest| rest.split_once(", "))
+        .is_some_and(|(at, size)| {
+            at.bytes().all(|b| b.is_ascii_hexdigit()) && size.bytes().all(|b| b.is_ascii_digit())
+        })
 }
 
 /// The lines of a trace as events, with `<unfinished ...>` and `<... resumed>` joined per number.
@@ -211,9 +236,13 @@ fn events(trace: &str) -> Vec<Read> {
         if ended {
             // A call never resumed is judged on what it was entered with.
             if let Some((half, entered)) = open.remove(&number) {
-                push(Event::Call {
-                    text: half,
-                    entered,
+                push(if flags_unread(&half) {
+                    Event::Lost
+                } else {
+                    Event::Call {
+                        text: half,
+                        entered,
+                    }
                 });
             }
             push(Event::End);
@@ -310,9 +339,20 @@ struct Traced {
     command: String,
     /// The number and the line of the start that made it judged; its threads have the same.
     process: (u32, usize),
+    /// The address the HTTP program was told to listen on, if it could be read.
+    listen: Option<SocketAddr>,
     /// It appeared without a known birth, so that it may be a thread of the program. Until it
     /// starts a program itself, it is held to F1 to F3.
     orphan: bool,
+}
+
+/// The HTTP program's socket of the network: who made it, where, and whether a `bind`
+/// named an address for it and worked.
+struct NetworkSocket {
+    number: u32,
+    line: usize,
+    named: bool,
+    bound: bool,
 }
 
 fn command_of(words: &[Option<String>]) -> &'static str {
@@ -320,6 +360,7 @@ fn command_of(words: &[Option<String>]) -> &'static str {
     ALLOWED
         .iter()
         .map(|(command, _)| *command)
+        .filter(|command| *command != HTTP)
         .find(|command| first.as_deref() == Some(*command))
         .unwrap_or("other")
 }
@@ -342,8 +383,56 @@ fn first_argument(text: &str) -> &str {
         .trim()
 }
 
+/// The word after `--listen`, if it was printed whole and is an address.
+fn listen_of(words: &[Option<String>]) -> Option<SocketAddr> {
+    let at = words
+        .iter()
+        .position(|word| word.as_deref() == Some("--listen"))?;
+    words.get(at + 1)?.as_deref()?.parse().ok()
+}
+
+/// What a call of the HTTP program that names an address of the network may be: the `bind` of
+/// the address it was given, or the `accept` of a peer on loopback.
+fn http_address_allowed(name: &str, text: &str, listen: Option<SocketAddr>) -> bool {
+    match name {
+        "bind" => listen.is_some_and(|address| {
+            let port = address.port();
+            let ip = address.ip();
+            match address {
+                SocketAddr::V4(_) => text.contains(&format!(
+                    "sin_port=htons({port}), sin_addr=inet_addr(\"{ip}\")"
+                )),
+                SocketAddr::V6(_) => {
+                    text.contains(&format!("sin6_port=htons({port}),"))
+                        && text.contains(&format!("inet_pton(AF_INET6, \"{ip}\","))
+                }
+            }
+        }),
+        "accept" | "accept4" => {
+            text.contains("sin_addr=inet_addr(\"127.")
+                || text.contains("inet_pton(AF_INET6, \"::1\",")
+        }
+        _ => false,
+    }
+}
+
 /// Reads a whole trace and judges it; `program` is the canonical path of the program under test.
 pub fn check(trace: &str, program: &Path) -> Report {
+    judge(trace, program, None, &COVERAGE)
+}
+
+/// The same for a run of the HTTP program's suite: `program` is the service it was run with,
+/// `http` the HTTP program.
+pub fn check_http(trace: &str, program: &Path, http: &Path) -> Report {
+    judge(trace, program, Some(http), &HTTP_COVERAGE)
+}
+
+fn judge(
+    trace: &str,
+    program: &Path,
+    http: Option<&Path>,
+    coverage: &[(&'static str, &[&str])],
+) -> Report {
     let events = events(trace);
     // Each birth, in the order the clone began: a child's first line can stand before the
     // line on which its parent's clone returns.
@@ -359,8 +448,9 @@ pub fn check(trace: &str, program: &Path) -> Report {
                 .push_back((*entered, at, parent));
         }
     }
-    let same =
-        |path: &str| std::fs::canonicalize(path).unwrap_or_else(|_| PathBuf::from(path)) == program;
+    let canonical = |path: &str| std::fs::canonicalize(path).unwrap_or_else(|_| path.into());
+    // The HTTP program's one socket of the network, per process.
+    let mut listening: BTreeMap<(u32, usize), NetworkSocket> = BTreeMap::new();
     let mut report = Report::default();
     let mut alive: BTreeMap<u32, Traced> = BTreeMap::new();
     // The unjudged numbers' control: the socket line and the bind line.
@@ -434,8 +524,16 @@ pub fn check(trace: &str, program: &Path) -> Report {
                         match exec_of(text) {
                             // What was started cannot be told, so it cannot be judged.
                             None => finding("F7", *entered),
-                            Some((path, words)) if same(&path) => {
-                                let command = command_of(&words);
+                            Some((path, words))
+                                if canonical(&path) == program
+                                    || http.is_some_and(|http| canonical(&path) == http) =>
+                            {
+                                let command = if canonical(&path) == program {
+                                    command_of(&words)
+                                } else {
+                                    now.listen = listen_of(&words);
+                                    HTTP
+                                };
                                 report.judged += 1;
                                 *report.commands.entry(command.to_owned()).or_default() += 1;
                                 argument_lists.push(words);
@@ -452,12 +550,45 @@ pub fn check(trace: &str, program: &Path) -> Report {
                         "socket" | "socketpair" => {
                             let family = first_argument(text);
                             *report.sockets.entry(family.to_owned()).or_default() += 1;
-                            if !LOCAL.contains(&family) {
+                            let allowed = if traced.command == HTTP {
+                                let stream = text.contains("SOCK_STREAM");
+                                let network = matches!(family, "AF_INET" | "AF_INET6");
+                                if network && stream && name == "socket" {
+                                    let first = !listening.contains_key(&traced.process);
+                                    listening.entry(traced.process).or_insert(NetworkSocket {
+                                        number,
+                                        line: *entered,
+                                        named: false,
+                                        bound: false,
+                                    });
+                                    first
+                                } else {
+                                    stream && LOCAL.contains(&family)
+                                }
+                            } else {
+                                LOCAL.contains(&family)
+                            };
+                            if !allowed {
                                 finding("F1", *entered);
                             }
                             if traced.command == "other" {
                                 finding("F6", *entered);
                             }
+                        }
+                        // To its own address, or F2 says so below.
+                        "bind" if families(text).any(|f| !LOCAL.contains(&f)) => {
+                            if let Some(socket) = listening.get_mut(&traced.process) {
+                                socket.named = true;
+                                socket.bound |= result_of(text) == Some("0");
+                            }
+                        }
+                        // Without a `bind` that worked, the system listens on every address.
+                        "listen"
+                            if listening
+                                .get(&traced.process)
+                                .is_some_and(|socket| !socket.bound) =>
+                        {
+                            finding("F1", *entered);
                         }
                         "io_uring_setup" => finding("F3", *entered),
                         "fork" | "vfork" if traced.judged => finding("F5", *entered),
@@ -468,7 +599,10 @@ pub fn check(trace: &str, program: &Path) -> Report {
                     }
                     for family in families(text) {
                         *report.addresses.entry(family.to_owned()).or_default() += 1;
-                        if !LOCAL.contains(&family) {
+                        let http_may = traced.command == HTTP
+                            && matches!(family, "AF_INET" | "AF_INET6")
+                            && http_address_allowed(name, text, traced.listen);
+                        if !LOCAL.contains(&family) && !http_may {
                             finding("F2", *entered);
                         }
                     }
@@ -482,6 +616,15 @@ pub fn check(trace: &str, program: &Path) -> Report {
                 }
             }
         }
+    }
+    // The HTTP program's socket of the network is its listener and nothing else. One for which
+    // no address was ever given can have connected by a call that is not traced (`sendto`).
+    for socket in listening.into_values().filter(|socket| !socket.named) {
+        report.findings.push(Finding {
+            key: "F1",
+            number: socket.number,
+            line: socket.line,
+        });
     }
     // A call is lost only as its whole process ends: one that goes on to call hides something.
     for (process, lost) in losses {
@@ -526,7 +669,7 @@ pub fn check(trace: &str, program: &Path) -> Report {
     {
         report.control = vec![socket, bind];
     }
-    for (name, words) in COVERAGE {
+    for &(name, words) in coverage {
         let seen = argument_lists.iter().any(|list| {
             words
                 .iter()

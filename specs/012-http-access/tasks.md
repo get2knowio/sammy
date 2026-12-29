@@ -156,14 +156,14 @@ each, never part of PR 1 or PR 2.
 
 **Purpose**: the workspace, the strict reading shared by both paths, a listener that refuses everything.
 
-- [ ] T045 New `http/Cargo.toml`, `http/Cargo.lock`, `http/src/main.rs`, `cli.rs`, `diag.rs`, `unsupported.rs` (contracts/ci-and-layout.md §1); root `Cargo.toml` `exclude` gains `"http"`; confirm the root `Cargo.lock` is byte-equal (CL01)
-- [ ] T046 [P] `http/tests/harness/` (`build.rs` building the root `sammy` as `experiments/remote/e2e/src/build.rs` does, `world.rs` starting both programs on port 0, `raw_http.rs` a raw-socket client)
-- [ ] T047 [P] [US7] New `http/tests/structure.rs`: CL03, CL04, CL05, HT01; and `http/tests/unsupported.rs`: HU01
-- [ ] T048 `tests/mcp_protocol.rs`: tests for a new `sammy::mcp::preflight` giving, for every row of the parity table, the finding of contracts/http-surface.md §3; seen to fail
-- [ ] T049 `src/mcp/mod.rs`: `pub fn preflight(bytes) -> Finding` extracted from `request()`; `handle_line_watching` calls it first, so the stdio path runs the same code; every existing MCP test still passes unchanged
-- [ ] T050 [US1] `http/tests/limits.rs` and a start test: the start rows of contracts/http-surface.md §1 (loopback only, `0.0.0.0` and names refused, port 0, the listening line, exit codes); seen to fail
-- [ ] T051 [US1] `http/src/cli.rs` and `http/src/listen.rs`: arguments, the loopback rule as one function, the accept loop (`hyper` `http1::Builder` with a timer, the header time, `keep_alive(false)`, the header bound, the connection bound)
-- [ ] T052 Gates for `http/` (fmt, clippy, test) and the root
+- [X] T045 New `http/Cargo.toml`, `http/Cargo.lock`, `http/src/main.rs`, `cli.rs`, `diag.rs`, `unsupported.rs` (contracts/ci-and-layout.md §1); root `Cargo.toml` `exclude` gains `"http"`; confirm the root `Cargo.lock` is byte-equal (CL01)
+- [X] T046 [P] `http/tests/harness/` (`build.rs` building the root `sammy` as `experiments/remote/e2e/src/build.rs` does, `world.rs` starting both programs on port 0, `raw_http.rs` a raw-socket client) — *Done as one `http/tests/harness/mod.rs` (it builds `sammy` with `cargo build` when first used) and `differences.rs`, not the three files named.*
+- [X] T047 [P] [US7] New `http/tests/structure.rs`: CL03, CL04, CL05, HT01; and `http/tests/unsupported.rs`: HU01 — *Written after the code. HU01 was cross-compiled, not run.*
+- [X] T048 `tests/mcp_protocol.rs`: tests for a new `sammy::mcp::preflight` giving, for every row of the parity table, the finding of contracts/http-surface.md §3; seen to fail
+- [X] T049 `src/mcp/mod.rs`: `pub fn preflight(bytes) -> Finding` extracted from `request()`; `handle_line_watching` calls it first, so the stdio path runs the same code; every existing MCP test still passes unchanged
+- [X] T050 [US1] `http/tests/limits.rs` and a start test: the start rows of contracts/http-surface.md §1 (loopback only, `0.0.0.0` and names refused, port 0, the listening line, exit codes); seen to fail — *Start tests are in `http/tests/start.rs`. Written after the code, not first; B13 shows the loopback test can fail.*
+- [X] T051 [US1] `http/src/cli.rs` and `http/src/listen.rs`: arguments, the loopback rule as one function, the accept loop (`hyper` `http1::Builder` with a timer, the header time, `keep_alive(false)`, the header bound, the connection bound)
+- [X] T052 Gates for `http/` (fmt, clippy, test) and the root
 
 **Checkpoint**: `sammy-http` starts on loopback and answers nothing useful.
 
@@ -173,27 +173,27 @@ each, never part of PR 1 or PR 2.
 
 ### Tests first
 
-- [ ] T053 [P] [US2] `http/tests/credentials.rs`: HC01 (VH06); `http/tests/browser.rs`: HB01, HB02 (VH07); seen to fail
-- [ ] T054 [P] [US1] `http/tests/parity.rs`: HP01, HP02, HP06 with the 23 search and 15 read cases of the root fixtures `mail/cases.json` and `mail/read-cases.json`, as `experiments/remote/e2e/tests/parity.rs` reads them; seen to fail
-- [ ] T055 [P] [US2] `http/tests/refusals.rs`: HP03 (all 21 kinds), HP04, HP05; the list of differences as data; seen to fail
-- [ ] T056 [P] [US3] `http/tests/policy.rs`: HO01, HO02, HF01; seen to fail
-- [ ] T057 [P] [US2] `http/tests/hostile.rs`: HH01, with the net count read after every case; seen to fail
+- [X] T053 [P] [US2] `http/tests/credentials.rs`: HC01 (VH06); `http/tests/browser.rs`: HB01, HB02 (VH07); seen to fail — *Written after the code, not first; seen to fail later against a stub gate (http-access.md §12.5).*
+- [X] T054 [P] [US1] `http/tests/parity.rs`: HP01, HP02, HP06 with the 23 search and 15 read cases of the root fixtures `mail/cases.json` and `mail/read-cases.json`, as `experiments/remote/e2e/tests/parity.rs` reads them; seen to fail — *As T053; HP06 checks data only.*
+- [X] T055 [P] [US2] `http/tests/refusals.rs`: HP03 (all 21 kinds), HP04, HP05; the list of differences as data; seen to fail — *As T053.*
+- [X] T056 [P] [US3] `http/tests/policy.rs`: HO01, HO02, HF01; seen to fail — *As T053.*
+- [X] T057 [P] [US2] `http/tests/hostile.rs`: HH01, with the net count read after every case; seen to fail — *As T053.*
 
 ### Implementation
 
-- [ ] T058 [US2] `http/src/answer.rs`: every constant answer and status of contracts/http-surface.md §2 and §3; no function there takes caller text
-- [ ] T059 [US2] `http/src/gate.rs`: G1 to G8 as a tower layer, with the counters by kind
-- [ ] T060 [US2] `http/src/gate.rs`: G9 to G11 (`sammy::mcp::preflight` on the bytes as sent, the header-against-body compare, the id rule); the bytes and the token placed in the request's extensions
-- [ ] T061 [US1] `http/src/channel.rs`: the frame of contracts/remote-endpoint.md over a Unix stream; closing on drop
-- [ ] T062 [US1] `http/src/handler.rs`: the `ServerHandler` for `discover`, `list_tools`, `call_tool`: raw bytes and token from the extensions, the frame, the service's reply turned into the SDK's result or error; never the SDK's parsed arguments; select on the request's cancellation token and drop the channel
-- [ ] T063 [US2] `http/src/gate.rs` and `http/src/main.rs`: the safety net (contracts/http-surface.md §4); the SDK's settings of §9; no `tracing` subscriber
-- [ ] T064 [P] [US1] `http/tests/sdk_client.rs`: HS01 with the SDK's own client
-- [ ] T065 Gates for `http/` and the root
+- [X] T058 [US2] `http/src/answer.rs`: every constant answer and status of contracts/http-surface.md §2 and §3; no function there takes caller text
+- [X] T059 [US2] `http/src/gate.rs`: G1 to G8 as a tower layer, with the counters by kind — *The gate is a plain function, not a `tower` layer.*
+- [X] T060 [US2] `http/src/gate.rs`: G9 to G11 (`sammy::mcp::preflight` on the bytes as sent, the header-against-body compare, the id rule); the bytes and the token placed in the request's extensions
+- [X] T061 [US1] `http/src/channel.rs`: the frame of contracts/remote-endpoint.md over a Unix stream; closing on drop
+- [X] T062 [US1] `http/src/handler.rs`: the `ServerHandler` for `discover`, `list_tools`, `call_tool`: raw bytes and token from the extensions, the frame, the service's reply turned into the SDK's result or error; never the SDK's parsed arguments; select on the request's cancellation token and drop the channel
+- [X] T063 [US2] `http/src/gate.rs` and `http/src/main.rs`: the safety net (contracts/http-surface.md §4); the SDK's settings of §9; no `tracing` subscriber
+- [X] T064 [P] [US1] `http/tests/sdk_client.rs`: HS01 with the SDK's own client
+- [X] T065 Gates for `http/` and the root
 
 ### The checks can fail
 
-- [ ] T066 [US2] Breakages B2, B5, B6, B7, B12: make each change, see the named row fail, undo; record
-- [ ] T067 [US1] Breakage B13: the same
+- [X] T066 [US2] Breakages B2, B5, B6, B7, B12: make each change, see the named row fail, undo; record
+- [X] T067 [US1] Breakage B13: the same
 
 **Checkpoint**: US1, US2, US3 hold over HTTP; parity holds with six listed differences.
 
@@ -201,12 +201,12 @@ each, never part of PR 1 or PR 2.
 
 ## Phase 8: User Stories 4, 5 and 6 over HTTP (PR 2)
 
-- [ ] T068 [P] [US4] `http/tests/departure.rs`: HD01, HD02, HD03
-- [ ] T069 [P] [US5] `http/tests/revocation.rs`: HR01, HR02
-- [ ] T070 [P] [US6] `http/tests/limits.rs`: HL01, HL02, one test per row of the limits table of plan.md
-- [ ] T071 [US6] `http/src/gate.rs`: the body time; `http/src/answer.rs`: `limit` → 429, `busy` → 503; anything T068 to T070 show missing
-- [ ] T072 [P] [US2] `http/tests/privacy.rs`: HV01, HV02 (a canary in every caller-chosen position; every token and every 8-character piece of one)
-- [ ] T073 Gates for `http/` and the root
+- [X] T068 [P] [US4] `http/tests/departure.rs`: HD01, HD02, HD03
+- [X] T069 [P] [US5] `http/tests/revocation.rs`: HR01, HR02
+- [X] T070 [P] [US6] `http/tests/limits.rs`: HL01, HL02, one test per row of the limits table of plan.md
+- [X] T071 [US6] `http/src/gate.rs`: the body time; `http/src/answer.rs`: `limit` → 429, `busy` → 503; anything T068 to T070 show missing
+- [X] T072 [P] [US2] `http/tests/privacy.rs`: HV01, HV02 (a canary in every caller-chosen position; every token and every 8-character piece of one)
+- [X] T073 Gates for `http/` and the root
 
 **Checkpoint**: every story but US7 and US8 is shown on Linux.
 
@@ -214,16 +214,16 @@ each, never part of PR 1 or PR 2.
 
 ## Phase 9: User Story 7 — CI, supply chain, release verification, claims (PR 2)
 
-- [ ] T074 [US7] `.github/workflows/ci.yml`: the steps of contracts/ci-and-layout.md §3 (lint, the 1.89 check, the six test legs, the supply-chain job with `EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5`); confirm the pin again with `git ls-remote https://github.com/EmbarkStudios/cargo-deny-action 'refs/tags/v2.1.5' 'refs/tags/v2.1.5^{}'`
-- [ ] T075 [P] [US7] New `deny.toml` and `http/deny.toml` (contracts/ci-and-layout.md §4)
-- [ ] T076 [P] [US7] `.github/dependabot.yml`: the `/http` entry; `release-please-config.json`: `http/Cargo.toml` and the six jsonpath entries for `http/Cargo.lock`
-- [ ] T077 [US7] `tests/release_claims.rs`: VH02, VH03, each with its list of spellings it must catch; the two-`PROGRAM`-constants rule scans `http/src` too
-- [ ] T078 [P] [US7] `http/tests/sockets.rs`: VH04, VH05 (Linux; a visible non-selection elsewhere)
-- [ ] T079 [US7] Breakage B16: add `TcpStream::connect` to `http/src`, see VH02 fail, undo; record
-- [ ] T080 [US7] `SECURITY.md`, `README.md`, `AGENTS.md`, `http/README.md`: the final wording of contracts/document-corrections.md §1, the five statements of FR-027a in each of the three places, who is served and who is not (FR-054), what is not noticed (FR-039), every limit and its value (FR-042), the dependency cost in the words of C46
-- [ ] T081 [US7] `docs/verification/readiness.md`: C42, C43, C46, C47 and rows VH02 to VH07; `docs/verification/readiness.sh` runs the `http/` suite
-- [ ] T082 [US7] Read every sentence about listening, connecting and stored secrets in the three documents and note beside each, in `docs/verification/http-access.md`, the row that backs it or "documented" / "unverified" (SC-012)
-- [ ] T083 [US7] If spec 013 has merged: add the `sammy-http` line to its allowed-sockets table, its checker constant and its record, with a trace case, in one commit with VC11 and SECURITY.md (contracts/release-verification.md §4). If it has not: comment on its pull request or branch issue with that line. Say which was done
+- [X] T074 [US7] `.github/workflows/ci.yml`: the steps of contracts/ci-and-layout.md §3 (lint, the 1.89 check, the six test legs, the supply-chain job with `EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5`); confirm the pin again with `git ls-remote https://github.com/EmbarkStudios/cargo-deny-action 'refs/tags/v2.1.5' 'refs/tags/v2.1.5^{}'`
+- [X] T075 [P] [US7] New `deny.toml` and `http/deny.toml` (contracts/ci-and-layout.md §4)
+- [X] T076 [P] [US7] `.github/dependabot.yml`: the `/http` entry; `release-please-config.json`: `http/Cargo.toml` and the six jsonpath entries for `http/Cargo.lock`
+- [X] T077 [US7] `tests/release_claims.rs`: VH02, VH03, each with its list of spellings it must catch; the two-`PROGRAM`-constants rule scans `http/src` too
+- [X] T078 [P] [US7] `http/tests/sockets.rs`: VH04, VH05 (Linux; a visible non-selection elsewhere)
+- [X] T079 [US7] Breakage B16: add `TcpStream::connect` to `http/src`, see VH02 fail, undo; record
+- [X] T080 [US7] `SECURITY.md`, `README.md`, `AGENTS.md`, `http/README.md`: the final wording of contracts/document-corrections.md §1, the five statements of FR-027a in each of the three places, who is served and who is not (FR-054), what is not noticed (FR-039), every limit and its value (FR-042), the dependency cost in the words of C46
+- [X] T081 [US7] `docs/verification/readiness.md`: C42, C43, C46, C47 and rows VH02 to VH07; `docs/verification/readiness.sh` runs the `http/` suite
+- [X] T082 [US7] Read every sentence about listening, connecting and stored secrets in the three documents and note beside each, in `docs/verification/http-access.md`, the row that backs it or "documented" / "unverified" (SC-012)
+- [X] T083 [US7] If spec 013 has merged: add the `sammy-http` line to its allowed-sockets table, its checker constant and its record, with a trace case, in one commit with VC11 and SECURITY.md (contracts/release-verification.md §4). If it has not: comment on its pull request or branch issue with that line. Say which was done — *Spec 013 had merged: line, checker, record, cases TC22 to TC25 added; the runtime row is `vh05_…` on a second trace. Not committed.*
 
 **Checkpoint**: the claims are true and each is backed or labelled.
 
@@ -231,11 +231,11 @@ each, never part of PR 1 or PR 2.
 
 ## Phase 10: User Story 8 and the record (PR 2)
 
-- [ ] T084 [US8] `http/src/cli.rs` and `http/src/gate.rs`: `--host <name[:port]>` entries in G4; `http/tests/browser.rs`: a listed name is accepted, an unlisted one refused; `http/README.md`: a forwarder section that names no product as observed
-- [ ] T085 [US8] `docs/verification/http-access.md`: the manual checklist of quickstart.md §6, every step "not observed" (FR-062, SC-013)
-- [ ] T086 `docs/verification/http-access.md`: the final record of contracts/release-verification.md §6: commit, hosts, commands, parity counts, each limit and its test, the package count and declared minimum Rust, observed / documented / unverified per platform
-- [ ] T087 Search every document changed by this feature for a statement that a real agent, private network or second device was observed; there must be none (SC-013)
-- [ ] T088 The whole gate list of plan.md, with `http` in the loop, the 1.89 check, and cross clippy for `http/` on both other targets
+- [X] T084 [US8] `http/src/cli.rs` and `http/src/gate.rs`: `--host <name[:port]>` entries in G4; `http/tests/browser.rs`: a listed name is accepted, an unlisted one refused; `http/README.md`: a forwarder section that names no product as observed
+- [X] T085 [US8] `docs/verification/http-access.md`: the manual checklist of quickstart.md §6, every step "not observed" (FR-062, SC-013)
+- [X] T086 `docs/verification/http-access.md`: the final record of contracts/release-verification.md §6: commit, hosts, commands, parity counts, each limit and its test, the package count and declared minimum Rust, observed / documented / unverified per platform
+- [X] T087 Search every document changed by this feature for a statement that a real agent, private network or second device was observed; there must be none (SC-013)
+- [X] T088 The whole gate list of plan.md, with `http` in the loop, the 1.89 check, and cross clippy for `http/` on both other targets — *Run on Linux x86_64 on an uncommitted tree; CI not run.*
 - [ ] T089 Comment by REST on #102, #90, #9, #36, #53, #106, #107, #101 and #27 with what this feature settles and leaves (contracts/document-corrections.md §3); the body ends with a blank line, `---`, and the generated-by line
 
 **Checkpoint — PR 2 can be opened.**

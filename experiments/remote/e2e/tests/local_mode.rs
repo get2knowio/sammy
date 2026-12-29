@@ -109,7 +109,7 @@ fn rl03_a_killed_connector_does_not_stop_the_service() {
         &json!({ "name": "mail.search", "arguments": search_arguments() }),
     ));
     assert_eq!(reply["result"]["isError"], false, "{reply}");
-    owner.deny(&id);
+    owner.deny_or_gone(&id);
     assert_eq!(world.sammy.stop(), 1);
 }
 

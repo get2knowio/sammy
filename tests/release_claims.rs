@@ -461,6 +461,41 @@ fn vx04_the_trace_checker_finds_what_it_must() {
         end(7)
     );
     found("TC19", &serve(&unborn), &[("F1", 7)]);
+    // TC27: a `clone3` whose flags the tracer could no longer read, because the process ended.
+    let blind = "5  clone3(0x7ffc3196e7e0, 88 <unfinished ...>\n";
+    found("TC27 at exit", &serve(blind), &[]);
+    assert_eq!(judge(&serve(blind)).lost_at_exit, 1);
+    let thread = |after: &str| {
+        serve(&format!(
+            "5  clone3({flags} => {{parent_tid=[7]}}, 88) = 7\n\
+             7  clone3(0x7ffc3196e7e0, 88 <unfinished ...>\n{}{after}",
+            end(7)
+        ))
+    };
+    let goes_on = thread("5  listen(3, 128) = 0\n");
+    found("TC27 going on", &goes_on, &[("F7", 7)]);
+    for (case, text) in [
+        (
+            "returned",
+            "5  clone3(0x7ffc3196e7e0, 88) = 7\n7  +++ exited with 0 +++\n",
+        ),
+        (
+            "readable",
+            "5  clone3({flags=CLONE_VM, exit_signal=SIGCHLD}, 88 <unfinished ...>\n",
+        ),
+        (
+            "another call",
+            "5  clone(0x7ffc3196e7e0, 88 <unfinished ...>\n",
+        ),
+    ] {
+        found(&format!("TC27 {case}"), &serve(text), &[("F5", 5)]);
+    }
+    // What such a call may have started is judged all the same.
+    let child = format!(
+        "{blind}7  socket(AF_INET, SOCK_STREAM, IPPROTO_IP) = 3\n{}",
+        end(7)
+    );
+    found("TC27 child", &serve(&child), &[("F1", 7)]);
     // TC20: the program started another way; what cannot be told apart from it.
     let network = "5  socket(AF_INET, SOCK_STREAM, IPPROTO_IP) = 3\n";
     for start in [
@@ -496,6 +531,86 @@ fn vx04_the_trace_checker_finds_what_it_must() {
         assert!(!report.passes(), "TC16 {case}: {report:?}");
         assert_eq!(report.judged, 0, "TC16 {case}");
     }
+
+    // TC22 to TC26 (spec 012): the HTTP program, judged by its path.
+    let http_path = Path::new("/x/sammy-http");
+    let http_exec = concat!(
+        "8  execve(\"/x/sammy-http\", [\"/x/sammy-http\", \"--listen\", \"127.0.0.1:0\", ",
+        "\"--service\", \"/tmp/s\"], 0x7f /* 9 vars */) = 0\n",
+    );
+    let covered: String = (301..)
+        .zip([
+            ", \"serve\", \"--store\"",
+            ", \"serve\", \"--http-endpoint\"",
+        ])
+        .map(|(n, words)| exec(n, words) + &end(n))
+        .collect();
+    let judge_http = |body: &str| {
+        let text = format!("{listener}{covered}{http_exec}{body}{}", end(8));
+        trace::check_http(&text, program, http_path)
+    };
+    let tcp = "8  socket(AF_INET, SOCK_STREAM|SOCK_CLOEXEC, IPPROTO_IP) = 3\n";
+    let bind = |ip: &str| {
+        format!(
+            "8  bind(3, {{sa_family=AF_INET, sin_port=htons(0), \
+             sin_addr=inet_addr(\"{ip}\")}}, 16) = 0\n"
+        )
+    };
+    let accept = |ip: &str| {
+        format!(
+            "8  accept4(3, {{sa_family=AF_INET, sin_port=htons(5), \
+             sin_addr=inet_addr(\"{ip}\")}}, [128 => 16], SOCK_CLOEXEC) = 4\n"
+        )
+    };
+    let service = concat!(
+        "8  socket(AF_UNIX, SOCK_STREAM|SOCK_CLOEXEC, 0) = 5\n",
+        "8  connect(5, {sa_family=AF_UNIX, sun_path=\"/tmp/s\"}, 9) = 0\n",
+    );
+    let good = format!("{tcp}{}{}{service}", bind("127.0.0.1"), accept("127.0.0.1"));
+    let report = judge_http(&good);
+    assert!(report.passes(), "TC22: {report:?}");
+    let outward = concat!(
+        "8  connect(5, {sa_family=AF_INET, sin_port=htons(443), ",
+        "sin_addr=inet_addr(\"127.0.0.1\")}, 16) = 0\n",
+    );
+    for (case, body, expected) in [
+        ("TC23 connect, even to loopback", outward.to_owned(), "F2"),
+        (
+            "TC24 a second socket",
+            format!("{tcp}{}{tcp}", bind("127.0.0.1")),
+            "F1",
+        ),
+        ("TC26 a socket never bound", tcp.to_owned(), "F1"),
+        (
+            "TC24 a datagram",
+            "8  socket(AF_INET, SOCK_DGRAM, IPPROTO_IP) = 3\n".to_owned(),
+            "F1",
+        ),
+        ("TC25 another address", bind("0.0.0.0"), "F2"),
+        ("TC25 a peer elsewhere", accept("192.0.2.1"), "F2"),
+    ] {
+        assert_eq!(keys(&judge_http(&body)), [(expected, 8)], "{case}");
+    }
+    // Listening without a `bind` that worked is listening on every address.
+    let listen = "8  listen(3, 128) = 0\n";
+    let taken = bind("127.0.0.1").replace("= 0\n", "= -1 EADDRINUSE (Address already in use)\n");
+    let report = judge_http(&format!("{tcp}{taken}"));
+    assert!(report.passes(), "TC26 an address in use: {report:?}");
+    for (case, body, expected) in [
+        ("TC26 no bind", format!("{tcp}{listen}"), 2),
+        ("TC26 a failed bind", format!("{tcp}{taken}{listen}"), 1),
+    ] {
+        assert_eq!(
+            keys(&judge_http(&body)),
+            vec![("F1", 8); expected],
+            "{case}"
+        );
+    }
+    let report = judge_http(&format!("{tcp}{}{listen}", bind("127.0.0.1")));
+    assert!(report.passes(), "TC26 a listener: {report:?}");
+    // The line is the HTTP program's alone: `serve` still opens nothing of the network.
+    let in_serve = serve(&bind("127.0.0.1").replacen("8  ", "5  ", 1));
+    found("TC22 serve", &in_serve, &[("F2", 5)]);
 }
 
 // ---------------------------------------------------------------------------------------
@@ -863,10 +978,22 @@ fn network_names(source: &str) -> Vec<String> {
     found
 }
 
-/// The locked packages: the five of this repository and eleven that read and write JSON.
-/// None of them has a networking interface. A new one is a finding until someone has looked.
-const LOCKED: [&str; 16] = [
+/// The locked packages: the five of this repository, eleven that read and write JSON, and
+/// nine that came with `sha2`, the hash of a client token (spec 012; the maintainer chose the
+/// package over a hash written here). One of the nine, `libc`, is the system's C interface and
+/// so does name networking calls; `cpufeatures` asks for it on some targets, to find out what
+/// the processor can do. That Sammy's own sources call none of them is VC05's other half, and
+/// what the running programs do is VC09 and VC11. A new package is a finding until someone
+/// has looked.
+const LOCKED: [&str; 25] = [
+    "block-buffer",
+    "cfg-if",
+    "cpufeatures",
+    "crypto-common",
+    "digest",
+    "hybrid-array",
     "itoa",
+    "libc",
     "memchr",
     "proc-macro2",
     "quote",
@@ -879,7 +1006,9 @@ const LOCKED: [&str; 16] = [
     "serde_core",
     "serde_derive",
     "serde_json",
+    "sha2",
     "syn",
+    "typenum",
     "unicode-ident",
     "zmij",
 ];
@@ -982,8 +1111,10 @@ fn vc05_no_source_and_no_locked_package_offers_a_socket_of_the_network() {
     assert_eq!(read, [1, 1], "{runners:?} were not read");
 
     // The runners start what they are given: these are the only two programs that is.
+    // The HTTP program's sources are searched too: it starts none.
     let mut programs: Vec<String> = product_sources()
         .iter()
+        .chain(&http_sources())
         .flat_map(|(_, text)| {
             without_comments(text)
                 .lines()
@@ -1000,6 +1131,153 @@ fn vc05_no_source_and_no_locked_package_offers_a_socket_of_the_network() {
             r#"const PROGRAM: &str = r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe";"#,
         ]
     );
+}
+
+/// The sources of the HTTP program (spec 012), a workspace of its own beside the product's.
+fn http_sources() -> Vec<(PathBuf, String)> {
+    let mut files = Vec::new();
+    files_under(&repository().join("http/src"), &mut files);
+    files
+        .into_iter()
+        .filter(|path| path.extension().is_some_and(|e| e == "rs"))
+        .map(|path| {
+            let text = std::fs::read_to_string(&path).expect("a source file");
+            (path, text)
+        })
+        .collect()
+}
+
+/// What in a source text of the HTTP program could make a connection outward, resolve a name,
+/// start a program, bring in text this check does not read, or step outside the language's
+/// guarantees. `connect` and `connect_…` are findings but for `UnixStream::connect`: the
+/// service's socket.
+fn outward_names(source: &str) -> Vec<String> {
+    const FORBIDDEN: [&str; 13] = [
+        "client",
+        "Client",
+        "UnixDatagram",
+        "lookup_host",
+        "ToSocketAddrs",
+        "to_socket_addrs",
+        "UdpSocket",
+        "TcpSocket",
+        "reqwest",
+        "include",
+        "extern",
+        "libc",
+        "unsafe",
+    ];
+    let tokens = tokens(source);
+    let mut found = Vec::new();
+    for (at, token) in tokens.iter().enumerate() {
+        let before =
+            |path: &[&str]| at >= path.len() && tokens[at - path.len()..at].iter().eq(path);
+        let finding = FORBIDDEN.contains(&token.as_str())
+            // Another type under the one name that may connect.
+            || (token == "UnixStream" && at > 0 && ["as", "type"].contains(&&*tokens[at - 1]))
+            || ((token == "connect" || token.starts_with("connect_"))
+                && !before(&["UnixStream", ":", ":"]))
+            || (token == "process"
+                && !(before(&["std", ":", ":"])
+                    && tokens[at + 1..].iter().take(3).eq(&[":", ":", "ExitCode"])));
+        // `forbid(unsafe_code)` is the word `unsafe_code`, which is not `unsafe`.
+        if finding {
+            found.push(token.clone());
+        }
+    }
+    found
+}
+
+/// The HTTP program names no connection outward. Static evidence; what it holds open while it
+/// runs is VH04 and VH05 (`http/tests/sockets.rs`), and the system-call trace VC11.
+#[test]
+fn vh02_the_http_program_names_no_connection_outward() {
+    let _rows = rows(
+        "vh02_the_http_program_names_no_connection_outward",
+        &["VH02"],
+    );
+    for caught in [
+        "TcpStream::connect(a)",
+        "tokio::net::TcpStream::connect(a)",
+        "std::net::TcpStream::connect_timeout(&a, t)",
+        "socket.connect(a)",
+        "use tokio::net::TcpStream as S; fn f() { S::connect(a) }",
+        "use tokio::net::TcpStream as UnixStream; fn f() { UnixStream::connect(a) }",
+        "type UnixStream = TcpStream;",
+        "hyper_util::client::legacy::Client::builder(e).build_http()",
+        "tokio::net::TcpSocket::new_v4()",
+        "tokio::net::lookup_host(name)",
+        "use std::net::ToSocketAddrs;",
+        "name.to_socket_addrs()",
+        "std::net::UdpSocket::bind(a)",
+        "reqwest::get(url)",
+        "std::process::Command::new(\"curl\")",
+        "use tokio::{net, process};",
+        "include!(\"other.rs\");",
+        "extern crate x;",
+        "unsafe { f() }",
+    ] {
+        assert!(!outward_names(caught).is_empty(), "missed: {caught}");
+    }
+    for passed in [
+        "UnixStream::connect(service).await",
+        "std::process::ExitCode",
+        "#![forbid(unsafe_code)]",
+        "TcpListener::bind(address) // TcpStream::connect",
+    ] {
+        assert_eq!(outward_names(passed), Vec::<String>::new(), "{passed}");
+    }
+    let sources = http_sources();
+    assert!(sources.len() > 5, "the sources were not found");
+    for (path, text) in sources {
+        assert_eq!(outward_names(&text), Vec::<String>::new(), "{path:?}");
+    }
+}
+
+/// Network names are in the HTTP program's sources and in no other source outside the
+/// experiments.
+#[test]
+fn vh03_only_the_http_program_names_the_network() {
+    let _rows = rows("vh03_only_the_http_program_names_the_network", &["VH03"]);
+    fn sources_under(directory: &Path, into: &mut Vec<PathBuf>) {
+        for entry in std::fs::read_dir(directory).expect("a directory of the repository") {
+            let path = entry.expect("an entry").path();
+            let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
+            let Some(name) = name else { continue };
+            if !path.is_dir() || name.starts_with('.') || name == "target" || name == "experiments"
+            {
+                continue;
+            }
+            if name == "src" {
+                files_under(&path, into);
+            } else {
+                sources_under(&path, into);
+            }
+        }
+    }
+    let mut files = Vec::new();
+    sources_under(repository(), &mut files);
+    let http = repository().join("http");
+    let (mut inside, mut outside) = (0, 0);
+    for path in files {
+        if path.extension().is_none_or(|e| e != "rs") {
+            continue;
+        }
+        let text = std::fs::read_to_string(&path).expect("a source file");
+        // Starting a program and reading other text are VC05's and VH02's.
+        let network = network_names(&text)
+            .into_iter()
+            .filter(|name| !["process", "include", "extern", "libc"].contains(&name.as_str()))
+            .count();
+        if path.starts_with(&http) {
+            inside += network;
+        } else {
+            outside += 1;
+            assert_eq!(network, 0, "{path:?} names the network");
+        }
+    }
+    assert!(inside > 0, "the listener was not found");
+    assert!(outside > 20, "the other sources were not found");
 }
 
 #[test]
@@ -4100,6 +4378,36 @@ mod served {
         let summary = report.summary();
         print!("{summary}");
         evidence::append("trace.txt", &summary);
+        assert!(report.passes(), "{:?}", report.failures());
+    }
+
+    /// VH05, under the trace: a run of the HTTP program's suite, traced the same way, in
+    /// `SAMMY_HTTP_TRACE`, with its target directory in `SAMMY_HTTP_TARGET`. `sammy-http` may
+    /// hold its listener and loopback peers and connects only to Unix sockets; the service it
+    /// ran with is held to its own line.
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "needs the trace of a run of http/: the trace job and the entry command run it by name"]
+    fn vh05_no_process_of_the_http_run_connects_outward() {
+        let _rows = rows(
+            "vh05_no_process_of_the_http_run_connects_outward",
+            &["VH05"],
+        );
+        let given =
+            |name: &str| std::env::var_os(name).unwrap_or_else(|| panic!("{name} is not set"));
+        let text = std::fs::read(given("SAMMY_HTTP_TRACE")).expect("the trace can be read");
+        let target = std::path::PathBuf::from(given("SAMMY_HTTP_TARGET"));
+        let built = |path: &str| {
+            std::fs::canonicalize(target.join(path)).expect("the program that was run")
+        };
+        let report = trace::check_http(
+            &String::from_utf8_lossy(&text),
+            &built("sammy-root/debug/sammy"),
+            &built("debug/sammy-http"),
+        );
+        let summary = report.summary();
+        print!("{summary}");
+        evidence::append("trace-http.txt", &summary);
         assert!(report.passes(), "{:?}", report.failures());
     }
 

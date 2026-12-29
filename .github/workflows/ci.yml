@@ -29,6 +29,7 @@ jobs:
             . -> target
             experiments/mcp -> target
             experiments/remote -> target
+            http -> target
       - run: cargo fmt --all -- --check
       - run: cargo clippy --all-targets --all-features --locked -- -D warnings
       # experiments/mcp is a workspace of its own, so the commands above do not see it.
@@ -37,6 +38,9 @@ jobs:
       # experiments/remote is a workspace of its own too (spec 009): a prototype, not the product.
       - run: cargo fmt --all --manifest-path experiments/remote/Cargo.toml -- --check
       - run: cargo clippy --manifest-path experiments/remote/Cargo.toml --all-targets --all-features --locked -- -D warnings
+      # The HTTP program (spec 012): part of the product, in a workspace of its own.
+      - run: cargo fmt --all --manifest-path http/Cargo.toml -- --check
+      - run: cargo clippy --manifest-path http/Cargo.toml --all-targets --all-features --locked -- -D warnings
 
   msrv:
     name: Minimum Rust (1.85)
@@ -47,6 +51,10 @@ jobs:
       # experiments/mcp and experiments/remote need a newer Rust and are outside this workspace, so they are not checked.
       - run: rustup toolchain install 1.85 --profile minimal
       - run: cargo +1.85 check --workspace --all-targets --locked
+      # http/ is built on the official MCP SDK, whose tree declares 1.89. It has its own minimum,
+      # so that the service's stays 1.85.
+      - run: rustup toolchain install 1.89 --profile minimal
+      - run: cargo +1.89 check --manifest-path http/Cargo.toml --all-targets --locked
 
   test:
     name: Test (${{ matrix.name }})
@@ -70,6 +78,7 @@ jobs:
             . -> target
             experiments/mcp -> target
             experiments/remote -> target
+            http -> target
       # Clippy per platform: target-gated adapter code (Apple Events, Outlook
       # COM) only compiles on its own OS, so the Linux lint job cannot see it.
       - run: cargo clippy --all-targets --all-features --locked -- -D warnings
@@ -82,6 +91,24 @@ jobs:
       # they are compiled for Unix only; elsewhere the programs are checked to report unsupported.
       - run: cargo clippy --manifest-path experiments/remote/Cargo.toml --all-targets --all-features --locked -- -D warnings
       - run: cargo test --manifest-path experiments/remote/Cargo.toml --all-features --locked
+      # The HTTP program (spec 012). Its tests start the real service and the real program on
+      # loopback; on Windows they check that it reports unsupported.
+      - run: cargo clippy --manifest-path http/Cargo.toml --all-targets --all-features --locked -- -D warnings
+      - run: cargo test --manifest-path http/Cargo.toml --all-features --locked
+      - run: cargo build --release --locked --manifest-path http/Cargo.toml
+
+  # Advisories, licences and sources of both product dependency trees (spec 012).
+  supply-chain:
+    name: Supply chain
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          manifest-path: Cargo.toml
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          manifest-path: http/Cargo.toml
 
   # Spec 013 (#101): "makes no network connection" is watched, not only read from the sources.
   # The whole release-claims suite runs under a system-call trace, and row VC11 fails on a socket
@@ -117,3 +144,19 @@ jobs:
           set -o pipefail
           cargo test --release --locked --test release_claims -- --ignored --nocapture vc11_ | tee "$RUNNER_TEMP/vc11.txt"
           grep -q '^test result: ok. 1 passed; 0 failed; 0 ignored' "$RUNNER_TEMP/vc11.txt"
+      # The HTTP program (spec 012) is judged by its path on a trace of its own suite.
+      - run: cargo test --locked --manifest-path http/Cargo.toml --no-run
+      - run: cargo build --locked --bin sammy --target-dir http/target/sammy-root
+      - name: The HTTP program's suite under a system-call trace
+        run: >
+          strace -f -s 16 --seccomp-bpf -o "$RUNNER_TEMP/sammy-http-trace.txt"
+          -e "trace=socket,socketpair,connect,bind,listen,accept,accept4,io_uring_setup,execve,execveat,clone,clone3,?fork,?vfork"
+          cargo test --locked --manifest-path http/Cargo.toml
+      - name: The HTTP program opened only its listener and Unix sockets (row VH05)
+        env:
+          SAMMY_HTTP_TRACE: ${{ runner.temp }}/sammy-http-trace.txt
+          SAMMY_HTTP_TARGET: ${{ github.workspace }}/http/target
+        run: |
+          set -o pipefail
+          cargo test --release --locked --test release_claims -- --ignored --nocapture vh05_ | tee "$RUNNER_TEMP/vh05.txt"
+          grep -q '^test result: ok. 1 passed; 0 failed; 0 ignored' "$RUNNER_TEMP/vh05.txt"

@@ -6,7 +6,7 @@ resolver = "3"
 members = [".", "crates/sammy-core", "crates/sammy-mail-memory", "crates/sammy-mail-apple", "crates/sammy-mail-outlook"]
 default-members = [".", "crates/sammy-core", "crates/sammy-mail-memory", "crates/sammy-mail-apple", "crates/sammy-mail-outlook"]
 # experiments/mcp (spec 003) and experiments/remote (spec 009) are workspaces of their own.
-exclude = ["experiments/mcp", "experiments/remote"]
+exclude = ["experiments/mcp", "experiments/remote", "http"]
 
 [workspace.package]
 # release-please rewrites the next line; keep its trailing marker.
@@ -44,6 +44,8 @@ sammy-mail-outlook = { path = "crates/sammy-mail-outlook" }
 # `serde` without derive: the loader reads a private tree with a hand-written visitor.
 serde = { version = "1", default-features = false, features = ["std"] }
 serde_json = "1"
+# The hash of a client token (spec 012). The maintainer chose this package over a hash written here.
+sha2 = { version = "0.11", default-features = false }
 
 [lints]
 workspace = true

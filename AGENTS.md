@@ -15,9 +15,12 @@ Linux and macOS), with owner approval of each read, revocation and an audit
 log. A waiting request closes when its caller's connection input ends. With
 `serve --http-endpoint <path>` the service also accepts remote callers, told apart
 by client tokens, on a second owner-only socket; they are decided by the policy's
-`remote` rules alone, and only a hash of each token is kept. **No HTTP program
-exists yet** (spec 012, first part). `sammy serve`, `sammy bridge` and `sammy
-owner` open no network socket. The Apple
+`remote` rules alone, and only a hash of each token is kept. A separate program,
+`sammy-http` (`http/`, spec 012), listens on a loopback address the owner gives,
+speaks MCP 2026-07-28 over plain HTTP and hands each request unchanged to that
+socket; it decides nothing, and has been tried only on loopback with synthetic
+mail and the SDK's own client (no real agent, private network or second device).
+`sammy serve`, `sammy bridge` and `sammy owner` open no network socket. The Apple
 Mail script has a time limit of its own, unverified against Mail. The audit file is readable by the owner's account only, and is neither
 rotated nor tamper-evident. A result already returned is not recalled. An Apple
 Mail adapter for `mail.search` (`serve --apple-mail`) is built and **unverified**:
@@ -53,6 +56,13 @@ The repository is a Cargo workspace whose root is also the `sammy` package.
   target).
 - `fixtures/mail/`, `fixtures/policy/`: synthetic data.
 - `docs/decisions/`, `docs/verification/`: decisions and evidence.
+- `http/`: the HTTP program `sammy-http`, a workspace of its own with its own
+  lock file and minimum Rust (1.89). **The one place where network code and the
+  MCP SDK may be.** It depends on the root `sammy` package for `preflight`; the
+  root never depends on it, and no package enters the root lock because of it. (The root's own
+  `sha2`, for the hash of a client token, is the maintainer's choice.)
+  It listens only on loopback, connects only to the service's Unix socket, and
+  holds no decision. Its tests start the real service and program.
 - `experiments/`: prototypes, each with its own workspace. Its independent probe
   also checks the built `sammy` against
   `experiments/mcp/transcripts/sammy-local.txt`. `experiments/remote/` is the
@@ -66,6 +76,10 @@ cargo build
 cargo test --all-features --locked
 cargo fmt --all -- --check
 cargo clippy --all-targets --all-features --locked -- -D warnings
+# the HTTP program, a workspace of its own (needs Rust 1.89):
+cargo fmt --all --manifest-path http/Cargo.toml -- --check
+cargo clippy --manifest-path http/Cargo.toml --all-targets --all-features --locked -- -D warnings
+cargo test --manifest-path http/Cargo.toml --all-features --locked
 # the paired-device prototype, a workspace of its own:
 cargo fmt --all --manifest-path experiments/remote/Cargo.toml -- --check
 cargo clippy --manifest-path experiments/remote/Cargo.toml --all-targets --all-features --locked -- -D warnings
@@ -78,8 +92,11 @@ build on Linux, macOS and Windows (x86_64 and aarch64), so code gated to one
 OS is only checked there: keep it behind `#[cfg(target_os = ...)]` attributes
 and keep every platform building. One Linux job also runs `cargo check` on the
 declared minimum Rust (`rust-version`), which rejects syntax that stable accepts.
-The `trace` job runs the release-claims suite under `strace` on both Linux
-architectures and fails on a socket of the program that is not Unix-domain;
+The `trace` job runs the release-claims suite, and then the suite of `http/`,
+under `strace` on both Linux architectures; it fails on a socket of `sammy` that
+is not Unix-domain, and on anything of `sammy-http` beyond its one listener,
+loopback peers and Unix sockets. A `supply-chain` job runs `cargo-deny` over both
+dependency trees (`deny.toml`, `http/deny.toml`);
 changing what the program may open means changing the table in
 `specs/013-independent-safety-checks/contracts/network-trace.md` §3 with it.
 

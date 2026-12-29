@@ -84,7 +84,7 @@ Sammy's MCP tools.
   user or in a sandbox.
 - **Telling local clients or agents apart.** Any process of the owner's account
   can connect to the local socket, and all of them share one policy. Remote
-  clients are told apart by their tokens ([Remote callers](#remote-callers)).
+  clients are told apart by their tokens ([HTTP access](#http-access)).
 - **A flood of requests.** Nothing limits how fast a local caller can ask and leave, so
   one can bury a genuine request in your console and grow the audit log
   ([#107](https://github.com/get2knowio/sammy/issues/107)). None of them reads
@@ -104,50 +104,67 @@ been verified against Outlook (see
 [docs/verification/windows.md](docs/verification/windows.md)). On Windows the
 served path is unsupported.
 
-### Remote callers
+### HTTP access
 
-Off unless the owner asks for it: `sammy serve --http-endpoint <path>` makes a
-second owner-only socket, the remote endpoint, which takes one request per
-connection with a registered client's token. **No HTTP program exists yet**, so
-nothing on a network can reach it: only a process on the same device that the
-operating system lets open the socket, and which holds a token.
+Off unless the owner asks for it, in two parts. `sammy serve --http-endpoint <path>` makes a
+second owner-only socket, the remote endpoint, which takes one request per connection with a
+registered client's token. `sammy-http` ([`http/`](http/README.md)), a separate program the owner
+starts, listens on a loopback address and hands each well-formed request, unchanged, to that
+socket. The service alone decides.
 
-- The owner registers and revokes clients at the console (`client add`,
-  `client list`, `client revoke`). A token is shown once. Sammy keeps a SHA-256
-  hash of it in an owner-only file beside the socket (`<path>.clients`), and the
-  token nowhere. The hash function is written in this repository
-  (`src/sha256.rs`), tested against the published vectors, and not reviewed by
-  anyone outside the project.
-- A token does not expire. Whoever holds it is that client: Sammy cannot tell
-  two holders apart. Revoke the client to stop it.
-- A remote caller is decided by the policy's `remote` rules alone:
-  1. The remote profile is empty and denies everything until the owner writes a
-     rule there.
-  2. "Ask" keeps the owner in the decision for each read.
-  3. "Allow" for `mail.read` there sends message bodies to whoever presents that
-     client's token, with nobody asked and nothing shown at the device.
-  4. A token does not expire.
-  5. Revoking the client is how to stop it.
-- A caller that leaves after the last check still has the message read once, and
-  one whose departure something between it and the socket hides, by keeping its
-  own connection open, is not noticed.
-- Limits: 32 connections at once; for each client 60 calls a minute, 2 requests
-  waiting for the owner at once and 6 put before the owner a minute. For what a
-  remote rule allows outright, the 60 calls are the only bound for each client. A
-  process of the owner's account without a token can hold a place for 5 seconds,
-  and can do so again and again with all 32, which keeps remote clients out. It
-  gets nothing by it, and local clients keep their own places.
-- If `client revoke` answers `store_failed`, the client is stopped only until the
-  service is started again: repeat the command once the file can be written.
-- A clients file that is damaged or that others can access stops `sammy serve`
-  from starting at all, for local clients too.
+**Who it serves.** A caller on the owner's own machine, or one that a forwarder the owner runs
+brings from a private network to the loopback address. An agent hosted in a vendor's data centre
+is not served. Nothing here has been tried with a real agent product, a private network or a
+second device ([#119](https://github.com/get2knowio/sammy/issues/119)).
+
+**The token travels unencrypted** on loopback; Sammy has no certificate option. Between devices,
+the private network must encrypt.
+
+**Before you allow anything:**
+
+1. The remote profile is empty and denies everything until the owner writes a rule there.
+2. "Ask" keeps the owner in the decision for each read.
+3. "Allow" for `mail.read` there sends message bodies to whoever presents that client's token,
+   with nobody asked and nothing shown at the device.
+4. A token does not expire.
+5. Revoking the client is how to stop it.
+
+- The owner registers and revokes clients at the console (`client add`, `client list`,
+  `client revoke`). A token is shown once. Sammy keeps a SHA-256 hash of it in an owner-only file
+  beside the socket (`<path>.clients`), and the token nowhere. The hash is the `sha2` package's, tested here against the published vectors. That package and the
+  eight it brings into the service's lock file (one of them `libc`) were not audited by this project. Sammy cannot tell two holders of one token apart.
+- A request with an `Origin` header is refused, so a web page in a browser cannot use the access
+  point; the `Host` header is checked; a credential is needed on every request.
+- **Not noticed:** a caller that leaves after the last check still has the message read once; so
+  is a caller whose departure something between it and Sammy hides, by keeping its own connection
+  open.
+- **Limits**, fixed: 32 HTTP connections at once, one request on each; 5 s each for the
+  headers, for the body and for the answer to be taken; 16 KiB of headers, 1 MiB of body and 64 KiB
+  behind a request that waits; 32 connections to the service's remote
+  endpoint; for each client 60 calls a minute, 2 requests waiting for the owner at once and 6 put
+  before the owner a minute; 32 registered clients. For what a remote rule allows outright, the 60
+  calls are the only bound for each client. A process or peer without a token can hold a place for
+  some seconds, and can do so again and again with all 32, which keeps remote callers out. It gets
+  nothing by it, and local clients keep their own places.
+- If `client revoke` answers `store_failed`, the client is stopped only until the service is
+  started again: repeat the command once the file can be written.
+- A clients file that is damaged or that others can access stops `sammy serve` from starting at
+  all, for local clients too.
+- **Outside code.** `sammy-http` is built on the official MCP SDK, `tokio` and `hyper`. On Linux
+  x86_64 that is 81 packages from outside this repository; **they are not audited, and 58 of them
+  contain the word `unsafe`** in their sources. The service, the bridge, the console and the core
+  are built from none of them.
 
 ### Where secrets and credentials live
 
 Sammy holds no password, token or key for any mail account, and `sammy serve`,
 `sammy bridge` and `sammy owner` open no network socket and make no network
 connection. With the remote endpoint on, the service keeps a hash of each client
-token in an owner-only file; no token is stored. The prototype under
+token in an owner-only file; no token is stored. `sammy-http`, run only if the
+owner starts it, listens at the loopback address and port given and connects to
+nothing but the service on the same device: on Linux that is observed as it runs
+(its socket table and a system-call trace, on synthetic data), elsewhere it rests
+on reading its sources. No part of Sammy connects to another machine. The prototype under
 `experiments/remote/` is not part of Sammy; it opens loopback connections and
 keeps keys in files, and nothing here covers it.
 

@@ -102,7 +102,7 @@ waiting requests within 1 s (SC-006).
 | `src/control.rs:19, 22, 100-131, 215` | 256-byte lines, the five commands, the constant-time greeting compare, `"local-{n}"` |
 | `src/mcp/mod.rs:42, 45, 146-168, 170-277`; `src/mcp/wire.rs:125-202` | revision, 1 MiB bound, `handle_line_watching`, the strict reading (`pub(crate)`) |
 | `src/policy_file.rs` | the strict loader: repeated keys and unknown members refused |
-| `tests/independence.rs:41, 78, 112` | six dependencies; no network name in `src/`; only `endpoint/` names `local_endpoint` |
+| `tests/independence.rs:41, 78, 112` | six dependencies (seven since `sha2`, 2026-12-29); no network name in `src/`; only `endpoint/` names `local_endpoint` |
 | `tests/release_claims.rs:348, 391-442, 470-480, 548-556` | `LOCKED` (16), VC05, the two `PROGRAM` constants, the usage line |
 | `experiments/remote/e2e/src/build.rs:36` | a nested workspace building the product with `cargo build`: the pattern `http/` reuses |
 
@@ -225,6 +225,8 @@ token the caller presented. The service computes its SHA-256 and compares, in co
 with every stored hash. Sending a hash from the HTTP program was rejected: any process of the
 owner's account can read the hash file, so a hash proves nothing; the token does.
 
+**Amended 2026-12-29 (maintainer, 2026-12-29: "Use the sha2 crate"): the hash is the `sha2` package's, behind the same function; see `docs/verification/http-access.md` §17. The paragraph below is the superseded design.**
+
 **No new dependency for the hash.** `src/sha256.rs`: the function as published in FIPS 180-4,
 about 90 lines of safe Rust over `u32` arithmetic, tested against the published vectors (empty
 input, `abc`, the 448-bit and 896-bit messages, one million `a`). A token is 32 random bytes, so
@@ -335,7 +337,7 @@ Sammy's own test with the gate, and the gate's test fails with the gate step rem
 | D2 | A notification or a response (P13) gets 202 and no body | (b) the transport defines it |
 | D3 | An `id` that is not a string or an integer written plainly within ±(2⁶³−1) is refused over HTTP with `-32600` "Invalid request" and no `id`. Stdio serves `2.0` and 18446744073709551615. The SDK cannot return them unchanged (observed) | (a) narrower |
 | D4 | HTTP status codes exist: `-32601` → 404; `-32600`, `-32700`, `-32022`, an envelope `-32602` → 400; everything that reaches a tool → 200 | (b) |
-| D5 | Members of a result may be in a different order, and numbers that are whole may be written without a fraction | (b) serialization; values equal |
+| D5 | Members of a result may be in a different order | (b) serialization; values equal |
 | D6 | Refusals that only HTTP has: credential, `Origin`, `Host`, headers, limits | (b) |
 
 **Leaking (FR-070).** Every gate answer is a constant. The service's answers are what stdio
@@ -355,6 +357,8 @@ stdio, the 16 others are header cases the product's gate takes over (D6), one ve
 | Time to send the body | 5 s | the gate | 408 |
 | Header block | 16 KiB | hyper buffer bound | 431 |
 | Body | 1,048,576 bytes, as stdio | the gate, and the service again | 413 with stdio's "Invalid request" (P1) |
+| Time to take the answer | 5 s, as the service gives | `sammy-http` | the connection is closed |
+| Bytes behind a request that waits | 64 KiB, read only to see the end of input and thrown away | `sammy-http` | the connection is closed |
 | Requests per connection | 1 | `keep_alive(false)` | `Connection: close` |
 | Remote-endpoint connections at once | 32 | the service | `busy` → 503 |
 | Calls per client | 60 a minute | the service | `limit` → 429 |
@@ -367,8 +371,7 @@ policy denial uses (FR-044). Bounds that matter for safety are in the service, b
 program is not what the service trusts. None of them touches the 16 local places.
 
 **What is not noticed (FR-039)**: a caller that leaves after the last look; a departure hidden by
-an intermediary; and a caller that sends more bytes behind its request before leaving (observed,
-R-V4). Each ends at the service's waiting time, and the per-client bounds cap how many.
+an intermediary. Each ends at the service's waiting time, and the per-client bounds cap how many.
 
 ### 6. Release verification and claims (FR-052, FR-053, SC-009)
 
@@ -468,7 +471,7 @@ cargo clippy --manifest-path http/Cargo.toml --all-targets --all-features --lock
 | --- | --- |
 | The SDK changes what it answers by itself in a later release | exact pin; the safety-net count; the parity suite runs on every dependabot pull request |
 | The gate and the stdio layer drift | one function, `preflight`, used by both |
-| A hand-written hash is wrong | the published vectors; it guards 256-bit random tokens, not passwords |
+| A hand-written hash is wrong (superseded: the hash is `sha2`'s since 2026-12-29) | the published vectors; it guards 256-bit random tokens, not passwords |
 | macOS differs (socket options, close detection) | CI legs; departure tests use the service's bound, not the SDK's speed |
 | The tree does not build on 1.89 | the CI step; if it fails, the declared minimum is raised and said, never the root's |
 | A forwarder hides a close | documented; bounded by the waiting time |
@@ -478,6 +481,6 @@ cargo clippy --manifest-path http/Cargo.toml --all-targets --all-features --lock
 
 | Cost | Why it is needed | Simpler alternative rejected because |
 | --- | --- | --- |
-| A hand-written SHA-256 in `src/` | FR-018 wants a one-way hash, FR-074 wants the service to check the token itself, and `sammy serve` must keep its dependency list | adding `sha2` to the root lock breaks SC-017; hashing in `sammy-http` breaks FR-074; storing tokens breaks FR-018 |
+| A hand-written SHA-256 in `src/` (superseded 2026-12-29: the maintainer chose `sha2` and amended SC-017) | FR-018 wants a one-way hash, FR-074 wants the service to check the token itself, and `sammy serve` must keep its dependency list | adding `sha2` to the root lock breaks SC-017; hashing in `sammy-http` breaks FR-074; storing tokens breaks FR-018 |
 | A fourteenth audit member, `count`, on two new events | FR-031 and FR-044 want a count per period, and the format has no place for a number | one record per refusal lets a hostile caller fill the log; a count hidden in another member would break that member's grammar |
 | A second workspace | the root lock and the 1.85 check must not change | see Packaging |

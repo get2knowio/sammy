@@ -176,6 +176,10 @@ the suite observes.
   (`traced.txt`, `traced/`, `trace-raw.txt`), then row VC11 on that trace (`trace-check.txt`,
   `trace.txt`). Elsewhere both are recorded `skipped`. `trace-raw.txt` is never committed or
   attached to an issue.
+- *Added by spec 012, no run cited yet:* **steps 5e, 5t and 5u**: format, lint and tests of the
+  workspace `http/` (Rust 1.89 or later); on Linux with `strace`, those tests again under the same
+  trace (`traced-http.txt`, `trace-http-raw.txt`), then row VH05 on it (`trace-http-check.txt`,
+  `trace-http.txt`). `trace-http-raw.txt` is never committed or published.
 - **The CI job `trace`** does the same on Linux x86_64 and aarch64. No result of it is recorded
   here (task T062).
 
@@ -330,8 +334,12 @@ read it with that run, for the rows that are selected on the leg.
 | C39 | The owner sees a message's sender and subject before answering, and a caller learns whether an identifier resolves | disclaimed | VA10, VT07; residual risk RR6 | I | observed as documented (RR6) | not observed | Linux x86_64 (`I`); aarch64, macOS, Windows not observed |
 | C40 | A read rule covers every mailbox the policy binds | documented behaviour | VA13; residual risk RR7 | I | observed as documented (RR7) | not observed | Linux x86_64 (`I`); aarch64, macOS, Windows not observed |
 | C41 | A request whose caller has gone is closed: it leaves the owner's list, a later answer is `not_pending`, nothing is read, and the audit record says `abandoned` | asserted | VA17, VA18, VA19, VL10; residual risk RR10 | I | pass | not observed | added by spec 011; Linux x86_64 (the cited run); CI in `orphaned-work.md` |
+| C42 | `sammy-http` listens on the one loopback address the owner gives and on nothing else, connects only to the service's Unix socket, and resolves no name (added by spec 012) | asserted | VH02, VH03 (static); VH04 (samples of the running program, Linux); VH05 (samples and system-call trace, Linux) | D | no run cited yet ([http-access.md](http-access.md) §12) | not observed | Linux x86_64 observed outside a cited run; macOS: static only; Windows: nothing listens |
+| C43 | No request is served without a registered client's token, and none that carries `Origin` (added by spec 012) | asserted | VH06, VH07 | re-run tests | no run cited yet | not observed | Linux x86_64 observed outside a cited run; others not observed |
 | C44 | With the remote endpoint on, the service keeps a SHA-256 hash of each client token in an owner-only file; no token is stored (added by spec 012) | asserted | CT02, CT08 | re-run tests | pass in the run on `48e4ae9` ([http-access.md](http-access.md) §10) | not observed | Linux x86_64; others not observed |
 | C45 | A remote caller is decided by the policy's remote rules only; with none, everything is denied (added by spec 012) | asserted | PR01, PR06 | re-run tests | pass in the run on `48e4ae9` ([http-access.md](http-access.md) §10) | not observed | Linux x86_64; others not observed |
+| C46 | The HTTP program is built from 81 packages from outside this repository on Linux x86_64 (its lock names 140); they are not audited, and 58 of them contain the word `unsafe` (added by spec 012) | disclaimed | counted with `cargo tree -e normal,build` and a search of each package's `src/`; CL03 holds the lock's names | Doc | disclaimed | disclaimed | none |
+| C47 | No real agent product, private network or second device has been observed with the HTTP program (added by spec 012) | disclaimed | the checklist of [http-access.md](http-access.md) §13, every step "not observed"; #119 | None | not observed | not observed | none |
 
 **What spec 013 changes in three claims (2026-12-28).**
 
@@ -634,17 +642,26 @@ record [run 52354745104](https://github.com/get2knowio/sammy/actions/runs/523547
 | VF07 | local mode works with the gateway down |  |  | not built |  | not observed | **not built** in the product. Prototype only: `remote.md`, rows RL01 to RL04; local mode working today is **not** reported as a pass |
 | VF08 | the device verifies the remote caller |  |  | not built |  | not observed | next test: #8, #35; the prototype keeps one shared profile |
 
-### HTTP access, the service's half (spec 012; run on `48e4ae9`, see http-access.md §10)
+### HTTP access (spec 012)
 
-None of these rows is part of the cited run of this record's header, and none is counted in section 1; they passed in the run on `48e4ae9` written down in http-access.md §10. VH01 and VH08 are
-rows of `tests/release_claims.rs`; the others are ordinary tests of the root workspace (class `R`
-when a run is cited). What has been run, and where, is in [http-access.md](http-access.md).
-The claims C42, C43, C46 and C47 belong to the HTTP program, which does not exist yet.
+None of these rows is part of the cited run of this record's header, and none is counted in section 1.
+The service's rows passed in the run on `48e4ae9` written down in http-access.md §10. **For the HTTP
+program's rows, VH02 to VH07, no run is cited yet**; what was observed while they were built is in
+http-access.md §12. VH01, VH02, VH03 and VH08 are rows of `tests/release_claims.rs`; VH04 to VH07
+are tests of `http/`; the others are ordinary tests of the root workspace. The entry command runs
+the suite of `http/` (steps 5e) and, on Linux with `strace`, traces it and judges the trace
+(steps 5t, 5u).
 
 | Row | What | Claim | Test |
 | --- | --- | --- | --- |
 | VH01 | the root sources name no network and the locked packages are the same 16 (VC05's test, unchanged) | C25 | `tests/release_claims.rs` |
 | VH08 | on Linux: with `--http-endpoint` the service's sockets are all `AF_UNIX`; without it there is no second socket (a sample) | C25 | `tests/release_claims.rs` |
+| VH02 | `http/src` names no outward connection, no name resolution, no started program, no `unsafe` (a scan of the sources) | C42 | `tests/release_claims.rs` |
+| VH03 | network names are in `http/src` and in no other source outside `experiments/` | C42 | `tests/release_claims.rs` |
+| VH04 | on Linux: the running `sammy-http` holds one listening TCP socket, at the address given (a sample) | C42 | `http/tests/sockets.rs` |
+| VH05 | on Linux: it holds no connection but those accepted from loopback (a sample), and in a system-call trace of the suite of `http/` it connects only to Unix sockets (`vh05_…`, ignored by default) | C42 | `http/tests/sockets.rs`, `tests/release_claims.rs` |
+| VH06 | no token, an unknown one, two: 401, provider count 0 | C43 | `http/tests/credentials.rs` |
+| VH07 | any `Origin`: 403, provider count 0 | C43 | `http/tests/browser.rs` |
 | PR01–PR07, PR10–PR12 | the remote rules alone decide a remote caller; default deny | C45 | `crates/sammy-core/tests/remote_profile.rs`, `tests/remote_endpoint.rs` |
 | PR08, PR09 | local calls without `remote` are unchanged; the new member is read strictly | C45 | `tests/remote_policy.rs`, `tests/policy_file.rs` |
 | CT01–CT11 | clients, tokens, the file of hashes, revocation | C44 | `tests/clients.rs` |
@@ -661,7 +678,7 @@ The claims C42, C43, C46 and C47 belong to the HTTP program, which does not exis
 | VX01 | give the scanner a buffer for each surface with one seeded string placed where it is … |  |  | pass |  | pass: Linux, macOS, Windows |  |
 | VX02 | compare a transcript with one byte changed against the original |  |  | pass |  | pass: Linux, macOS, Windows |  |
 | VX03 | give the audit checker: a record with a fourteenth member; a member out of order; a … |  |  | pass |  | pass: Linux, macOS, Windows |  |
-| VX04 | give the trace checker made-up traces (TC01 to TC21) |  |  | pass |  | not observed | added by spec 013 |
+| VX04 | give the trace checker made-up traces (TC01 to TC27) |  |  | pass |  | not observed | added by spec 013; TC22 to TC27 (the line of `sammy-http`) by spec 012, no run cited yet for them |
 | VX05 | give the pairing check of VR10 and VR11 made-up replies and records (PC01 to PC11) |  |  | pass |  | not observed | added by spec 013 |
 
 Notes: VS01's fifth identifier is `p-receipt-02` rather than `p-receipt-03` only because the fake

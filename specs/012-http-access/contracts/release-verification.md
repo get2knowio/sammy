@@ -18,7 +18,7 @@
 
 | Row | What | How | Where |
 | --- | --- | --- | --- |
-| VH01 | the root sources still name no network (VC05's rule, unchanged), and `LOCKED` is the same 16 | the existing test, not edited | `tests/release_claims.rs` |
+| VH01 | the root sources still name no network (VC05's rule, unchanged), and `LOCKED` is the 16 it was plus the nine of `sha2` (amended 2026-12-29, the maintainer's choice) | the existing test, its list edited for those nine only | `tests/release_claims.rs` |
 | VH02 | `http/src` names no outward connection: `connect(` only on a Unix stream, no `lookup_host`, `ToSocketAddrs`, `UdpSocket`, `TcpStream::connect`, `reqwest`, `process`, `include!`, `unsafe` | a scan of `http/src`, with its own list of spellings it must catch | `tests/release_claims.rs` |
 | VH03 | network names occur in `http/src` and in no other source of the repository outside `experiments/` | the same scan | `tests/release_claims.rs` |
 | VH04 | the running `sammy-http` holds one listening TCP socket, at the address given, and no other socket of the network, at each step of a run with every kind of call | Linux: the process's socket table, as VC09 | `http/tests/sockets.rs` |

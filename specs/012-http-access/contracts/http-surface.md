@@ -12,7 +12,7 @@ sammy-http --listen <ip>:<port> --service <path> [--host <name[:port]>]...
 | --- | --- |
 | a loopback address (`127.0.0.0/8`, `::1`) and a port | listens there; prints `listening on http://<ip>:<port>/mcp` on stderr (FR-012); port 0 prints the port it got |
 | `0.0.0.0`, `::`, a name, or any other address | exit 64, a line saying only loopback is accepted and why (FR-010, FR-011) |
-| the service's socket is missing or not the owner's | exit 73 |
+| the service's socket is missing, or it or its directory is not of the account this program runs under | exit 73; the other end's account is checked again at each connection, before the token is sent, and another account's gets nothing (503) |
 | Windows | exit 69, unsupported, nothing created |
 | no arguments, unknown arguments | exit 64 and the usage line |
 
@@ -28,7 +28,7 @@ Every refusal is a constant answer. `kind` is the word counted in the program's 
 | G1 | verb is `POST` | 405, `Allow: POST` | none | `verb` |
 | G2 | path is exactly `/mcp`, no query | 404 | none | `path` |
 | G3 | no `Origin` header, whatever its value | 403 | none | `origin` |
-| G4 | one `Host` header, equal (ignoring case) to the listen address with its port, `localhost` with that port, or a `--host` entry | 403 | none | `host` |
+| G4 | one `Host` header, equal (ignoring case) to the listen address with its port, `localhost` with that port, or a `--host` entry; and the same for the authority of a target in absolute form | 403 | none | `host` |
 | G5 | exactly one `Authorization` header, `Bearer sammy1-<64 hex>` | 401, `WWW-Authenticate: Bearer` | none | `credential` |
 | G6 | `Content-Type: application/json`; `Accept` names `application/json` and `text/event-stream` | 415 / 406 | none | `media` |
 | G7 | no `Mcp-Session-Id`; no repeated `MCP-Protocol-Version`, `Mcp-Method`, `Mcp-Name` | 400 | E-request | `header` |
@@ -93,5 +93,6 @@ exit. No request line, header, address, token, method, name or body is ever prin
 
 `legacy_session_mode = false`; `json_response = true`; no keep-alive stream;
 `enforce_origin_validation()`; `with_allowed_hosts` from §1;
-`with_stateless_protocol_metadata_required(true)`; body bound 1 MiB. These repeat the gate. No
+`with_stateless_protocol_metadata_required(true)`; body bound 1 MiB and 1 KiB, because the gate's
+own request can be a few bytes longer than the caller's. These repeat the gate. No
 property of this contract is shown by them alone (FR-071).

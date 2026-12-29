@@ -7,7 +7,8 @@
 # specs/010-release-verification/contracts/evidence-format.md. It needs no account, key, model or
 # mail application, publishes nothing, and writes only in its build and evidence directories.
 # On Linux with `strace` installed it also runs the suite under a system-call trace and checks it
-# (spec 013); elsewhere those two steps are recorded `skipped`.
+# (spec 013), and the suite of the HTTP program (http/, spec 012) the same way; elsewhere those
+# steps are recorded `skipped`. http/ needs Rust 1.89.
 #
 # Every step runs, whatever the one before it did. The status is 0 only if every step passed and
 # the working tree was the same at the end. On a tree with uncommitted changes it still runs, says
@@ -15,7 +16,7 @@
 # evidence for a commit.
 
 set -u
-unset SAMMY_READINESS_OUT SAMMY_READINESS_TRACE
+unset SAMMY_READINESS_OUT SAMMY_READINESS_TRACE SAMMY_HTTP_TRACE SAMMY_HTTP_TARGET
 
 if [ "$#" -gt 1 ]; then
     echo "usage: sh docs/verification/readiness.sh [evidence-directory]" >&2
@@ -95,9 +96,11 @@ warn_tree
     say tree "$tree_before"
     say cargo_lock_sha256 "$(sha256 Cargo.lock)"
     say experiments_lock_sha256 "$(sha256 experiments/mcp/Cargo.lock)"
+    say http_lock_sha256 "$(sha256 http/Cargo.lock)"
     say packages "$(packages Cargo.lock)"
     say sammy_version "$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version = "\([^"]*\)".*/\1/p' Cargo.toml)"
     say experiments_packages "$(packages experiments/mcp/Cargo.lock)"
+    say http_packages "$(packages http/Cargo.lock)"
     say strace "$(strace -V 2>/dev/null | sed -n 1p)"
 } >"$evidence/environment.txt"
 
@@ -199,6 +202,51 @@ step 5d-test rerun.txt \
     env CARGO_TARGET_DIR="$build/experiments" RUSTFLAGS='-D warnings' \
     cargo test --manifest-path experiments/mcp/Cargo.toml --all-features --locked
 
+# The HTTP program (spec 012): a workspace of its own, built here into <build>/http.
+step 5e-fmt rerun.txt 'cargo fmt --manifest-path http/Cargo.toml --all -- --check' \
+    cargo fmt --manifest-path http/Cargo.toml --all -- --check
+step 5e-clippy rerun.txt \
+    'cargo clippy --manifest-path http/Cargo.toml --all-targets --all-features --locked -- -D warnings' \
+    env CARGO_TARGET_DIR="$build/http" RUSTFLAGS='-D warnings' \
+    cargo clippy --manifest-path http/Cargo.toml --all-targets --all-features --locked -- -D warnings
+http_suite='cargo test --manifest-path http/Cargo.toml --all-features --locked'
+step 5e-test rerun.txt "$http_suite" \
+    env CARGO_TARGET_DIR="$build/http" RUSTFLAGS='-D warnings' \
+    cargo test --manifest-path http/Cargo.toml --all-features --locked
+
+# Row VH05 on the trace of step 5t; it fails unless exactly one test ran and passed.
+check_http_trace() {
+    env CARGO_TARGET_DIR="$build" SAMMY_HTTP_TRACE="$evidence/trace-http-raw.txt" \
+        SAMMY_HTTP_TARGET="$build/http" SAMMY_READINESS_OUT="$evidence" \
+        cargo test --release --locked --test release_claims -- --ignored --nocapture vh05_ \
+        >"$build/vh05.txt" 2>&1
+    vh05=$?
+    cat "$build/vh05.txt"
+    [ "$vh05" -eq 0 ] &&
+        grep -q '^test result: ok. 1 passed; 0 failed; 0 ignored' "$build/vh05.txt"
+}
+
+untraced_http() {
+    echo "$1" >"$evidence/traced-http.txt"
+    echo "$1" >"$evidence/trace-http-check.txt"
+    record 5t "$http_suite, under strace" "$1" 0
+    record 5u "$suite -- --ignored vh05_" "$1" 0
+}
+if [ "$(uname -s)" != Linux ]; then
+    untraced_http 'skipped: not Linux'
+elif ! command -v strace >/dev/null 2>&1; then
+    untraced_http 'skipped: strace not installed'
+else
+    step 5t traced-http.txt \
+        "CARGO_TARGET_DIR=<build>/http strace -f -s 16 --seccomp-bpf -o <evidence>/trace-http-raw.txt -e $traced_calls $http_suite" \
+        env CARGO_TARGET_DIR="$build/http" RUSTFLAGS='-D warnings' \
+        strace -f -s 16 --seccomp-bpf -o "$evidence/trace-http-raw.txt" -e "$traced_calls" \
+        cargo test --manifest-path http/Cargo.toml --all-features --locked
+    step 5u trace-http-check.txt \
+        "SAMMY_HTTP_TRACE=<evidence>/trace-http-raw.txt SAMMY_HTTP_TARGET=<build>/http $suite -- --ignored vh05_" \
+        check_http_trace
+fi
+
 msrv='cargo +1.85 check --workspace --all-targets --locked'
 if cargo +1.85 -V >/dev/null 2>&1; then
     step 6 msrv.txt "$msrv" \
@@ -236,6 +284,8 @@ lines() {
     say root_tests "$(results "$evidence/rerun.txt" 'cargo test --all-features --locked')"
     say experiments_tests "$(results "$evidence/rerun.txt" \
         'cargo test --manifest-path experiments/mcp/Cargo.toml --all-features --locked')"
+    say http_tests "$(results "$evidence/rerun.txt" \
+        'cargo test --manifest-path http/Cargo.toml --all-features --locked')"
     say row_records "$(lines "$evidence/rows.tsv")"
     say row_records_not_pass "$(awk -F '\t' '$3 != "pass"' "$evidence/rows.tsv" 2>/dev/null | wc -l | tr -d ' ')"
     say leak_scan_lines "$(lines "$evidence/leak-scan.txt")"
@@ -243,6 +293,11 @@ lines() {
         say trace "$(grep -E '^(judged_processes|findings):' "$evidence/trace.txt" | join '; ')"
     else
         say trace skipped
+    fi
+    if [ -f "$evidence/trace-http.txt" ]; then
+        say trace_http "$(grep -E '^(judged_processes|findings):' "$evidence/trace-http.txt" | join '; ')"
+    else
+        say trace_http skipped
     fi
 } >"$evidence/counts.txt"
 

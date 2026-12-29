@@ -39,6 +39,40 @@
           "type": "toml",
           "path": "Cargo.lock",
           "jsonpath": "$.package[?(@.name.value=='sammy-mail-outlook')].version"
+        },
+        {
+          "type": "generic",
+          "path": "http/Cargo.toml"
+        },
+        {
+          "type": "toml",
+          "path": "http/Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value=='sammy-http')].version"
+        },
+        {
+          "type": "toml",
+          "path": "http/Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value=='sammy')].version"
+        },
+        {
+          "type": "toml",
+          "path": "http/Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value=='sammy-core')].version"
+        },
+        {
+          "type": "toml",
+          "path": "http/Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value=='sammy-mail-memory')].version"
+        },
+        {
+          "type": "toml",
+          "path": "http/Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value=='sammy-mail-apple')].version"
+        },
+        {
+          "type": "toml",
+          "path": "http/Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value=='sammy-mail-outlook')].version"
         }
       ]
     }

@@ -125,39 +125,60 @@ needs a key written beside it for that run, which a process running as the
 owner's account can read. On Windows all three commands report that they are
 unsupported.
 
-## Remote callers (opt-in)
+## HTTP access (opt-in)
 
-With `--http-endpoint <path>` the service also accepts **remote callers**, each
-with a token of its own, through a second socket that only the owner's account
-can open. **No HTTP program exists yet**: nothing listens on a network, and no
-agent can use this today. It is the service's half of HTTP access
-([spec 012](specs/012-http-access/spec.md)); it needs `--control`, where the
-owner registers a client with `client add <name>` and is shown its token once.
-Only a hash of the token is kept, in `<path>.clients`.
+An agent that cannot start a local program can reach the same two tools over HTTP, through a
+separate program, [`sammy-http`](http/README.md). Nothing listens unless the owner turns it on: the
+service takes `--http-endpoint <path>` (which needs `--control`), and the owner starts the program,
+which listens **on a loopback address only** and speaks plain HTTP. It is not needed for local use.
 
-A remote caller is decided by the `remote` rules of the policy file and by no
-other ([how to write them](fixtures/policy/README.md#rules-for-remote-callers-remote-spec-012)):
+```bash
+cargo build --locked --manifest-path http/Cargo.toml        # Rust 1.89 or later
+sammy serve … --control run/c --http-endpoint run/h
+http/target/debug/sammy-http --listen 127.0.0.1:8732 --service run/h
+sammy owner --control run/c      # then: client add laptop-agent   (the token is shown once)
+```
 
-1. The remote profile is empty and denies everything until the owner writes a
-   rule there.
+Only agents on the owner's own machines are served, directly or through a forwarder the owner runs
+on a private network. An agent hosted in a vendor's data centre is not. **It has been tested here
+on loopback, with synthetic mail and the official SDK's client only: not with any real agent
+product, private network or second device**
+([#119](https://github.com/get2knowio/sammy/issues/119),
+[record](docs/verification/http-access.md)).
+
+A remote caller is decided by the `remote` rules of the policy file and by no other
+([how to write them](fixtures/policy/README.md#rules-for-remote-callers-remote-spec-012)):
+
+1. The remote profile is empty and denies everything until the owner writes a rule there.
 2. "Ask" keeps the owner in the decision for each read.
-3. "Allow" for `mail.read` there sends message bodies to whoever presents that
-   client's token, with nobody asked and nothing shown at the device.
+3. "Allow" for `mail.read` there sends message bodies to whoever presents that client's token,
+   with nobody asked and nothing shown at the device.
 4. A token does not expire.
 5. Revoking the client is how to stop it.
 
 | Limit | Value |
 | --- | --- |
-| Connections to the remote endpoint at once | 32 |
+| HTTP connections at once; requests on one connection | 32; 1 |
+| Time for the headers; for the body; for the answer to be taken | 5 s each |
+| Header block; body; bytes behind a waiting request | 16 KiB; 1 MiB; 64 KiB |
+| Connections to the service's remote endpoint at once | 32 |
 | Calls of one client in a minute | 60 |
 | Requests of one client waiting for the owner at once | 2 |
 | Requests of one client put before the owner in a minute | 6 |
+| Registered clients | 32 |
 
-For what a remote rule allows outright, the 60 calls a minute are the only one of
-these limits for each client: such calls are not put before the owner.
+For what a remote rule allows outright, the 60 calls a minute are the only one of these limits for
+each client: such calls are not put before the owner.
 
-Evidence: [docs/verification/http-access.md](docs/verification/http-access.md).
-It has not been observed with any real agent, private network or second device.
+Not noticed: a caller that leaves after the last check, and one whose departure something between
+it and Sammy hides by keeping its own connection open.
+
+The claim is made program by program. `sammy serve`, `sammy bridge` and `sammy owner` open no
+network socket and make no network connection. `sammy-http` listens at the address given and
+connects to nothing but the service on the same device; on Linux that is watched as it runs, and
+elsewhere it rests on reading its sources. No part of Sammy connects to another machine. The HTTP
+program is built on outside packages (81 on Linux x86_64, not audited, 58 of them containing
+`unsafe`); the service is not built on them.
 
 ## What the owner controls
 
@@ -193,7 +214,7 @@ does not start and which makes every decision
 HTTP at the gateway and a separate authenticated outbound connection initiated
 by the device. The laptop needs no public listening port, and local work should
 continue when the gateway is down. HTTP access on the device itself
-([Remote callers](#remote-callers-opt-in)) is opt-in and not needed for local use.
+([HTTP access](#http-access-opt-in)) is opt-in and not needed for local use.
 
 A prototype of the federated path exists outside the program, in
 [`experiments/remote/`](experiments/remote/README.md), on synthetic data and
@@ -312,8 +333,10 @@ The release verification is one command, `sh docs/verification/readiness.sh`;
 what it found is in [docs/verification/readiness.md](docs/verification/readiness.md).
 
 CI (`.github/workflows/ci.yml`) runs fmt and clippy, then clippy, tests and a
-release build on Linux, macOS and Windows, each on x86_64 and aarch64. One more
-job checks that the root workspace compiles on its minimum Rust, 1.85.
+release build on Linux, macOS and Windows, each on x86_64 and aarch64, for the root workspace
+and for `http/`. One more job checks that the root workspace compiles on its minimum Rust, 1.85,
+and `http/` on its own, 1.89; another checks advisories, licences and sources of both
+(`deny.toml`).
 
 ### Spec-driven workflow
 
