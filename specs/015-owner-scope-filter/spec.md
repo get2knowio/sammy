@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-29
 
-**Status**: Draft. Fourteen choices are the maintainer's; three are answered (2026-12-29: decision 2, mailbox first; decision 5, the scope is optional; decision 6, one scope for all agents) and the other eleven are marked `[NEEDS CLARIFICATION]`; they are laid out in [options.md](./options.md) (decisions 1 to 14). Not ready for planning. Nothing is built.
+**Status**: Draft. All fourteen of the maintainer's choices are answered (2026-12-29): three in their own words (decision 2, mailbox first; decision 5, optional; decision 6, one scope for all agents) and the other eleven by "Take the recommendations"; see [options.md](./options.md). One smaller question is left to the plan. Ready for planning. Nothing is built, and no fact about Apple Mail in it has been observed on a Mac.
 
 **Input**: The maintainer's words: "research options to have Sammy support a built-in filter so that agent requests are augmented with a filter. For example, when an agent searches email, Sammy would add an "and" clause and an "aiok" or similar tag so that regardless of the agent's criteria it would be scoped to only those emails with that tag. Similar for other Mac constructs."
 
@@ -30,7 +30,7 @@ Words used in this document:
 
 The draft is written for the design recommended in [options.md](./options.md): one general
 clause in the policy, which each mail provider maps to its own marker, built in two steps
-`[NEEDS CLARIFICATION: which design, A to D; see decision 1]`. Where a requirement depends on
+Decision 1 is answered (maintainer, 2026-12-29, the recommendation taken): design D, one general clause built in two steps.. Where a requirement depends on
 another choice, the marker names the decision.
 
 What the feature delivers:
@@ -122,7 +122,7 @@ and the answers.
 2. **Given** a provider that fails while reading markers, **When** an agent searches, **Then** the call fails as a whole and no message is returned.
 3. **Given** an owner scope whose marker does not exist at the source, or exists twice, **When** an agent calls, **Then** the call is refused, and nothing is returned.
 4. **Given** a policy document whose owner scope is malformed, **When** it is loaded, **Then** the document is refused as a whole and no policy is in force.
-5. **Given** a provider that returns a message without the marker under an owner scope, **When** the answer reaches the core, **Then** nothing of the answer is released. `[NEEDS CLARIFICATION: is the scope rechecked by the core before release, or enforced in the provider only? see decision 4]`
+5. **Given** a provider that returns a message without the marker under an owner scope, **When** the answer reaches the core, **Then** nothing of the answer is released. Decision 4 is answered (maintainer, 2026-12-29, the recommendation taken): enforced in the provider and rechecked by the core before release.
 
 ---
 
@@ -138,10 +138,10 @@ ask what scope is in force; trigger a read that asks for approval.
 
 **Acceptance Scenarios**:
 
-1. **Given** a policy with an owner scope, **When** the owner asks at the owner's interface, **Then** the scope in force is shown: its kind and its marker. `[NEEDS CLARIFICATION: what the owner is shown, and whether it includes a count of items in scope; see decision 10]`
+1. **Given** a policy with an owner scope, **When** the owner asks at the owner's interface, **Then** the scope in force is shown: its kind and its marker. Decision 10 is answered (maintainer, 2026-12-29, the recommendation taken): the scope in force and a count of items in scope.
 2. **Given** a policy with no owner scope, **When** the owner asks, **Then** the interface says that none is set.
 3. **Given** a read of a marked message that asks for approval, **When** the owner is shown the request, **Then** the display says the message is in scope.
-4. **Given** calls made under an owner scope, **When** the audit file is read, **Then** it can be told that a scope was in force for each call, and no record names or counts a hidden item. `[NEEDS CLARIFICATION: is the policy revision in each record enough, or does a record gain a member; see decision 8]`
+4. **Given** calls made under an owner scope, **When** the audit file is read, **Then** it can be told that a scope was in force for each call, and no record names or counts a hidden item. Decision 8 is answered (maintainer, 2026-12-29, the recommendation taken): nothing new in the audit log; the policy revision in each record identifies the scope.
 5. **Given** anything the owner's interface shows about the scope, **When** an agent calls any tool, **Then** none of it is available to the agent beyond what decision 9 allows.
 
 ---
@@ -173,7 +173,7 @@ The owner flags a message with a chosen colour and leaves it where it is.
 
 **Why this priority**: it is the nearest thing to the "tag" of the request. It changes the fixed
 script, which has never run against Mail, so it waits for the Mac checks.
-`[NEEDS CLARIFICATION: is this in the first version; see decision 13]`
+Decision 13 is answered (maintainer, 2026-12-29, the recommendation taken): step 1 of D: the core, the synthetic store with both kinds, the Apple Mail mailbox, Outlook `unsupported`.
 
 **Independent Test**: the script's allow-list tests on every platform; the stand-in with flagged
 and unflagged messages; on a Mac, checks OS05 to OS12.
@@ -181,7 +181,7 @@ and unflagged messages; on a Mac, checks OS05 to OS12.
 **Acceptance Scenarios**:
 
 1. **Given** a mark scope naming a colour, **When** the Apple provider searches, **Then** only messages flagged with that colour are returned, and rows for other messages are dropped before the script writes its answer.
-2. **Given** a policy that names red as the colour, **When** it is loaded, **Then** it is refused, because a plain flag from any mail program is red. `[NEEDS CLARIFICATION: who chooses the colour; see decision 3]`
+2. **Given** a policy that names red as the colour, **When** it is loaded, **Then** it is refused, because a plain flag from any mail program is red. Decision 3 is answered (maintainer, 2026-12-29, the recommendation taken): the owner names the colour in the policy and red is refused (this applies to the later flag-colour step).
 3. **Given** the changed script, **When** the allow-list tests run, **Then** they pass with exactly one new Mail term, read and never assigned, and the script's text is identical in the code, in spec 007's contract and in the macOS record.
 4. **Given** a flag value that is missing or is not a whole number, **When** the script answers, **Then** the whole answer fails.
 
@@ -216,7 +216,7 @@ provider without a scope.
 - A marked message contains text written to mislead an agent: it is returned as untrusted text, as today. The scope does not help.
 - With a mark, the mailbox holds more messages than the provider's bound although few are marked: the call is `unsupported`, as today for a large mailbox. The documentation says what this reveals.
 - A remote caller (spec 012) and a local caller make the same call: the same scope applies to both. Decision 6 is answered (maintainer, 2026-12-29: "one scope for all agents").
-- A policy has an owner scope and binds a mailbox that is not part of it: `[NEEDS CLARIFICATION: is such a policy refused at load, or loaded with that mailbox unreachable; left to decision 1's answer and the plan]`.
+- A policy has an owner scope and binds a mailbox that is not part of it: Left to the plan: the maintainer's answers do not settle it..
 - Classic Outlook with any owner scope: `unsupported`, before Outlook is asked.
 - The owner's interface is not attached: the scope still applies. It does not depend on the interface.
 
@@ -227,11 +227,11 @@ provider without a scope.
 #### Scope and invariants
 
 - **FR-001**: The feature MUST add an owner scope to the owner's policy. It MUST NOT add a tool, MUST NOT add an argument to any tool, and MUST NOT expose a shell, generic script, send, delete or attachment tool.
-- **FR-002**: Sammy MUST only read markers. Nothing in Sammy (no tool, no owner command, no step of a script) MUST set, change or remove a marker, or move, copy, flag or otherwise change an item. `[NEEDS CLARIFICATION: confirm "never"; see decision 12]`
+- **FR-002**: Sammy MUST only read markers. Nothing in Sammy (no tool, no owner command, no step of a script) MUST set, change or remove a marker, or move, copy, flag or otherwise change an item. Decision 12 is answered (maintainer, 2026-12-29, the recommendation taken): never.
 - **FR-003**: The service on the device MUST apply the owner scope to every call, by the policy in force on the device. Nothing received from a caller, local or remote, MUST be able to widen, replace, suspend or remove it.
 - **FR-004**: The policy core MUST stay free of any dependency and of any knowledge of a mail application, an operating system, a marker's meaning, or any model or agent runtime. No `unsafe` code is added anywhere.
 - **FR-005**: An owner scope MUST be optional. A policy without one MUST behave exactly as today, and every existing policy document MUST keep loading with the same meaning. Decision 5 is answered (maintainer, 2026-12-29: "optional scope").
-- **FR-006**: The concept MUST have one name in every document, message and file. `[NEEDS CLARIFICATION: "owner scope" and the member's name in the policy file; see decision 11]`
+- **FR-006**: The concept MUST have one name in every document, message and file. Decision 11 is answered (maintainer, 2026-12-29, the recommendation taken): "owner scope", member `owner_scope`.
 - **FR-007**: Platform-specific code MUST stay behind target configuration, and every supported platform MUST keep building.
 
 #### The scope in the policy
@@ -252,30 +252,30 @@ provider without a scope.
 - **FR-025**: A request MUST get the same error whether or not out-of-scope items exist, except where the documentation states otherwise by name (FR-052).
 - **FR-026**: A result already returned MUST NOT be claimed to be recalled when a marker is later removed. The documentation MUST say so.
 - **FR-027**: Text of an in-scope item remains untrusted data. Being in scope MUST NOT authorize anything, change any decision, or relax any existing rule.
-- **FR-028**: Tool descriptions `[NEEDS CLARIFICATION: is the agent told, in one fixed sentence, that results are limited to what the owner marked; see decision 9]` MUST be the same whether or not an owner scope is set, so that listing the tools reveals nothing about the owner's settings.
+- **FR-028**: Tool descriptions Decision 9 is answered (maintainer, 2026-12-29, the recommendation taken): yes, one fixed sentence in the tool description, the same whether or not a scope is set. MUST be the same whether or not an owner scope is set, so that listing the tools reveals nothing about the owner's settings.
 
 #### Where it is enforced, and failing closed
 
 - **FR-030**: A provider MUST be handed the owner scope together with the authorized request, and MUST NOT be callable without it.
 - **FR-031**: A provider MUST state which kinds of marker it can apply. When the policy's scope is of a kind the provider cannot apply, every call MUST be refused as unsupported before the provider is asked. Tests MUST show this by the provider's own count.
-- **FR-032**: When a provider cannot read a marker during a call, the whole call MUST fail. No item MUST be returned unfiltered. `[NEEDS CLARIFICATION: confirm fail closed; see decision 7]`
-- **FR-033**: The core MUST refuse to release an answer that holds an item without the scope's marker, as a provider failure, releasing nothing of it. `[NEEDS CLARIFICATION: provider only, or provider and core; see decision 4]`
+- **FR-032**: When a provider cannot read a marker during a call, the whole call MUST fail. No item MUST be returned unfiltered. Decision 7 is answered (maintainer, 2026-12-29, the recommendation taken): fail closed.
+- **FR-033**: The core MUST refuse to release an answer that holds an item without the scope's marker, as a provider failure, releasing nothing of it. Decision 4 is answered (maintainer, 2026-12-29, the recommendation taken): enforced in the provider and rechecked by the core before release.
 - **FR-034**: The scope MUST NOT be applied by filtering an answer after the provider has cut it to the limit.
 - **FR-035**: A scope whose marker does not exist at the source, or is ambiguous there, MUST cause the call to be refused. Nothing MUST fall back to another container or to no scope.
 
 #### The owner's view and the audit log
 
-- **FR-040**: The owner's interface MUST show the owner scope in force, or that none is set. `[NEEDS CLARIFICATION: and a count of items in scope; see decision 10]`
+- **FR-040**: The owner's interface MUST show the owner scope in force, or that none is set. Decision 10 is answered (maintainer, 2026-12-29, the recommendation taken): the scope in force and a count of items in scope.
 - **FR-041**: Anything shown to the owner about the scope MUST come through the owner's interface only and MUST NOT be reachable through MCP.
 - **FR-042**: When the owner is asked to approve a read, the display MUST say that the message is in scope.
-- **FR-043**: From the audit log it MUST be possible to tell that an owner scope was in force for a call. No record MUST contain a marker's value, a hidden item or a count of hidden items. `[NEEDS CLARIFICATION: by the policy revision already in each record, or by a new member and a new format version; see decision 8]`
+- **FR-043**: From the audit log it MUST be possible to tell that an owner scope was in force for a call. No record MUST contain a marker's value, a hidden item or a count of hidden items. Decision 8 is answered (maintainer, 2026-12-29, the recommendation taken): nothing new in the audit log; the policy revision in each record identifies the scope.
 
 #### Mail providers
 
 - **FR-050**: The synthetic store MUST be able to hold items with and without a marker, for both kinds, so that every requirement above has a test without a mail application. Its cases MUST be synthetic.
-- **FR-051**: The Apple Mail provider MUST support a container scope without any change to the fixed script, and MUST answer unsupported to a mark scope until a later change adds it. `[NEEDS CLARIFICATION: mailbox first, flag colour first, or both; see decisions 2 and 13]`
+- **FR-051**: The Apple Mail provider MUST support a container scope without any change to the fixed script, and MUST answer unsupported to a mark scope until a later change adds it. Answered (maintainer, 2026-12-29): mailbox first; the first version is step 1 of D: the core, the synthetic store with both kinds, the Apple Mail mailbox, Outlook `unsupported`.
 - **FR-052**: The documentation MUST state, for a mark scope on a mail provider that reads a whole mailbox, that the time a search takes and the provider's bound on mailbox size follow the whole mailbox and so hint at its size.
-- **FR-053**: When a flag colour is added: the script MUST gain exactly the terms that reading it needs, each added to the allow-list deliberately with its reason in the contract; nothing MUST be assigned; rows for unmarked messages MUST be dropped before the script writes its answer; the script's text MUST remain identical in the code, the contract and the macOS record; and red MUST be refused as the marker. `[NEEDS CLARIFICATION: who chooses the colour; see decision 3]`
+- **FR-053**: When a flag colour is added: the script MUST gain exactly the terms that reading it needs, each added to the allow-list deliberately with its reason in the contract; nothing MUST be assigned; rows for unmarked messages MUST be dropped before the script writes its answer; the script's text MUST remain identical in the code, the contract and the macOS record; and red MUST be refused as the marker. Decision 3 is answered (maintainer, 2026-12-29, the recommendation taken): the owner names the colour in the policy and red is refused (this applies to the later flag-colour step).
 - **FR-054**: The classic Outlook provider MUST answer unsupported when any owner scope is in force. Its script MUST NOT change.
 - **FR-055**: A read-only operation under an owner scope MUST leave read state, flags, counts and folder membership unchanged. For Apple Mail this stays unverified until observed.
 
@@ -289,7 +289,7 @@ provider without a scope.
 - **FR-070**: Every requirement FR-003, FR-011, FR-020 to FR-025 and FR-030 to FR-035 MUST have an automated test, including each refused case. Tests of hidden items MUST seed the store with out-of-scope items holding distinctive text and MUST search every answer, diagnostic and audit record for that text.
 - **FR-071**: The non-leak cases MUST be part of the suite that every mail provider is held to, so that a new provider cannot pass without them.
 - **FR-072**: All development, tests, fixtures and records MUST use synthetic data. No personal mailbox, real account or live credential is used, on any platform.
-- **FR-073**: A verification record MUST list the checks a person runs on a Mac ([research.md §9](./research.md#9-checks-to-run-on-a-real-mac)), each "not observed" until run, and MUST keep observed, documented and unverified statements apart. `[NEEDS CLARIFICATION: which checks are run before anything is built; see decision 14]`
+- **FR-073**: A verification record MUST list the checks a person runs on a Mac ([research.md §9](./research.md#9-checks-to-run-on-a-real-mac)), each "not observed" until run, and MUST keep observed, documented and unverified statements apart. Decision 14 is answered (maintainer, 2026-12-29, the recommendation taken): the mailbox checks OS01 to OS04 first, with spec 007's outstanding checks.
 - **FR-074**: Each new check MUST be shown able to fail: the property it guards is broken in a scratch copy, the check is seen to fail, and the breakage is reverted and recorded.
 - **FR-075**: Everything named under "Out of Scope" as deferred MUST be a tracked issue. `CHANGELOG.md` MUST NOT be edited by hand.
 

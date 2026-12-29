@@ -133,7 +133,7 @@ is that nothing about it can be confirmed until the Mac checks are run.
 
 ## Decisions
 
-**Answered so far.** Decision 2, on 2026-12-29, in the maintainer's words: "mailbox first". Apple Mail's first marker is a mailbox. The flag colour stays a later step that waits on the Mac checks OS05 to OS12. Decision 5, the same day: "optional scope". A policy without an owner scope behaves as today. Decision 6, the same day: "one scope for all agents". One owner scope covers local and remote callers; a narrower one for remote callers or per HTTP client (#114) is not part of the first version. The other eleven are open.
+**Answered so far.** Decision 2, on 2026-12-29, in the maintainer's words: "mailbox first". Apple Mail's first marker is a mailbox. The flag colour stays a later step that waits on the Mac checks OS05 to OS12. Decision 5, the same day: "optional scope". A policy without an owner scope behaves as today. Decision 6, the same day: "one scope for all agents". One owner scope covers local and remote callers; a narrower one for remote callers or per HTTP client (#114) is not part of the first version. The other eleven, the same day: "Take the recommendations". Each is answered as its Recommendation column says: 1 D; 3 a); 4 b); 7 a); 8 a); 9 a); 10 b); 11 a); 12 a); 13 a); 14 a). Nothing is open.
 
 Each can be answered with its letter.
 

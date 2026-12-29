@@ -15,7 +15,7 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain
+- [x] No [NEEDS CLARIFICATION] markers remain
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
@@ -36,7 +36,7 @@
 - First iteration, 2026-12-29. 15 of 16 items pass, three of them with an exception written
   down below. One fails on purpose. **The specification is not ready for `/speckit-plan`.**
   Nothing was built or run for it.
-- "No [NEEDS CLARIFICATION] markers remain": **fails, on purpose.** The spec carries 21 markers.
+- "No [NEEDS CLARIFICATION] markers remain": passes since 2026-12-29, when the maintainer answered all fourteen decisions. One smaller question (a policy that binds a mailbox outside its owner scope) is left to the plan.
   Each names one of the fourteen decisions of [options.md](../options.md) (decisions 1 to 14),
   and every decision is named by at least one marker. They are the maintainer's choices and were
   not guessed. The Spec Kit skill's limit of three markers is exceeded deliberately, as spec 012
