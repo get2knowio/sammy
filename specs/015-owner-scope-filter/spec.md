@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-29
 
-**Status**: Draft. Fourteen choices are the maintainer's; one is answered (decision 2, 2026-12-29: mailbox first) and the other thirteen are marked `[NEEDS CLARIFICATION]`; they are laid out in [options.md](./options.md) (decisions 1 to 14). Not ready for planning. Nothing is built.
+**Status**: Draft. Fourteen choices are the maintainer's; three are answered (2026-12-29: decision 2, mailbox first; decision 5, the scope is optional; decision 6, one scope for all agents) and the other eleven are marked `[NEEDS CLARIFICATION]`; they are laid out in [options.md](./options.md) (decisions 1 to 14). Not ready for planning. Nothing is built.
 
 **Input**: The maintainer's words: "research options to have Sammy support a built-in filter so that agent requests are augmented with a filter. For example, when an agent searches email, Sammy would add an "and" clause and an "aiok" or similar tag so that regardless of the agent's criteria it would be scoped to only those emails with that tag. Similar for other Mac constructs."
 
@@ -215,7 +215,7 @@ provider without a scope.
 - Another program or device signed in to the mail account sets the marker: the message is in scope. This is a stated limit.
 - A marked message contains text written to mislead an agent: it is returned as untrusted text, as today. The scope does not help.
 - With a mark, the mailbox holds more messages than the provider's bound although few are marked: the call is `unsupported`, as today for a large mailbox. The documentation says what this reveals.
-- A remote caller (spec 012) and a local caller make the same call: the same scope applies to both. `[NEEDS CLARIFICATION: one scope for the whole policy, or one per profile; see decision 6]`
+- A remote caller (spec 012) and a local caller make the same call: the same scope applies to both. Decision 6 is answered (maintainer, 2026-12-29: "one scope for all agents").
 - A policy has an owner scope and binds a mailbox that is not part of it: `[NEEDS CLARIFICATION: is such a policy refused at load, or loaded with that mailbox unreachable; left to decision 1's answer and the plan]`.
 - Classic Outlook with any owner scope: `unsupported`, before Outlook is asked.
 - The owner's interface is not attached: the scope still applies. It does not depend on the interface.
@@ -230,7 +230,7 @@ provider without a scope.
 - **FR-002**: Sammy MUST only read markers. Nothing in Sammy (no tool, no owner command, no step of a script) MUST set, change or remove a marker, or move, copy, flag or otherwise change an item. `[NEEDS CLARIFICATION: confirm "never"; see decision 12]`
 - **FR-003**: The service on the device MUST apply the owner scope to every call, by the policy in force on the device. Nothing received from a caller, local or remote, MUST be able to widen, replace, suspend or remove it.
 - **FR-004**: The policy core MUST stay free of any dependency and of any knowledge of a mail application, an operating system, a marker's meaning, or any model or agent runtime. No `unsafe` code is added anywhere.
-- **FR-005**: An owner scope MUST be optional. A policy without one MUST behave exactly as today, and every existing policy document MUST keep loading with the same meaning. `[NEEDS CLARIFICATION: optional or required; see decision 5]`
+- **FR-005**: An owner scope MUST be optional. A policy without one MUST behave exactly as today, and every existing policy document MUST keep loading with the same meaning. Decision 5 is answered (maintainer, 2026-12-29: "optional scope").
 - **FR-006**: The concept MUST have one name in every document, message and file. `[NEEDS CLARIFICATION: "owner scope" and the member's name in the policy file; see decision 11]`
 - **FR-007**: Platform-specific code MUST stay behind target configuration, and every supported platform MUST keep building.
 
@@ -238,7 +238,7 @@ provider without a scope.
 
 - **FR-010**: A policy MUST be able to state one owner scope: a kind (container or mark) and a marker. The core MUST treat the marker as bounded text that it validates for length and characters and never interprets.
 - **FR-011**: The owner scope MUST apply to every rule of the policy. No rule MUST be able to exempt itself from it, and an explicit allow MUST NOT reach outside it.
-- **FR-012**: The owner scope MUST apply to local and remote callers alike. `[NEEDS CLARIFICATION: one scope for the whole policy, or a narrower one for the remote profile; see decision 6]`
+- **FR-012**: The owner scope MUST apply to local and remote callers alike. Decision 6 is answered (maintainer, 2026-12-29: "one scope for all agents").
 - **FR-013**: A policy document whose owner scope is malformed, names an unknown kind, or names a marker outside the permitted form MUST be refused as a whole, with a reason that names the defect and no value.
 - **FR-014**: A change of the owner scope MUST be a change of the policy: it takes effect on reload, and a request decided under the earlier policy MUST be refused, as today for any policy change.
 
