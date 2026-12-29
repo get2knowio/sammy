@@ -86,6 +86,7 @@ fn policy(bindings: &[(&str, &str, &str)]) -> Result<Policy, Stop> {
             ),
             note: None,
         }],
+        remote_rules: Vec::new(),
     })
     .map_err(|_| Stop::Setup)
 }

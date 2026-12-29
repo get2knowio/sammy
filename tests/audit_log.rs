@@ -929,3 +929,68 @@ fn s01_the_seeded_scan() {
         }
     }
 }
+
+/// Spec 012, RA01: a remote call whose record cannot be written is denied.
+#[cfg(unix)]
+#[test]
+fn ra01_a_remote_call_that_cannot_be_recorded_is_denied() {
+    use harness::remote::{LIKE_LOCAL, Remote, with_remote};
+
+    let remote = Remote::start(&with_remote(LIKE_LOCAL));
+    let token = remote.register("laptop-agent");
+    remote.rig.audit.fail();
+    for _ in 0..2 {
+        let answer = remote.call(&token, &default_request("1"));
+        assert_eq!(
+            answer.json()["result"]["structuredContent"]["error"]["code"],
+            "denied"
+        );
+    }
+    // The first was decided before the failure was found; nothing is asked after it.
+    assert_eq!(remote.rig.spy().calls(), 1);
+}
+
+/// Spec 012, RA02: every record of a remote call says `remote-<name>`, no record of a local
+/// call does, and `count` is a member of the two counted events only.
+#[cfg(unix)]
+#[test]
+fn ra02_remote_records_name_the_client_and_only_counted_ones_count() {
+    use harness::remote::{Connection, LIKE_LOCAL, Remote, frame, with_remote};
+
+    let remote = Remote::start(&with_remote(LIKE_LOCAL));
+    let token = remote.register("laptop-agent");
+    let mut owner = remote.owner();
+    send(remote.service(), &default_request("99"));
+    remote.call(&token, &default_request("1"));
+    remote.call(&token, &call("2", "mail.send", "{}"));
+    let waiting = Connection::send(
+        &remote.socket(),
+        &frame(&token, default_read("3").as_bytes()),
+    );
+    await_pending(remote.service(), 1);
+    harness::owner::tell(&mut owner, "approve a-1");
+    let mut waiting = waiting;
+    waiting.answer();
+    remote.call(&sammy::clients::token_of(&"0".repeat(64)), "x");
+    let records = remote.rig.audit.records();
+    let of_calls: Vec<&str> = records
+        .iter()
+        .filter(|r| r["event"] == "call" || r["event"] == "approval_requested")
+        .map(|r| r["caller"].as_str().expect("a caller"))
+        .collect();
+    let name = "remote-laptop-agent";
+    assert_eq!(of_calls, ["local-1", name, name, name, name]);
+    for record in &records {
+        let counted =
+            record["event"] == "credentials_refused" || record["event"] == "limit_reached";
+        let object = record.as_object().expect("a record");
+        assert_eq!(object.len(), if counted { 14 } else { 13 }, "{record}");
+        assert_eq!(object.contains_key("count"), counted, "{record}");
+        for member in MEMBERS {
+            assert!(object.contains_key(member), "{record}");
+        }
+    }
+    let text = remote.rig.audit.text();
+    let last = text.lines().last().expect("a line");
+    assert!(last.ends_with(r#""approval":null,"count":1}"#), "{last}");
+}

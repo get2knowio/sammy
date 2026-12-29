@@ -31,7 +31,8 @@ In memory only, never written: calls this minute, requests waiting, requests ask
 {"schema":1,"clients":[{"name":"laptop-agent","registered_at":"2026-12-28T16:00:00Z","token_sha256":"<64 hex>"}]}
 ```
 
-- Strict: a repeated key, an unknown member, a wrong type, a repeated name, more than 32 clients
+- Strict: a repeated key, an unknown member, a wrong type, a repeated name, a repeated hash (one
+  token under two names would outlive the revocation of one), more than 32 clients
   or a file over 16 KiB is a refusal to start (exit 73), never a partial load.
 - Absent file: no clients. It is created by the first `client add`.
 - Owner-only: created 0600 in a 0700 directory; a file others can access is refused, as the
@@ -57,7 +58,7 @@ version. Lifetime: until `client revoke`. States: issued → (revoked). No renew
 
 `remote` is optional. Its `rules` have the form of the local rules and name the same mailbox
 aliases. Rule ids are unique across both lists. Without `remote`, or with an empty list, every
-remote call is denied with `no_matching_rule` (default deny), whatever the local rules say.
+remote call is denied with `operation_not_granted` (default deny), whatever the local rules say.
 
 ## 6. Core types (the only core changes)
 

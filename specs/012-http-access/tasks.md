@@ -50,9 +50,9 @@ each, never part of PR 1 or PR 2.
 
 ## Phase 1: Setup (PR 1)
 
-- [ ] T001 Read plan.md, the nine contracts and research R-V1 to R-V6; confirm the file:line table of plan.md "What exists" against the working tree and correct any line that moved, in `specs/012-http-access/plan.md`
-- [ ] T002 Run the gates of plan.md on the untouched tree (root, `experiments/mcp`, `experiments/remote`) and write the starting results into a new `docs/verification/http-access.md` (commit, host, toolchain, what passed)
-- [ ] T003 [P] Add the channel-protocol test client `tests/harness/remote.rs` (frame writer and reader of contracts/remote-endpoint.md §2 and §3; no product code) and name it in `tests/harness/mod.rs`
+- [X] T001 Read plan.md, the nine contracts and research R-V1 to R-V6; confirm the file:line table of plan.md "What exists" against the working tree and correct any line that moved, in `specs/012-http-access/plan.md`
+- [X] T002 Run the gates of plan.md on the untouched tree (root, `experiments/mcp`, `experiments/remote`) and write the starting results into a new `docs/verification/http-access.md` (commit, host, toolchain, what passed)
+- [X] T003 [P] Add the channel-protocol test client `tests/harness/remote.rs` (frame writer and reader of contracts/remote-endpoint.md §2 and §3; no product code) and name it in `tests/harness/mod.rs`
 
 **Checkpoint**: gates green; nothing of the product changed.
 
@@ -64,17 +64,17 @@ each, never part of PR 1 or PR 2.
 
 ### Tests first
 
-- [ ] T004 [P] [US3] Unit tests in `crates/sammy-core/src/caller.rs` and `crates/sammy-core/src/engine.rs` for PR01 to PR07 and PR10 to PR12 (contracts/policy-remote-profile.md): a remote caller is decided only by remote rules, a local caller only by local rules, default deny, deny first, no ceiling on a remote read, `mail.send` denied for both; seen to fail to compile or fail
-- [ ] T005 [P] [US3] `tests/policy_file.rs`: the optional `remote` member loads; each strict refusal of it (repeated key, unknown member, wrong type, repeated rule id across lists) (PR09, PR10); seen to fail
-- [ ] T006 [P] [US3] New `tests/remote_policy.rs`: PR08, a document without `remote` gives byte-equal answers and audit records for local calls as on the commit before this feature (expected bytes committed as fixtures); seen to pass before any change and kept passing
+- [X] T004 [P] [US3] Unit tests in `crates/sammy-core/src/caller.rs` and `crates/sammy-core/src/engine.rs` for PR01 to PR07 and PR10 to PR12 (contracts/policy-remote-profile.md): a remote caller is decided only by remote rules, a local caller only by local rules, default deny, deny first, no ceiling on a remote read, `mail.send` denied for both; seen to fail to compile or fail
+- [X] T005 [P] [US3] `tests/policy_file.rs`: the optional `remote` member loads; each strict refusal of it (repeated key, unknown member, wrong type, repeated rule id across lists) (PR09, PR10); seen to fail
+- [X] T006 [P] [US3] New `tests/remote_policy.rs`: PR08, a document without `remote` gives byte-equal answers and audit records for local calls as on the commit before this feature (expected bytes committed as fixtures); seen to pass before any change and kept passing
 
 ### Implementation
 
-- [ ] T007 [US3] `crates/sammy-core/src/caller.rs`: `Origin::RemoteEndpoint`, `VerifiedCaller::remote_endpoint()`, `Profile::Remote`, `profile()`; update the `compile_fail` doctest so that neither constructor can be reached without the endpoint
-- [ ] T008 [US3] `crates/sammy-core/src/policy.rs`: `PolicyDraft.remote_rules`, a rule list per profile in `Policy`, ids unique across both, the 256 bound across both
-- [ ] T009 [US3] `crates/sammy-core/src/engine.rs`: `visible_operations`, `granted()` and `resolve()` take the rule list of the caller's profile; the match on the profile stays exhaustive (line 1283)
-- [ ] T010 [US3] `src/policy_file.rs`: read the optional `remote` object into `remote_rules`; document it in the policy file's documentation with the five statements of FR-027a
-- [ ] T011 Gates for the root workspace, and `cargo +1.85 check --workspace --all-targets --locked`; confirm `crates/sammy-core/Cargo.toml` has no dependency
+- [X] T007 [US3] `crates/sammy-core/src/caller.rs`: `Origin::RemoteEndpoint`, `VerifiedCaller::remote_endpoint()`, `Profile::Remote`, `profile()`; update the `compile_fail` doctest so that neither constructor can be reached without the endpoint
+- [X] T008 [US3] `crates/sammy-core/src/policy.rs`: `PolicyDraft.remote_rules`, a rule list per profile in `Policy`, ids unique across both, the 256 bound across both
+- [X] T009 [US3] `crates/sammy-core/src/engine.rs`: `visible_operations`, `granted()` and `resolve()` take the rule list of the caller's profile; the match on the profile stays exhaustive (line 1283)
+- [X] T010 [US3] `src/policy_file.rs`: read the optional `remote` object into `remote_rules`; document it in the policy file's documentation with the five statements of FR-027a
+- [X] T011 Gates for the root workspace, and `cargo +1.85 check --workspace --all-targets --locked`; confirm `crates/sammy-core/Cargo.toml` has no dependency
 
 **Checkpoint**: the engine can decide a remote caller; nothing can yet create one outside tests.
 
@@ -88,26 +88,26 @@ each, never part of PR 1 or PR 2.
 
 ### Tests first
 
-- [ ] T012 [P] [US1] New `tests/sha256.rs`: the published vectors (empty, `abc`, the 448-bit and 896-bit messages, one million `a`) (CT12); seen to fail
-- [ ] T013 [P] [US1] New `tests/clients.rs`: CT01, CT02, CT03, CT06, CT07, CT08, CT09 (contracts/clients-and-tokens.md §6); seen to fail
-- [ ] T014 [P] [US2] New `tests/remote_endpoint.rs`: RE01, RE02, RE03, RE06, RE07, RE09 with the provider's own count (contracts/remote-endpoint.md §8); seen to fail
-- [ ] T015 [P] [US5] `tests/clients.rs`: CT04, CT05, CT10, CT11; seen to fail
-- [ ] T016 [P] [US1] `tests/owner_console.rs`: the three commands typed and shown, the token line shown once, each refusal word; seen to fail
-- [ ] T017 [P] [US2] `tests/independence.rs`: change `only_the_endpoint_declares_a_caller_verified` to "exactly one `local_endpoint` and exactly one `remote_endpoint` in `src/`, both in `endpoint/mod.rs`" (FR-075); record the change in contracts/document-corrections.md §1; seen to fail
+- [X] T012 [P] [US1] New `tests/sha256.rs`: the published vectors (empty, `abc`, the 448-bit and 896-bit messages, one million `a`) (CT12); seen to fail
+- [X] T013 [P] [US1] New `tests/clients.rs`: CT01, CT02, CT03, CT06, CT07, CT08, CT09 (contracts/clients-and-tokens.md §6); seen to fail
+- [X] T014 [P] [US2] New `tests/remote_endpoint.rs`: RE01, RE02, RE03, RE06, RE07, RE09 with the provider's own count (contracts/remote-endpoint.md §8); seen to fail
+- [X] T015 [P] [US5] `tests/clients.rs`: CT04, CT05, CT10, CT11; seen to fail
+- [X] T016 [P] [US1] `tests/owner_console.rs`: the three commands typed and shown, the token line shown once, each refusal word; seen to fail
+- [X] T017 [P] [US2] `tests/independence.rs`: change `only_the_endpoint_declares_a_caller_verified` to "exactly one `local_endpoint` and exactly one `remote_endpoint` in `src/`, both in `endpoint/mod.rs`" (FR-075); record the change in contracts/document-corrections.md §1; seen to fail
 
 ### Implementation
 
-- [ ] T018 [US1] New `src/sha256.rs` (FIPS 180-4, safe Rust, std only) and `pub mod sha256` in `src/lib.rs`
-- [ ] T019 [US1] `src/endpoint/unix.rs`: `private_replace()` (new owner-only file in the same directory, then rename), with the checks of `private_new`
-- [ ] T020 [US1] New `src/clients.rs`: names, the strict loader and writer of the clients file (data-model.md §3), the table, token making (32 random bytes, `sammy1-` and hex), `verify(token)` comparing every entry in constant time
-- [ ] T021 [US1] `src/audit.rs`: `Actor::Remote(name)` written `remote-<name>`; events `client_registered`, `client_revoked`; reasons `registered`, `client_revoked`, `unknown_credential`; keep every existing record byte-equal (T006)
-- [ ] T022 [US1] `src/service.rs`: `CallerTag` carries the client's name for a remote call; `OwnerPort::client_add`, `client_list`, `client_revoke`; the shown request names the client
-- [ ] T023 [US1] `src/control.rs` and `src/owner.rs`: `client add|list|revoke`, their replies and refusal words, the pending line with `remote-<name>` (contracts/clients-and-tokens.md §1, §2)
-- [ ] T024 [US2] `src/endpoint/mod.rs`: `serve_remote()`: its own listener and `MAX_REMOTE_CONNECTIONS`, the frame reader with its bounds, the six steps of contracts/remote-endpoint.md §4, the one call of `VerifiedCaller::remote_endpoint()`, the answer words
-- [ ] T025 [US1] `src/cli.rs` and `src/main.rs`: `serve --http-endpoint <path>`; the clients file at `<path>.clients`; exit 69 on Windows with nothing created (RE08); the usage line; change the expected line in `tests/release_claims.rs` (VO01, VF01) and record it in contracts/document-corrections.md §1
-- [ ] T026 [US5] `src/service.rs` and `src/approvals.rs`: `client revoke` closes that client's waiting requests with `client_revoked` / `abandoned` within one step of the wait, and no other client's
-- [ ] T027 [P] [US2] `tests/executable.rs` or a new `tests/remote_executable.rs`: RE07 and RE08 through the real program; the existing `revoke` stops a remote call too (FR-029)
-- [ ] T028 Gates for the root workspace, the 1.85 check, and whole-workspace clippy for `aarch64-apple-darwin` and `x86_64-pc-windows-msvc`
+- [X] T018 [US1] New `src/sha256.rs` (FIPS 180-4, safe Rust, std only) and `pub mod sha256` in `src/lib.rs`
+- [X] T019 [US1] `src/endpoint/unix.rs`: `private_replace()` (new owner-only file in the same directory, then rename), with the checks of `private_new`
+- [X] T020 [US1] New `src/clients.rs`: names, the strict loader and writer of the clients file (data-model.md §3), the table, token making (32 random bytes, `sammy1-` and hex), `verify(token)` comparing every entry in constant time
+- [X] T021 [US1] `src/audit.rs`: `Actor::Remote(name)` written `remote-<name>`; events `client_registered`, `client_revoked`; reasons `registered`, `client_revoked`, `unknown_credential`; keep every existing record byte-equal (T006)
+- [X] T022 [US1] `src/service.rs`: `CallerTag` carries the client's name for a remote call; `OwnerPort::client_add`, `client_list`, `client_revoke`; the shown request names the client
+- [X] T023 [US1] `src/control.rs` and `src/owner.rs`: `client add|list|revoke`, their replies and refusal words, the pending line with `remote-<name>` (contracts/clients-and-tokens.md §1, §2)
+- [X] T024 [US2] `src/endpoint/mod.rs`: `serve_remote()`: its own listener and `MAX_REMOTE_CONNECTIONS`, the frame reader with its bounds, the six steps of contracts/remote-endpoint.md §4, the one call of `VerifiedCaller::remote_endpoint()`, the answer words
+- [X] T025 [US1] `src/cli.rs` and `src/main.rs`: `serve --http-endpoint <path>`; the clients file at `<path>.clients`; exit 69 on Windows with nothing created (RE08); the usage line; change the expected line in `tests/release_claims.rs` (VO01, VF01) and record it in contracts/document-corrections.md §1
+- [X] T026 [US5] `src/service.rs` and `src/approvals.rs`: `client revoke` closes that client's waiting requests with `client_revoked` / `abandoned` within one step of the wait, and no other client's
+- [X] T027 [P] [US2] `tests/executable.rs` or a new `tests/remote_executable.rs`: RE07 and RE08 through the real program; the existing `revoke` stops a remote call too (FR-029)
+- [X] T028 Gates for the root workspace, the 1.85 check, and whole-workspace clippy for `aarch64-apple-darwin` and `x86_64-pc-windows-msvc`
 
 **Checkpoint**: US1, US2 and US5 hold at the remote endpoint. No program listens on a network.
 
@@ -117,23 +117,23 @@ each, never part of PR 1 or PR 2.
 
 ### Tests first
 
-- [ ] T029 [P] [US3] `tests/audit_log.rs`: RA01, RA02; the fourteenth member `count` only on the two counted events; every existing record still thirteen members
-- [ ] T030 [P] [US4] `tests/remote_endpoint.rs`: RE05, RD01 (200 races), RD02; the owner's line shows the client (FR-034)
-- [ ] T031 [P] [US6] New `tests/remote_limits.rs`: RE04, RL01, RL02, RL03, RL04, each while a local search through `sammy bridge` succeeds
+- [X] T029 [P] [US3] `tests/audit_log.rs`: RA01, RA02; the fourteenth member `count` only on the two counted events; every existing record still thirteen members
+- [X] T030 [P] [US4] `tests/remote_endpoint.rs`: RE05, RD01 (200 races), RD02; the owner's line shows the client (FR-034)
+- [X] T031 [P] [US6] New `tests/remote_limits.rs`: RE04, RL01, RL02, RL03, RL04, each while a local search through `sammy bridge` succeeds
 
 ### Implementation
 
-- [ ] T032 [US4] `src/endpoint/mod.rs`: the remote connection's reading side as the request's `Presence` (reuse or generalize `Incoming`); a look before asking, every step, and after an approval, as spec 011
-- [ ] T033 [US6] New `src/limits.rs`: per-client calls per minute, waiting at once, asked per minute; the answer words `limit` and `busy`
-- [ ] T034 [US6] `src/audit.rs` and `src/limits.rs`: events `credentials_refused` and `limit_reached`, reasons `rate_limit`, `waiting_limit`, `connection_limit`, the `count` member, written at the first and at the minute's end
-- [ ] T035 [US3] Amend the audit contract of the earlier spec that defines the record (`specs/006-approvals-revocation-audit/contracts/audit-log.md`) with the new caller form, events, reasons and the `count` member, marked as changed by spec 012
+- [X] T032 [US4] `src/endpoint/mod.rs`: the remote connection's reading side as the request's `Presence` (reuse or generalize `Incoming`); a look before asking, every step, and after an approval, as spec 011
+- [X] T033 [US6] New `src/limits.rs`: per-client calls per minute, waiting at once, asked per minute; the answer words `limit` and `busy`
+- [X] T034 [US6] `src/audit.rs` and `src/limits.rs`: events `credentials_refused` and `limit_reached`, reasons `rate_limit`, `waiting_limit`, `connection_limit`, the `count` member, written at the first and at the minute's end
+- [X] T035 [US3] Amend the audit contract of the earlier spec that defines the record (`specs/006-approvals-revocation-audit/contracts/audit-log.md`) with the new caller form, events, reasons and the `count` member, marked as changed by spec 012
 
 ### The checks can fail (contracts/scenario-matrix.md §3)
 
-- [ ] T036 [US2] Breakages B1, B14: make each change, see the named row fail, undo; record both runs in `docs/verification/http-access.md`
-- [ ] T037 [US3] Breakages B3, B4: the same
-- [ ] T038 [US4] Breakages B8, B9: the same
-- [ ] T039 [US6] Breakages B10, B11: the same
+- [X] T036 [US2] Breakages B1, B14: make each change, see the named row fail, undo; record both runs in `docs/verification/http-access.md`
+- [X] T037 [US3] Breakages B3, B4: the same
+- [X] T038 [US4] Breakages B8, B9: the same
+- [X] T039 [US6] Breakages B10, B11: the same
 
 **Checkpoint**: every service-side requirement is shown without HTTP.
 
@@ -141,11 +141,12 @@ each, never part of PR 1 or PR 2.
 
 ## Phase 5: Documents and record for PR 1
 
-- [ ] T040 [P] [US7] `SECURITY.md`, `README.md`, `AGENTS.md`: the PR 1 wording of contracts/document-corrections.md §1 (the service can accept remote callers through a private socket; no HTTP program exists yet; a hash of each client token is kept); the five statements of FR-027a where the remote rules are described
-- [ ] T041 [P] [US7] `docs/verification/readiness.md`: reword C25 for the stored hash; add C44, C45 and the rows of Phases 2 to 4; `tests/release_claims.rs`: VH01 named as a row of the existing test, and VH08 (with the option the service's sockets are all `AF_UNIX`; without it no second socket)
-- [ ] T042 [US7] Breakage B15: add a package to the root manifest, see VH01 fail, undo; record
-- [ ] T043 `docs/verification/http-access.md`: what PR 1 shows, per platform; what it does not
-- [ ] T044 The whole gate list of plan.md for the root and both experiments; `cargo test --release --locked --test release_claims`
+- [X] T040 [P] [US7] `SECURITY.md`, `README.md`, `AGENTS.md`: the PR 1 wording of contracts/document-corrections.md §1 (the service can accept remote callers through a private socket; no HTTP program exists yet; a hash of each client token is kept); the five statements of FR-027a where the remote rules are described
+- [X] T041 [P] [US7] `docs/verification/readiness.md`: reword C25 for the stored hash; add C44, C45 and the rows of Phases 2 to 4; `tests/release_claims.rs`: VH01 named as a row of the existing test, and VH08 (with the option the service's sockets are all `AF_UNIX`; without it no second socket)
+- [X] T042 [US7] Breakage B15: add a package to the root manifest, see VH01 fail, undo; record
+- [X] T043 `docs/verification/http-access.md`: what PR 1 shows, per platform; what it does not
+- [X] T044 The whole gate list of plan.md for the root and both experiments; `cargo test --release --locked --test release_claims`
+- [X] T044a The security review of PR 1: findings fixed with tests, contracts corrected where the code was right; recorded in `docs/verification/http-access.md` §9
 
 **Checkpoint — PR 1 can be opened.** The parent session commits and opens it.
 

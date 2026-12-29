@@ -81,6 +81,18 @@ pub enum Line {
     OutlookUnsupported,
     /// A record could not be written. Calls are refused from here on.
     AuditWriteFailed,
+    /// Something already exists at the remote endpoint's path.
+    HttpEndpointExists,
+    /// The remote endpoint could not be shown to be restricted to the owner.
+    HttpEndpointNotRestricted,
+    /// The remote endpoint could not be created.
+    HttpEndpointNotCreated,
+    /// The clients file cannot be read.
+    ClientsUnreadable,
+    /// The clients file is not one.
+    ClientsRefused,
+    /// The clients file can be accessed by others.
+    ClientsNotRestricted,
     /// The owner's command was not given a terminal.
     OwnerTerminalRequired,
     /// The owner's command has no key the service accepts.
@@ -132,6 +144,12 @@ impl fmt::Display for Line {
             Self::AppleMailUnsupported => f.write_str("apple mail unsupported on this platform"),
             Self::OutlookUnsupported => f.write_str("outlook unsupported on this platform"),
             Self::AuditWriteFailed => f.write_str("audit write failed"),
+            Self::HttpEndpointExists => f.write_str("http endpoint path exists"),
+            Self::HttpEndpointNotRestricted => f.write_str("http endpoint not restricted"),
+            Self::HttpEndpointNotCreated => f.write_str("http endpoint cannot be created"),
+            Self::ClientsUnreadable => f.write_str("clients file cannot be read"),
+            Self::ClientsRefused => f.write_str("clients file refused"),
+            Self::ClientsNotRestricted => f.write_str("clients file not restricted"),
             Self::OwnerTerminalRequired => f.write_str("owner terminal required"),
             Self::OwnerKeyRefused => f.write_str("owner key refused"),
         }
@@ -164,6 +182,7 @@ mod tests {
                  [--bodies <file>] | --apple-mail | --outlook <profile>) --device <id> --audit \
                  <file> \
                  [--control <path>] [--approval-wait <seconds>] [--exit-when-stdin-closes] \
+                 [--http-endpoint <path>] \
                  | sammy bridge --endpoint <path> | sammy owner --control <path>",
             ),
             (Line::PolicyUnreadable, "sammy: policy file cannot be read"),
@@ -216,6 +235,24 @@ mod tests {
                 "sammy: owner terminal required",
             ),
             (Line::OwnerKeyRefused, "sammy: owner key refused"),
+            (Line::HttpEndpointExists, "sammy: http endpoint path exists"),
+            (
+                Line::HttpEndpointNotRestricted,
+                "sammy: http endpoint not restricted",
+            ),
+            (
+                Line::HttpEndpointNotCreated,
+                "sammy: http endpoint cannot be created",
+            ),
+            (
+                Line::ClientsUnreadable,
+                "sammy: clients file cannot be read",
+            ),
+            (Line::ClientsRefused, "sammy: clients file refused"),
+            (
+                Line::ClientsNotRestricted,
+                "sammy: clients file not restricted",
+            ),
             (Line::Stopped(0), "sammy: stopped provider_calls=0"),
             (Line::Stopped(12), "sammy: stopped provider_calls=12"),
             (Line::ServiceNotReachable, "sammy: service not reachable"),

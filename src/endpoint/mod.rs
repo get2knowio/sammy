@@ -20,6 +20,13 @@
 //! cannot be restricted and checked there under the workspace's rules, so nothing is served
 //! (issue #48).
 //!
+//! **The remote endpoint** (spec 012) is a further socket of the same kind, served by
+//! [`serve_remote`] and opened only when the owner asks for it. It takes one request per
+//! connection, with a client's token; a request whose token is a registered client's is a
+//! remote call, decided by the policy's remote rules alone. It carries no command of the
+//! owner's. It is not a network socket: any process of the owner's account can connect to it,
+//! and gets nothing without a token.
+//!
 //! **The owner's endpoint** is a second socket of the same kind, served by [`serve_control`].
 //! What is typed there is accepted only after a greeting with a key drawn at each start and
 //! written to an owner-only file beside the socket. That keeps out what cannot read the file;
@@ -34,14 +41,15 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use sammy_core::{Caller, MailProvider, Policy, VerifiedCaller};
 
 use crate::control::{self, Session};
 use crate::diag;
+use crate::limits::Bound;
 use crate::mcp::{MAX_LINE_BYTES, Server};
-use crate::service::{CallerTag, Host, Presence, Service};
+use crate::service::{Admission, CallerTag, Host, Presence, Service};
 
 #[cfg(unix)]
 mod unix;
@@ -50,7 +58,7 @@ use unix::random_bytes;
 #[cfg(unix)]
 pub use unix::{
     Listener, PrivateFile, SUPPORTED, Stream, connect, half_close, open, private_append,
-    private_new,
+    private_new, private_read, private_replace,
 };
 
 #[cfg(not(unix))]
@@ -60,7 +68,7 @@ use unsupported::random_bytes;
 #[cfg(not(unix))]
 pub use unsupported::{
     Listener, PrivateFile, SUPPORTED, Stream, connect, half_close, open, private_append,
-    private_new,
+    private_new, private_read, private_replace,
 };
 
 /// The bytes of one run's owner key.
@@ -96,6 +104,13 @@ pub fn random_key() -> Result<Key, EndpointError> {
 pub fn key_path(control: &Path) -> PathBuf {
     let mut name = OsString::from(control.as_os_str());
     name.push(".key");
+    PathBuf::from(name)
+}
+
+/// Where the clients of the remote endpoint at `remote` are kept: beside it.
+pub fn clients_path(remote: &Path) -> PathBuf {
+    let mut name = OsString::from(remote.as_os_str());
+    name.push(".clients");
     PathBuf::from(name)
 }
 
@@ -317,6 +332,209 @@ impl Presence for Incoming<'_> {
             self.ended = true;
         }
         self.ended
+    }
+}
+
+/// The most connections to the remote endpoint at once, counted apart from
+/// [`MAX_CONNECTIONS`] and [`MAX_CONTROL_CONNECTIONS`]. One accepted beyond it is answered
+/// `busy` and closed.
+pub const MAX_REMOTE_CONNECTIONS: usize = 32;
+
+/// The longest header line of a remote request, in bytes, not counting its line feed.
+const HEADER_BYTES: usize = 128;
+
+/// How long the header of a remote request may take to arrive, and then its body.
+const FRAME_TIME: Duration = Duration::from_secs(5);
+
+/// How long a remote answer may take to be taken.
+const ANSWER_TIME: Duration = Duration::from_secs(5);
+
+/// How often the counts of the minutes that are over are recorded.
+const TICK: Duration = Duration::from_millis(200);
+
+/// Accepts connections to the remote endpoint for as long as the process lives, each on a
+/// thread of its own.
+pub fn serve_remote<P, H>(listener: &Listener, service: &Arc<Service<P, H>>) -> !
+where
+    P: MailProvider + Send + Sync + 'static,
+    H: Host + Send + Sync + 'static,
+{
+    let ticking = Arc::clone(service);
+    // Without it a minute's count is recorded at the next refusal or at the stop.
+    let _ = thread::Builder::new().spawn(move || {
+        loop {
+            thread::sleep(TICK);
+            ticking.remote_port().tick();
+        }
+    });
+    let open = Arc::new(AtomicUsize::new(0));
+    let mut ordinal = 0;
+    loop {
+        let Ok(stream) = listener.accept() else {
+            thread::sleep(Duration::from_millis(100));
+            continue;
+        };
+        if open.load(Ordering::SeqCst) >= MAX_REMOTE_CONNECTIONS {
+            answer(&stream, "busy", b"");
+            service.remote_port().busy();
+            continue;
+        }
+        open.fetch_add(1, Ordering::SeqCst);
+        let place = Place(Arc::clone(&open));
+        let service = Arc::clone(service);
+        ordinal += 1;
+        let number = ordinal;
+        let _ = thread::Builder::new().spawn(move || {
+            let _place = place;
+            remote_connection(&stream, &service, number);
+        });
+    }
+}
+
+/// The caller of one remote request: its connection, and whether a bound refused it.
+struct RemoteCaller<'s> {
+    input: Incoming<'s>,
+    limited: Option<Bound>,
+}
+
+impl Presence for RemoteCaller<'_> {
+    fn gone(&mut self) -> bool {
+        self.input.gone()
+    }
+
+    fn refused_by_limit(&mut self, bound: Bound) {
+        self.limited = Some(bound);
+    }
+}
+
+/// The next bytes of the connection if any arrive before `deadline`; `None` at the end, at a
+/// failure and at the deadline.
+fn arriving<'r>(reader: &'r mut Incoming<'_>, deadline: Instant) -> Option<&'r [u8]> {
+    while reader.unread() == 0 && !reader.ended {
+        let left = deadline.checked_duration_since(Instant::now())?;
+        if left.is_zero() || reader.stream.set_read_timeout(Some(left)).is_err() {
+            return None;
+        }
+        match reader.take_in() {
+            Ok(()) => {}
+            // As after the program was stopped and continued.
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(_) => return None,
+        }
+    }
+    match reader.fill_buf() {
+        Ok([]) | Err(_) => None,
+        Ok(bytes) => Some(bytes),
+    }
+}
+
+/// The token and the body's length of a header line, without its line feed.
+fn header(line: &[u8]) -> Option<(&str, usize)> {
+    let rest = std::str::from_utf8(line)
+        .ok()?
+        .strip_prefix("sammy-remote 1 ")?;
+    let (token, length) = rest.split_once(' ')?;
+    let plain = !length.is_empty()
+        && length.bytes().all(|b| b.is_ascii_digit())
+        && (length == "0" || !length.starts_with('0'));
+    if token.is_empty() || !plain {
+        return None;
+    }
+    let length = length.parse().ok().filter(|n| *n <= MAX_LINE_BYTES)?;
+    Some((token, length))
+}
+
+/// The first part of a request, its header: the token and the length of the body.
+fn read_header(reader: &mut Incoming<'_>) -> Option<(String, usize)> {
+    let deadline = Instant::now() + FRAME_TIME;
+    let mut line = Vec::new();
+    loop {
+        let bytes = arriving(reader, deadline)?;
+        let end = bytes.iter().position(|byte| *byte == b'\n');
+        let taken = end.unwrap_or(bytes.len());
+        if line.len() + taken > HEADER_BYTES {
+            return None;
+        }
+        line.extend_from_slice(&bytes[..taken]);
+        reader.consume(taken + usize::from(end.is_some()));
+        if end.is_some() {
+            break;
+        }
+    }
+    header(&line).map(|(token, length)| (token.to_owned(), length))
+}
+
+/// The second part, its body of exactly this length.
+fn read_body(reader: &mut Incoming<'_>, length: usize) -> Option<Vec<u8>> {
+    let deadline = Instant::now() + FRAME_TIME;
+    let mut body = Vec::new();
+    while body.len() < length {
+        let bytes = arriving(reader, deadline)?;
+        let taken = bytes.len().min(length - body.len());
+        body.extend_from_slice(&bytes[..taken]);
+        reader.consume(taken);
+    }
+    Some(body)
+}
+
+/// Writes one answer. A caller that has not taken it in [`ANSWER_TIME`], however slowly it
+/// goes on taking it, is given up on.
+fn answer(mut stream: &Stream, word: &str, bytes: &[u8]) {
+    let mut out = format!("{word} {}\n", bytes.len()).into_bytes();
+    out.extend_from_slice(bytes);
+    let deadline = Instant::now() + ANSWER_TIME;
+    // In pieces, because the time limit of a socket is for each wait and not for the whole.
+    for piece in out.chunks(CHUNK) {
+        let left = deadline.saturating_duration_since(Instant::now());
+        // There is nobody else to tell.
+        if left.is_zero()
+            || stream.set_write_timeout(Some(left)).is_err()
+            || stream.write_all(piece).is_err()
+        {
+            return;
+        }
+    }
+}
+
+/// Answers the one request of a remote connection.
+fn remote_connection<P: MailProvider, H: Host>(
+    stream: &Stream,
+    service: &Service<P, H>,
+    ordinal: u64,
+) {
+    let mut watched = RemoteCaller {
+        input: Incoming::new(stream),
+        limited: None,
+    };
+    let port = service.remote_port();
+    let Some((token, length)) = read_header(&mut watched.input) else {
+        return port.bad_frame();
+    };
+    // Nothing more is read, held or waited for on behalf of a caller without a token.
+    if !port.recognizes(&token) {
+        return answer(stream, "credential", b"");
+    }
+    let Some(body) = read_body(&mut watched.input, length) else {
+        return port.bad_frame();
+    };
+    // Checked again: the client may have been revoked while the body arrived.
+    let tag = match port.admit(ordinal, &token) {
+        Admission::Client(tag) => tag,
+        Admission::Unknown => return answer(stream, "credential", b""),
+        Admission::Limited(bound) => return answer(stream, "limit", bound.name().as_bytes()),
+    };
+    // The second and last place outside tests that declares a caller verified: the request
+    // came in through the endpoint whose restriction was checked, with a registered token.
+    let caller = Caller::Verified(VerifiedCaller::remote_endpoint());
+    let server = Server::new(service.caller_port(), tag);
+    let reply = server.handle_line_watching(&caller, &body, &mut watched);
+    match (watched.limited, reply.line) {
+        (Some(bound), _) => answer(stream, "limit", bound.name().as_bytes()),
+        (None, Some(line)) => answer(stream, "reply", line.as_bytes()),
+        (None, None) => answer(stream, "silent", b""),
+    }
+    if let Some(class) = reply.outcome {
+        diag::emit(&diag::Line::CallOutcome(class));
     }
 }
 

@@ -22,6 +22,7 @@ use sammy_core::{
     Engine, Grant, MessageSummary, Operation, PendingApproval, PolicyRevision, RuleId,
 };
 
+use crate::clients::ClientRef;
 use crate::clock::Clock;
 use crate::service::Presence;
 
@@ -68,6 +69,8 @@ pub enum Closed {
     PolicyChanged,
     /// The caller's input ended or its connection failed (spec 011).
     CallerGone,
+    /// The caller's client was revoked (spec 012).
+    ClientRevoked,
 }
 
 impl Closed {
@@ -80,6 +83,7 @@ impl Closed {
             Self::Revoked => "revoked",
             Self::PolicyChanged => "policy_changed",
             Self::CallerGone => "caller_gone",
+            Self::ClientRevoked => "client_revoked",
         }
     }
 }
@@ -92,6 +96,8 @@ pub struct Shown {
     pub operation: Operation,
     /// The ordinal of the caller's connection.
     pub caller: u64,
+    /// The client, for a caller of the remote endpoint (spec 012).
+    pub client: Option<ClientRef>,
     /// What the client said it is. Unverified.
     pub claimed_name: Option<String>,
     /// The version the client said it has. Unverified.
@@ -400,6 +406,26 @@ impl Registry {
             inner.close_waiting(why);
             self.changed.notify_all();
         }
+    }
+
+    /// Closes every waiting request of one client's registration, and no other. Returns how
+    /// many there were.
+    pub fn close_client(&self, client: ClientRef) -> usize {
+        let Some(mut inner) = self.lock() else {
+            return 0;
+        };
+        let ids: Vec<ApprovalId> = inner
+            .entries
+            .iter()
+            .filter(|(_, entry)| entry.shown.client == Some(client))
+            .map(|(id, _)| *id)
+            .collect();
+        let closed = ids
+            .into_iter()
+            .filter(|id| inner.close(*id, Closed::ClientRevoked))
+            .count();
+        self.changed.notify_all();
+        closed
     }
 
     /// The requests waiting now, oldest first.

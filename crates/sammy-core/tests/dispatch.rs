@@ -65,6 +65,7 @@ fn engine(rules: Vec<RuleDraft>) -> Engine {
             mailbox: "INBOX".to_owned(),
         }],
         rules,
+        remote_rules: Vec::new(),
     })
     .expect("a valid policy");
     Engine::new(
@@ -223,6 +224,7 @@ fn a_provider_is_given_the_mailbox_of_the_policy_in_force() {
                 bind("personal-inbox", account, mailbox),
             ],
             rules: vec![rule("a", "allow")],
+            remote_rules: Vec::new(),
         })
     };
     let provider = Targets::default();

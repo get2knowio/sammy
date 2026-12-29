@@ -913,7 +913,7 @@ fn locked(lock: &str) -> (Vec<String>, Vec<String>) {
 fn vc05_no_source_and_no_locked_package_offers_a_socket_of_the_network() {
     let _rows = rows(
         "vc05_no_source_and_no_locked_package_offers_a_socket_of_the_network",
-        &["VC05"],
+        &["VC05", "VH01"],
     );
     // The check itself, on every way to spell the thing that a review thought of.
     for caught in [
@@ -4196,6 +4196,68 @@ mod served {
         look(5);
         client.close();
         service.stop(2);
+    }
+
+    /// VH08: asking for the remote endpoint adds one local socket and nothing of the network;
+    /// not asking adds none. A sample, as VC09.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn vh08_the_remote_endpoint_is_a_local_socket_and_only_when_asked_for() {
+        use std::io::{Read, Write};
+        use std::os::unix::fs::FileTypeExt;
+        use std::os::unix::net::UnixStream;
+
+        let _rows = rows(
+            "vh08_the_remote_endpoint_is_a_local_socket_and_only_when_asked_for",
+            &["VH08"],
+        );
+        let sockets = |service: &Service| {
+            listing(service.directory())
+                .into_iter()
+                .filter(|name| {
+                    std::fs::symlink_metadata(service.directory().join(name))
+                        .is_ok_and(|m| m.file_type().is_socket())
+                })
+                .collect::<Vec<_>>()
+        };
+        let held = |service: &Service| {
+            let processes = processes_of(service);
+            assert_eq!(processes.len(), 1, "one service");
+            let (count, other) = sockets_of(&processes[0]);
+            assert!(other.is_empty(), "the service holds {other:?}");
+            count
+        };
+
+        let service = Service::start(Config::Can);
+        assert_eq!(sockets(&service), ["o", "s"]);
+        assert_eq!(held(&service), 2);
+        service.stop(0);
+
+        let service = Service::start_with(
+            Config::Can,
+            Start {
+                remote: true,
+                ..Start::default()
+            },
+        );
+        assert_eq!(sockets(&service), ["h", "o", "s"]);
+        assert_eq!(held(&service), 3);
+        let mut owner = service.owner();
+        let added = owner.ask("client add vh08");
+        let token = added["token"].as_str().expect("a token").to_owned();
+        let mut remote = UnixStream::connect(service.directory().join("h")).expect("a connection");
+        // Three that listen, the owner's connection and, once accepted, this one.
+        let patience = Instant::now();
+        while held(&service) < 5 {
+            assert!(patience.elapsed() < Duration::from_secs(5), "not accepted");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let body = wire::request(1, wire::CLIENT, "tools/call", three());
+        write!(remote, "sammy-remote 1 {token} {}\n{body}", body.len()).expect("sent");
+        let mut answer = String::new();
+        remote.read_to_string(&mut answer).expect("an answer");
+        assert!(answer.starts_with("reply "), "{answer}");
+        held(&service);
     }
 
     // ----- A mail application that cannot be reached (VN, VO) ---------------------------

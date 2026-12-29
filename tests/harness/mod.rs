@@ -9,6 +9,8 @@ pub mod leaving;
 pub mod matrix;
 pub mod owner;
 pub mod process;
+#[cfg(unix)]
+pub mod remote;
 pub mod schema;
 
 use std::io::{self, Write};
@@ -29,6 +31,11 @@ use sammy_mail_memory::{MemoryProvider, MemoryStore};
 use serde_json::Value;
 
 use crate::support;
+
+/// A line of JSON.
+pub fn support_json(line: &str) -> Value {
+    crate::support::json(line)
+}
 
 /// The marker the earlier specs use.
 pub const MARKER: &str = "synthetic-marker-7f3a";
@@ -450,6 +457,18 @@ impl<P: MailProvider> Rig<P> {
         audit: Sink,
         approval_wait_ms: u64,
     ) -> Self {
+        Self::with_clients(engine, provider, host, audit, approval_wait_ms, None)
+    }
+
+    /// As [`Rig::new`], with a table of remote clients if one is given (spec 012).
+    pub fn with_clients(
+        engine: Engine,
+        provider: P,
+        host: HostWith,
+        audit: Sink,
+        approval_wait_ms: u64,
+        clients: Option<sammy::clients::Clients>,
+    ) -> Self {
         let clock = Arc::new(clock::ManualClock::new());
         let diagnostics = Arc::new(Mutex::new(Vec::new()));
         let said = Arc::clone(&diagnostics);
@@ -468,6 +487,10 @@ impl<P: MailProvider> Rig<P> {
                 .unwrap_or_else(PoisonError::into_inner)
                 .push(line.to_string());
         });
+        let service = match clients {
+            Some(clients) => service.with_clients(clients),
+            None => service,
+        };
         Self {
             service: Arc::new(service),
             clock,
@@ -488,14 +511,28 @@ impl<P: MailProvider> Rig<P> {
     }
 }
 
-/// Spec 011: `abandoned` and `caller_gone` occur together, and only on a `call` record.
+/// Spec 011: `abandoned` and `caller_gone` occur together, and only on a `call` record. Spec
+/// 012 adds one other way to be abandoned: the caller's client was revoked, on a `call` record
+/// of a remote caller.
 pub fn abandoned_means_caller_gone(audit: &str) {
     for line in audit
         .lines()
         .filter_map(|line| serde_json::from_str::<Value>(line).ok())
     {
         let abandoned = line["outcome"] == "abandoned";
-        assert_eq!(abandoned, line["reason"] == "caller_gone", "{line}");
+        let revoked_client = line["event"] == "call" && line["reason"] == "client_revoked";
+        assert_eq!(
+            abandoned,
+            line["reason"] == "caller_gone" || revoked_client,
+            "{line}"
+        );
+        assert!(
+            !revoked_client
+                || line["caller"]
+                    .as_str()
+                    .is_some_and(|c| c.starts_with("remote-")),
+            "{line}"
+        );
         assert!(!abandoned || line["event"] == "call", "{line}");
     }
 }

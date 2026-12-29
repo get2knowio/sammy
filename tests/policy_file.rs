@@ -755,3 +755,101 @@ fn every_refused_document_leaves_the_engine_denying_everything() {
         assert_eq!(spy.calls(), 0, "{label}");
     }
 }
+
+// ---------------------------------------------------------------------------------------------
+// Part 4: the optional `remote` member (spec 012, contracts/policy-remote-profile.md §1)
+// ---------------------------------------------------------------------------------------------
+
+/// The example with this text as the value of a `remote` member.
+fn with_remote(remote: &str) -> String {
+    edit(
+        r#""rules": ["#,
+        &format!(r#""remote": {remote}, "rules": ["#),
+    )
+}
+
+#[test]
+fn a_document_with_or_without_remote_rules_loads() {
+    let without = load(EXAMPLE).expect("the example");
+    assert!(without.remote_rules().is_empty());
+    let empty = load(&with_remote(r#"{"rules": []}"#)).expect("an empty list");
+    assert_eq!(empty, without, "an empty list is no list");
+    let written = load(&with_remote(
+        r#"{"rules": [{"id": "remote-search", "operation": "mail.search", "effect": "allow",
+                       "mailboxes": ["personal-inbox"]},
+                      {"id": "remote-read", "operation": "mail.read", "effect": "ask",
+                       "note": "a note"}]}"#,
+    ))
+    .expect("two remote rules");
+    assert_eq!(written.rules(), without.rules());
+    let ids: Vec<String> = written
+        .remote_rules()
+        .iter()
+        .map(|rule| rule.id().to_string())
+        .collect();
+    assert_eq!(ids, ["remote-search", "remote-read"]);
+}
+
+#[test]
+fn every_invalid_remote_member_is_refused() {
+    use FileDefect::{DuplicateKey, MissingField, UnknownField, WrongType};
+    let rule = r#"{"id": "r", "operation": "mail.read", "effect": "allow"}"#;
+    let cases: Vec<(&str, String, LoadError)> = vec![
+        (
+            "not an object",
+            with_remote("[]"),
+            file(WrongType, "/remote"),
+        ),
+        ("null", with_remote("null"), file(WrongType, "/remote")),
+        (
+            "no rules",
+            with_remote("{}"),
+            file(MissingField, "/remote/rules"),
+        ),
+        (
+            "rules not a list",
+            with_remote(r#"{"rules": {}}"#),
+            file(WrongType, "/remote/rules"),
+        ),
+        (
+            "an unknown member",
+            with_remote(r#"{"rules": [], "profile": "remote"}"#),
+            file(UnknownField, "/remote"),
+        ),
+        (
+            "an unknown member of a rule",
+            with_remote(
+                r#"{"rules": [{"id": "r", "operation": "mail.read", "effect": "allow",
+                               "client": "a"}]}"#,
+            ),
+            file(UnknownField, "/remote/rules/0"),
+        ),
+        (
+            "remote twice",
+            with_remote(r#"{"rules": []}, "remote": {"rules": []}"#),
+            file(DuplicateKey, ""),
+        ),
+        (
+            "a repeated key inside",
+            with_remote(r#"{"rules": [], "rules": []}"#),
+            file(DuplicateKey, "/remote"),
+        ),
+        // The position counts the example's three local rules first.
+        (
+            "an identifier of a local rule",
+            with_remote(
+                r#"{"rules": [{"id": "never-send", "operation": "mail.read",
+                               "effect": "deny"}]}"#,
+            ),
+            policy_error(PolicyDefect::DuplicateRuleId, Location::Rule(3)),
+        ),
+        (
+            "an identifier twice among the remote rules",
+            with_remote(&format!(r#"{{"rules": [{rule}, {rule}]}}"#)),
+            policy_error(PolicyDefect::DuplicateRuleId, Location::Rule(4)),
+        ),
+    ];
+    for (label, document, expected) in cases {
+        assert_eq!(load(&document).map(|_| ()), Err(expected), "{label}");
+    }
+}

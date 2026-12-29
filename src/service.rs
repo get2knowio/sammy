@@ -13,7 +13,8 @@
 //! sender and subject, and never its body. It is counted apart from a read.
 //!
 //! **The last recheck** of the policy is inside `run`, after the provider returns and before the
-//! result leaves the core. A reply made from a result that `run` had already released is not
+//! result leaves the core; that a remote caller's client is still registered is looked at once
+//! more just after it. A reply made from a result that `run` had already released is not
 //! recalled, and neither is one already written.
 //!
 //! **A caller that leaves** (spec 011). A call the policy asks about asks [`Presence`] before
@@ -23,7 +24,8 @@
 //! record says `served`, which means released towards the connection, not delivered.
 
 use std::fmt;
-use std::sync::{Arc, PoisonError, RwLock, RwLockReadGuard};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard};
 
 use sammy_core::{
     Call, Caller, ClaimedMetadata, Decision, Denial, Disclosure, Engine, Field, HostState,
@@ -35,9 +37,12 @@ use sammy_core::{
 use crate::approvals::{ApprovalId, Closed, Event as OwnerEvent, Registry, Shown};
 use crate::audit::{
     Actor, AnyWriter, AuditLog, DecisionCode, Event, OutcomeCode, ReasonCode, Record, Tool,
+    timestamp,
 };
+use crate::clients::{ClientName, ClientRef, ClientRefusal, Clients, MAX_CLIENTS};
 use crate::clock::Clock;
 use crate::diag;
+use crate::limits::{Bound, Counted, Limits};
 
 /// What the operating system currently permits and the provider supports.
 pub trait Host {
@@ -115,6 +120,10 @@ pub trait Presence {
     /// True once the caller's input has ended or its connection has failed. It never becomes
     /// false again. Asking does no more than one bounded, non-blocking look.
     fn gone(&mut self) -> bool;
+
+    /// The call was refused by a bound of its client and not by the policy (spec 012). Only the
+    /// remote endpoint answers its caller differently for it.
+    fn refused_by_limit(&mut self, _bound: Bound) {}
 }
 
 /// A caller that is always there: one that has no connection, as in process.
@@ -133,16 +142,30 @@ struct Asker<'a> {
     presence: &'a mut dyn Presence,
 }
 
-/// Which connection a call arrived on: the service's own count, from 1. Nothing a client sends
-/// is in it.
+/// Which connection a call arrived on: the service's own count, from 1, and for the remote
+/// endpoint the client whose token it carried. Nothing else a client sends is in it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CallerTag(u64);
+pub struct CallerTag {
+    ordinal: u64,
+    client: Option<ClientRef>,
+}
 
 impl CallerTag {
-    /// The tag of the connection with this ordinal.
+    /// The tag of the local connection with this ordinal.
     #[must_use]
     pub fn new(ordinal: u64) -> Self {
-        Self(ordinal)
+        Self {
+            ordinal,
+            client: None,
+        }
+    }
+
+    /// Who a record of this caller is about.
+    fn actor(self) -> Actor {
+        match self.client {
+            Some(client) => Actor::Remote(client.name),
+            None => Actor::Local(self.ordinal),
+        }
     }
 }
 
@@ -180,6 +203,31 @@ impl fmt::Debug for Setup {
 /// Where a diagnostic of the service goes.
 type Report = Box<dyn Fn(&diag::Line) + Send + Sync>;
 
+/// What a service started with the remote endpoint also holds (spec 012).
+struct Remote {
+    clients: Mutex<Clients>,
+    limits: Mutex<Limits>,
+    bad_frames: AtomicU64,
+}
+
+/// A thread that panicked while holding one of these left it whole: each change is one
+/// assignment or one counter.
+fn held<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
+    lock.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// A request of a client that is waiting for the owner, until this is dropped.
+struct Asking<'s> {
+    remote: &'s Remote,
+    client: ClientRef,
+}
+
+impl Drop for Asking<'_> {
+    fn drop(&mut self) {
+        held(&self.remote.limits).answered(self.client);
+    }
+}
+
 /// An engine, a provider, a host, the waiting requests and the audit log.
 pub struct Service<P, H> {
     engine: RwLock<Engine>,
@@ -190,10 +238,11 @@ pub struct Service<P, H> {
     audit: AuditLog<AnyWriter>,
     approval_wait_ms: u64,
     report: Report,
+    remote: Option<Remote>,
 }
 
 /// What a call's record says, gathered as the call goes on.
-struct Note(Record);
+struct Note(Record, bool);
 
 impl Note {
     fn decided(
@@ -219,6 +268,17 @@ impl Note {
         self.0.outcome = Some(OutcomeCode::Abandoned);
     }
 
+    /// The client was revoked while its call was on the way: as a caller that has gone.
+    fn client_revoked(&mut self) {
+        self.0.reason = ReasonCode::ClientRevoked;
+        self.0.outcome = Some(OutcomeCode::Abandoned);
+    }
+
+    /// Refused by a bound of its client: it is counted, and has no record of its own.
+    fn limited(&mut self) {
+        self.1 = true;
+    }
+
     /// A denial of the core: its reason, rule and revision.
     fn denied(&mut self, denial: &Denial) {
         let provenance = denial.provenance();
@@ -240,7 +300,26 @@ impl<P: MailProvider, H: Host> Service<P, H> {
             audit: setup.audit,
             approval_wait_ms: setup.approval_wait_ms,
             report: Box::new(diag::emit),
+            remote: None,
         }
+    }
+
+    /// The same service with a table of remote clients, for the remote endpoint.
+    #[must_use]
+    pub fn with_clients(self, clients: Clients) -> Self {
+        Self {
+            remote: Some(Remote {
+                clients: Mutex::new(clients),
+                limits: Mutex::new(Limits::default()),
+                bad_frames: AtomicU64::new(0),
+            }),
+            ..self
+        }
+    }
+
+    /// What the remote endpoint may do besides calling.
+    pub fn remote_port(&self) -> RemotePort<'_, P, H> {
+        RemotePort { service: self }
     }
 
     /// The same service, with its diagnostics given to `report` instead of standard error.
@@ -276,6 +355,7 @@ impl<P: MailProvider, H: Host> Service<P, H> {
 
     /// Records an orderly stop.
     pub fn stopped(&self) {
+        self.flush_counted(true);
         self.write(&Record::new(
             Event::ServiceStopped,
             Actor::Service,
@@ -291,6 +371,44 @@ impl<P: MailProvider, H: Host> Service<P, H> {
                 self.report_failure(error.first);
                 false
             }
+        }
+    }
+
+    fn now(&self) -> u64 {
+        self.clock.now().as_millis()
+    }
+
+    /// Records the counts of the minutes that are over, or of all of them.
+    fn flush_counted(&self, all: bool) {
+        let Some(remote) = &self.remote else {
+            return;
+        };
+        let now = self.now();
+        let over = held(&remote.limits).ended(now, all);
+        for (what, count) in over {
+            self.write(&counted(what, count));
+        }
+    }
+
+    /// Counts one refusal of the remote endpoint; the first of a minute is recorded at once.
+    fn count(&self, what: Counted) {
+        let Some(remote) = &self.remote else {
+            return;
+        };
+        self.flush_counted(false);
+        let now = self.now();
+        let first = held(&remote.limits).refused(what, now);
+        if let Some(count) = first {
+            self.write(&counted(what, count));
+        }
+    }
+
+    /// Whether the client of this caller, if it has one, is still registered.
+    fn registered(&self, tag: CallerTag) -> bool {
+        match (tag.client, &self.remote) {
+            (None, _) => true,
+            (Some(client), Some(remote)) => held(&remote.clients).table.holds(client),
+            (Some(_), None) => false,
         }
     }
 
@@ -320,11 +438,10 @@ impl<P: MailProvider, H: Host> Service<P, H> {
         if self.audit.failed() {
             return CallReply::Denied;
         }
-        let mut note = Note(Record::new(
-            Event::Call,
-            Actor::Local(tag.0),
-            ReasonCode::PolicyUnavailable,
-        ));
+        let mut note = Note(
+            Record::new(Event::Call, tag.actor(), ReasonCode::PolicyUnavailable),
+            false,
+        );
         note.0.tool = Some(Tool::of(tool));
         let reply = match arguments {
             Arguments::Written(arguments) => {
@@ -333,7 +450,7 @@ impl<P: MailProvider, H: Host> Service<P, H> {
             }
             Arguments::Repeated(field) => self.repeated(&mut note, caller, claimed, tool, field),
         };
-        if self.write(&note.0) {
+        if note.1 || self.write(&note.0) {
             reply
         } else {
             CallReply::Denied
@@ -385,6 +502,7 @@ impl<P: MailProvider, H: Host> Service<P, H> {
         tool: &str,
         arguments: &RawArguments,
     ) -> CallReply {
+        let tag = asker.tag;
         let host = self.host.state();
         let call = Call {
             caller,
@@ -398,6 +516,12 @@ impl<P: MailProvider, H: Host> Service<P, H> {
             note.refused(ReasonCode::PolicyUnavailable);
             return CallReply::Denied;
         };
+        // Seen with the engine held, which a revocation of the client takes too.
+        if !self.registered(asker.tag) {
+            note.decided(DecisionCode::Deny, None, engine.revision());
+            note.client_revoked();
+            return CallReply::Denied;
+        }
         match engine.decide(Call { ..call }) {
             Decision::Deny(denial) => {
                 note.denied(&denial);
@@ -414,7 +538,7 @@ impl<P: MailProvider, H: Host> Service<P, H> {
                 let dispatch = engine.begin(permit);
                 drop(engine);
                 match dispatch {
-                    Ok(dispatch) => ran(note, dispatch.run(&self.provider)),
+                    Ok(dispatch) => self.released(note, tag, dispatch.run(&self.provider)),
                     Err(denial) => {
                         note.refused(denial.reason());
                         denial.disclosure().into()
@@ -436,6 +560,7 @@ impl<P: MailProvider, H: Host> Service<P, H> {
         call: Call<'_>,
         pending: PendingApproval,
     ) -> CallReply {
+        let tag = asker.tag;
         let provenance = pending.provenance();
         note.decided(DecisionCode::Ask, provenance.rule(), provenance.revision());
         if !self.registry.attached() {
@@ -447,6 +572,26 @@ impl<P: MailProvider, H: Host> Service<P, H> {
             note.abandoned();
             return CallReply::Denied;
         }
+        // Before anything is looked up: a call a bound refuses asks no provider.
+        let place = match (asker.tag.client, &self.remote) {
+            (Some(client), Some(remote)) => {
+                let now = self.now();
+                let taken = held(&remote.limits).ask(client, now);
+                match taken {
+                    Ok(()) => Some(Asking { remote, client }),
+                    Err(bound) => {
+                        self.count(match bound {
+                            Bound::Waiting => Counted::Waiting(client.name),
+                            Bound::Calls | Bound::Asked => Counted::Rate(client.name),
+                        });
+                        note.limited();
+                        asker.presence.refused_by_limit(bound);
+                        return CallReply::Denied;
+                    }
+                }
+            }
+            _ => None,
+        };
         let shown = match self.shown(asker.tag, &pending) {
             Ok(shown) => shown,
             Err(PreviewError::Failed(error)) => {
@@ -473,6 +618,10 @@ impl<P: MailProvider, H: Host> Service<P, H> {
             note.refused(Reason::PolicyChanged);
             return CallReply::Denied;
         }
+        if !self.registered(asker.tag) {
+            note.client_revoked();
+            return CallReply::Denied;
+        }
         let Some(id) = self.registry.reserve() else {
             note.refused(ReasonCode::ApprovalUnavailable);
             return CallReply::Denied;
@@ -496,10 +645,16 @@ impl<P: MailProvider, H: Host> Service<P, H> {
             return CallReply::Denied;
         }
         drop(engine);
-        let grant = match self.registry.wait(id, self.clock.as_ref(), asker.presence) {
+        let waited = self.registry.wait(id, self.clock.as_ref(), asker.presence);
+        drop(place);
+        let grant = match waited {
             Ok(grant) => grant,
             Err(Closed::CallerGone) => {
                 note.abandoned();
+                return CallReply::Denied;
+            }
+            Err(Closed::ClientRevoked) => {
+                note.client_revoked();
                 return CallReply::Denied;
             }
             Err(closed) => {
@@ -523,6 +678,11 @@ impl<P: MailProvider, H: Host> Service<P, H> {
             note.refused(ReasonCode::PolicyUnavailable);
             return CallReply::Denied;
         };
+        // An approval does not outlive the client it was given for.
+        if !self.registered(asker.tag) {
+            note.client_revoked();
+            return CallReply::Denied;
+        }
         // The state of the host may have changed while the owner decided.
         let host = self.host.state();
         let call = Call {
@@ -533,12 +693,23 @@ impl<P: MailProvider, H: Host> Service<P, H> {
         let dispatch = engine.redeem(grant, call, now);
         drop(engine);
         match dispatch {
-            Ok(dispatch) => ran(note, dispatch.run(&self.provider)),
+            Ok(dispatch) => self.released(note, tag, dispatch.run(&self.provider)),
             Err(denial) => {
                 note.refused(denial.reason());
                 denial.disclosure().into()
             }
         }
+    }
+
+    /// Notes what a dispatch came to and gives the reply. What the provider answered for a
+    /// client revoked meanwhile is dropped, as the core drops it when the policy has changed.
+    fn released(&self, note: &mut Note, tag: CallerTag, outcome: Outcome) -> CallReply {
+        // The revocation holds the clients until it is recorded, so its record comes first.
+        if matches!(outcome, Outcome::Served(_) | Outcome::Read(_)) && !self.registered(tag) {
+            note.0.outcome = Some(OutcomeCode::Suppressed);
+            return CallReply::Denied;
+        }
+        ran(note, outcome)
     }
 
     /// What the owner is to be shown: for a read, with the preview the core allows.
@@ -563,7 +734,8 @@ impl<P: MailProvider, H: Host> Service<P, H> {
         };
         Ok(Shown {
             operation: pending.operation(),
-            caller: tag.0,
+            caller: tag.ordinal,
+            client: tag.client,
             claimed_name: pending.claimed().unverified_name().map(str::to_owned),
             claimed_version: pending.claimed().unverified_version().map(str::to_owned),
             device: provenance.device().as_str().to_owned(),
@@ -621,6 +793,121 @@ fn reason_of(closed: Closed) -> ReasonCode {
         Closed::Revoked => ReasonCode::Revoked,
         Closed::PolicyChanged => Reason::PolicyChanged.into(),
         Closed::CallerGone => ReasonCode::CallerGone,
+        Closed::ClientRevoked => ReasonCode::ClientRevoked,
+    }
+}
+
+/// The record of a counted event.
+fn counted(what: Counted, count: u64) -> Record {
+    let remote = |name: ClientName| Actor::Remote(name);
+    let (event, caller, reason) = match what {
+        Counted::Credentials => (
+            Event::CredentialsRefused,
+            Actor::Service,
+            ReasonCode::UnknownCredential,
+        ),
+        Counted::Connections => (
+            Event::LimitReached,
+            Actor::Service,
+            ReasonCode::ConnectionLimit,
+        ),
+        Counted::Rate(name) => (Event::LimitReached, remote(name), ReasonCode::RateLimit),
+        Counted::Waiting(name) => (Event::LimitReached, remote(name), ReasonCode::WaitingLimit),
+    };
+    let mut record = Record::new(event, caller, reason);
+    record.count = Some(count);
+    record
+}
+
+/// What a remote request's token and its client's bounds come to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Admission {
+    /// The token is this client's, and the call is counted.
+    Client(CallerTag),
+    /// The token is no client's.
+    Unknown,
+    /// The client has reached a bound.
+    Limited(Bound),
+}
+
+/// What the remote endpoint may do besides calling: check a token, and count what it refuses.
+pub struct RemotePort<'s, P, H> {
+    service: &'s Service<P, H>,
+}
+
+impl<P, H> fmt::Debug for RemotePort<'_, P, H> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("RemotePort(..)")
+    }
+}
+
+impl<P: MailProvider, H: Host> RemotePort<'_, P, H> {
+    /// Whether the service has no table of clients, so that no token is anyone's.
+    pub fn off(&self) -> bool {
+        self.service.remote.is_none()
+    }
+
+    /// Whether the token is a registered client's; one that is not is counted. It is asked as
+    /// soon as the token is there, so that nothing more is read for a caller without one. It
+    /// admits nothing: [`RemotePort::admit`] checks again.
+    pub fn recognizes(&self, token: &str) -> bool {
+        let Some(remote) = &self.service.remote else {
+            return false;
+        };
+        let known = held(&remote.clients).table.verify(token).client.is_some();
+        if !known {
+            self.service.count(Counted::Credentials);
+        }
+        known
+    }
+
+    /// Checks the token of the request on the connection with this ordinal and counts the call.
+    pub fn admit(&self, ordinal: u64, token: &str) -> Admission {
+        let Some(remote) = &self.service.remote else {
+            return Admission::Unknown;
+        };
+        let verified = held(&remote.clients).table.verify(token);
+        let Some(client) = verified.client else {
+            self.service.count(Counted::Credentials);
+            return Admission::Unknown;
+        };
+        let now = self.service.now();
+        let taken = held(&remote.limits).call(client, now);
+        match taken {
+            Ok(()) => Admission::Client(CallerTag {
+                ordinal,
+                client: Some(client),
+            }),
+            Err(bound) => {
+                self.service.count(Counted::Rate(client.name));
+                Admission::Limited(bound)
+            }
+        }
+    }
+
+    /// A connection was turned away because every place was taken.
+    pub fn busy(&self) {
+        self.service.count(Counted::Connections);
+    }
+
+    /// A connection sent no request: it is counted in memory and has no record.
+    pub fn bad_frame(&self) {
+        if let Some(remote) = &self.service.remote {
+            remote.bad_frames.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    /// How many connections sent no request.
+    pub fn bad_frames(&self) -> u64 {
+        self.service
+            .remote
+            .as_ref()
+            .map_or(0, |remote| remote.bad_frames.load(Ordering::SeqCst))
+    }
+
+    /// Records the counts of the minutes that are over. To be called now and then.
+    pub fn tick(&self) {
+        self.service.flush_counted(false);
     }
 }
 
@@ -816,6 +1103,95 @@ impl<P: MailProvider, H: Host> OwnerPort<'_, P, H> {
     /// How long a request waits, in seconds.
     pub fn wait_s(&self) -> u64 {
         self.service.approval_wait_ms / 1_000
+    }
+
+    /// Registers a client and gives its token, which is kept nowhere and not given again. The
+    /// file is written before the table, and a client that cannot be recorded is not
+    /// registered.
+    pub fn client_add(&self, name: &str) -> Result<(ClientName, String), ClientRefusal> {
+        let service = self.service;
+        let remote = service.remote.as_ref().ok_or(ClientRefusal::HttpOff)?;
+        let name = ClientName::parse(name).ok_or(ClientRefusal::BadName)?;
+        let mut clients = held(&remote.clients);
+        if clients.table.named(name).is_some() {
+            return Err(ClientRefusal::NameTaken);
+        }
+        if clients.table.len() >= MAX_CLIENTS {
+            return Err(ClientRefusal::TooManyClients);
+        }
+        if service.audit.failed() {
+            return Err(ClientRefusal::StoreFailed);
+        }
+        let token = (clients.new_token)().ok_or(ClientRefusal::StoreFailed)?;
+        let mut table = clients.table.clone();
+        table.drop_stopped();
+        table.add(name, timestamp(service.clock.unix_seconds()), &token);
+        if !(clients.save)(&table.text()) {
+            return Err(ClientRefusal::StoreFailed);
+        }
+        let record = Record::new(
+            Event::ClientRegistered,
+            Actor::Remote(name),
+            ReasonCode::Registered,
+        );
+        if !service.write(&record) {
+            // Best effort: the table in memory, which decides, is left as it was.
+            (clients.save)(&clients.table.text());
+            return Err(ClientRefusal::StoreFailed);
+        }
+        clients.table = table;
+        Ok((name, token))
+    }
+
+    /// The clients, by name, with when each was registered.
+    pub fn client_list(&self) -> Result<Vec<(ClientName, String)>, ClientRefusal> {
+        let remote = self.service.remote.as_ref().ok_or(ClientRefusal::HttpOff)?;
+        Ok(held(&remote.clients)
+            .table
+            .iter()
+            .map(|client| (client.id.name, client.registered_at.clone()))
+            .collect())
+    }
+
+    /// Takes a client's token out of use and closes its waiting requests. It gives how many
+    /// those were. Like [`OwnerPort::revoke`], it takes effect whether or not it can be
+    /// recorded, and at once even if the file cannot be written: the answer is then
+    /// [`ClientRefusal::StoreFailed`], and the client stays in the list, because the next start
+    /// would accept it again unless the owner repeats the command.
+    pub fn client_revoke(&self, name: &str) -> Result<(ClientName, usize), ClientRefusal> {
+        let service = self.service;
+        let remote = service.remote.as_ref().ok_or(ClientRefusal::HttpOff)?;
+        let name = ClientName::parse(name).ok_or(ClientRefusal::BadName)?;
+        // Held so that no call of the client is between its check and its registration.
+        let _engine = service
+            .engine
+            .write()
+            .unwrap_or_else(PoisonError::into_inner);
+        let mut clients = held(&remote.clients);
+        let client = clients
+            .table
+            .named(name)
+            .map(|client| client.id)
+            .ok_or(ClientRefusal::NoSuchClient)?;
+        clients.table.stop(client);
+        let mut table = clients.table.clone();
+        table.drop_stopped();
+        let saved = (clients.save)(&table.text());
+        if saved {
+            clients.table = table;
+        }
+        held(&remote.limits).forget(client);
+        service.write(&Record::new(
+            Event::ClientRevoked,
+            Actor::Remote(name),
+            ReasonCode::ClientRevoked,
+        ));
+        let closed = service.registry.close_client(client);
+        if saved {
+            Ok((name, closed))
+        } else {
+            Err(ClientRefusal::StoreFailed)
+        }
     }
 
     fn note(&self, event: Event, reason: ReasonCode) {

@@ -26,6 +26,9 @@ The channel between `sammy-http` and the service. Version 1.
 - The header line is at most 128 bytes and must arrive within 5 s, the body within 5 s more.
   Anything else (another version, a bad length, a short body) closes the connection with no
   answer, is counted, and reaches nothing.
+- The token is checked as soon as the header is there. One that is no client's is answered
+  `credential` and the connection closed without reading the body, so a sender of a large body
+  can find its write failing: it then reads the answer, as it must for `busy`.
 - One request per connection. After the body the sender writes nothing and keeps the connection
   open until it has the answer or its caller has gone.
 
@@ -45,15 +48,16 @@ word " " length "\n" bytes
 
 ## 4. What the service does, in order
 
-1. reads the frame within its bounds;
+1. reads the header within its bounds;
 2. hashes the token, compares with every stored hash in constant time; no match → `credential`,
-   counted, and nothing else happens;
+   counted, and nothing else happens; then reads the body within its bounds and checks the token
+   again in the same way, because the client may have been revoked meanwhile;
 3. counts the call for that client; over a bound → `limit`;
 4. declares `VerifiedCaller::remote_endpoint()` — **the second and last place that declares a
    caller verified**;
 5. calls `Server::handle_line_watching` with that caller, the client's tag, the body, and the
    connection's reading side as the `Presence`;
-6. writes the answer.
+6. writes the answer. The caller has 5 s to take all of it; then the connection is closed.
 
 Steps 5 and 6 are the local path's own code. The engine sees profile `remote`.
 

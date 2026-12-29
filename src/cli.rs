@@ -12,6 +12,7 @@ pub const USAGE: &str = "sammy serve --endpoint <path> --policy <file> (--store 
                          [--bodies <file>] | --apple-mail | --outlook <profile>) --device <id> \
                          --audit <file> \
                          [--control <path>] [--approval-wait <seconds>] [--exit-when-stdin-closes] \
+                         [--http-endpoint <path>] \
                          | sammy bridge --endpoint <path> | sammy owner --control <path>";
 
 /// How long a request waits for the owner when `--approval-wait` is not given, in seconds.
@@ -86,6 +87,8 @@ pub struct Serve {
     pub approval_wait_s: u16,
     /// Stop in an orderly way when standard input ends.
     pub exit_when_stdin_closes: bool,
+    /// Where the remote endpoint is made (spec 012). Without it there is none.
+    pub http_endpoint: Option<PathBuf>,
 }
 
 impl fmt::Debug for Serve {
@@ -169,7 +172,7 @@ pub fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Command, U
     let (mut endpoint, mut policy, mut store, mut device) = (None, None, None, None);
     let (mut audit, mut bodies, mut control, mut wait) = (None, None, None, None);
     let (mut exit_when_stdin_closes, mut apple_mail) = (false, false);
-    let mut outlook = None;
+    let (mut outlook, mut http) = (None, None);
     while let Some(option) = arguments.next() {
         match option.to_str() {
             Some("--endpoint") if !owner => set(&mut endpoint, arguments.next())?,
@@ -180,6 +183,7 @@ pub fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Command, U
             Some("--bodies") if serve => set(&mut bodies, arguments.next())?,
             Some("--control") if serve || owner => set(&mut control, arguments.next())?,
             Some("--approval-wait") if serve => set(&mut wait, arguments.next())?,
+            Some("--http-endpoint") if serve => set(&mut http, arguments.next())?,
             Some("--apple-mail") if serve && !apple_mail => apple_mail = true,
             // The next argument is the value, whatever it begins with.
             Some("--outlook") if serve => set(&mut outlook, arguments.next())?,
@@ -212,6 +216,14 @@ pub fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Command, U
     if control.as_ref() == Some(&endpoint) {
         return Err(UsageError);
     }
+    // Each endpoint is a socket of its own.
+    let http_endpoint = http.map(PathBuf::from);
+    if http_endpoint
+        .as_ref()
+        .is_some_and(|http| *http == endpoint || Some(http) == control.as_ref())
+    {
+        return Err(UsageError);
+    }
     // One source: a store, with or without bodies, or Apple Mail or Outlook with neither.
     let outlook = match &outlook {
         Some(value) => Some(profile_name(value).ok_or(UsageError)?),
@@ -235,6 +247,7 @@ pub fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Command, U
         control,
         approval_wait_s,
         exit_when_stdin_closes,
+        http_endpoint,
     })))
 }
 
@@ -265,6 +278,7 @@ mod tests {
             control: None,
             approval_wait_s: 45,
             exit_when_stdin_closes: exit,
+            http_endpoint: None,
         };
         let command = |serve| Command::Serve(Box::new(serve));
         assert!(run(SERVE) == Ok(command(serve(false))));
@@ -274,6 +288,13 @@ mod tests {
                 "serve --exit-when-stdin-closes --audit a --device d-1 --store s --policy p \
                  --endpoint e"
             ) == Ok(command(serve(true)))
+        );
+        assert!(
+            run(&format!("{SERVE} --http-endpoint h"))
+                == Ok(command(Serve {
+                    http_endpoint: Some(PathBuf::from("h")),
+                    ..serve(false)
+                }))
         );
         for (wait, seconds) in [("1", 1), ("600", 600), ("0045", 45)] {
             assert!(
@@ -355,6 +376,8 @@ mod tests {
             "serve --endpoint e --policy p --device d --audit a --apple-mail yes",
             "bridge --endpoint e --apple-mail",
             "owner --control c --apple-mail",
+            "bridge --endpoint e --http-endpoint h",
+            "owner --control c --http-endpoint h",
         ] {
             assert!(run(arguments) == Err(UsageError), "{arguments:?}");
         }
@@ -365,6 +388,10 @@ mod tests {
             "--approval-wait +5",
             "--approval-wait 5 --approval-wait 5",
             "--control e",
+            "--http-endpoint",
+            "--http-endpoint e",
+            "--control c --http-endpoint c",
+            "--http-endpoint h --http-endpoint h",
             "--audit a",
             "--bodies b --bodies b",
         ] {

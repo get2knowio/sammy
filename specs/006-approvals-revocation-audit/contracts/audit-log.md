@@ -70,6 +70,12 @@ In code, `audit::Record` has no field of type `String` or `&str` that can be fil
 arbitrary text: each field is an enum, a number, `Option<RuleId>`, `Option<PolicyRevision>` or a
 counter. The line is built by `Record::line()`.
 
+**Changed by spec 012** ([`specs/012-http-access`](../../012-http-access/contracts/clients-and-tokens.md) §4):
+`caller` gained `remote-<name>`, a registered client of the remote endpoint, where `<name>` is
+the owner's name for it (`[a-z][a-z0-9-]{0,31}`); `event` and `reason` gained the values of §10.
+A record of one of the two counted events, and no other, has a fourteenth member after
+`approval`: `count`, a number. Every other record is as it was.
+
 ## 4. Events
 
 | `event` | Written | `caller` | Fields set |
@@ -126,6 +132,12 @@ authorized the dispatch (`allowed_by_rule` or `approved`): what suppressed it is
 The complete set of `reason` values is the union of this table, §4, and the core's
 `Reason::code()` values. `audit::ReasonCode` is one enum; a test lists it against this file.
 
+**Amended by spec 012.** `abandoned` is also used on a `call` record of a remote caller whose
+client the owner revoked while the call was on its way, with `reason` `client_revoked`; so
+`abandoned` goes with `caller_gone` or with that, and with nothing else. A result that the
+provider was still looking up when the client was revoked is `suppressed`, and what suppressed it
+is the `client_revoked` record before it.
+
 ## 7. Example
 
 ```text
@@ -162,3 +174,25 @@ body of any message of the test's store and of the fixture store, occurs in: the
 every diagnostic line; and every reply that is an error (protocol or tool-level). It also
 asserts that every record parses, has exactly the thirteen members in order, uses only values of
 §3 to §6, is at most 512 bytes, and that the `call` records equal in number the calls made.
+
+## 10. What spec 012 adds
+
+*Changed by spec 012.*
+
+| `event` | Written | `caller` | `reason` | `count` |
+| --- | --- | --- | --- | --- |
+| `client_registered` | a client was registered. If it cannot be written, the client is not registered | `remote-<name>` | `registered` | — |
+| `client_revoked` | a client was revoked. Like `revoked`, the act stands whether or not it can be written; it is also written when the clients file could not be, because the client is then out of use until the service stops | `remote-<name>` | `client_revoked` | — |
+| `call` | a request closed, or refused, because its client was revoked; `outcome` `abandoned` | `remote-<name>` | `client_revoked` | — |
+| `credentials_refused` | tokens that are no client's | `service` | `unknown_credential` | how many |
+| `limit_reached` | a client's bound on calls in a minute, or on requests put before the owner in a minute | `remote-<name>` | `rate_limit` | how many |
+| `limit_reached` | a client's bound on requests waiting at once | `remote-<name>` | `waiting_limit` | how many |
+| `limit_reached` | the remote endpoint had no free place | `service` | `connection_limit` | how many |
+
+A counted event is written when the first one of a minute happens, with `count` 1, and again at
+the end of that minute if more followed, with the count for the whole minute. A minute not yet
+over at an orderly stop is written then; one not yet over when the service is killed loses the
+second record. A call refused by a bound has no `call` record. A connection that sends no
+request at all (contracts/remote-endpoint.md §2) has no record: it is counted in memory only.
+
+`tool` and `decision` of a remote caller's records are as for a local one.

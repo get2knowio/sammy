@@ -127,6 +127,7 @@ fn draft() -> PolicyDraft {
             rule("allow-rule", "allow", marker()),
             rule("ask-rule", "ask", "asking".to_owned()),
         ],
+        remote_rules: Vec::new(),
     }
 }
 

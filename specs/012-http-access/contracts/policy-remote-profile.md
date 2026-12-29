@@ -10,13 +10,17 @@ wrong type refuses the document.
 
 | Document | Local calls | Remote calls |
 | --- | --- | --- |
-| no `remote` (every document that exists today) | as today | all denied, `no_matching_rule` |
+| no `remote` (every document that exists today) | as today | all denied, `operation_not_granted` |
 | `remote` with an empty list | as today | all denied |
 | `remote` allows `mail.search` | as today | search allowed; read denied; `tools/list` shows search only |
 | `remote` allows `mail.read` | as today | read served **without asking the owner** (FR-027) |
 | `remote` asks for `mail.read` | as today | the owner is asked at the device |
 | a local rule allows read, `remote` is silent | read as today | read denied |
 | `remote` denies and allows the same operation | — | denied (deny first) |
+
+(The reason is the one a local caller gets when no rule names the operation at all;
+`no_matching_rule` is for a rule that names it for another mailbox. The first version of this
+table named the second.)
 
 ## 2. The core
 

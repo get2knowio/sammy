@@ -12,7 +12,12 @@ every call; native adapters (Apple Mail, classic Outlook) do the work. See
 and a first served path exist and are tested (`sammy serve`, `sammy bridge` and
 `sammy owner`; two tools, `mail.search` and `mail.read`, over synthetic mail,
 Linux and macOS), with owner approval of each read, revocation and an audit
-log. A waiting request closes when its caller's connection input ends. The Apple
+log. A waiting request closes when its caller's connection input ends. With
+`serve --http-endpoint <path>` the service also accepts remote callers, told apart
+by client tokens, on a second owner-only socket; they are decided by the policy's
+`remote` rules alone, and only a hash of each token is kept. **No HTTP program
+exists yet** (spec 012, first part). `sammy serve`, `sammy bridge` and `sammy
+owner` open no network socket. The Apple
 Mail script has a time limit of its own, unverified against Mail. The audit file is readable by the owner's account only, and is neither
 rotated nor tamper-evident. A result already returned is not recalled. An Apple
 Mail adapter for `mail.search` (`serve --apple-mail`) is built and **unverified**:
@@ -44,7 +49,7 @@ The repository is a Cargo workspace whose root is also the `sammy` package.
   real mail profile.
 - `src/`: the program, and what may use libraries: the document loaders, the
   three commands, the approval registry, the audit log, `src/mcp/` (the MCP
-  layer) and `src/endpoint/` (the local sockets; `mod.rs` there is the only file under `src/` that chooses code by
+  layer) and `src/endpoint/` (the local sockets, the remote endpoint among them; `mod.rs` there is the only file under `src/` that chooses code by
   target).
 - `fixtures/mail/`, `fixtures/policy/`: synthetic data.
 - `docs/decisions/`, `docs/verification/`: decisions and evidence.

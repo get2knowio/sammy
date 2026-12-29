@@ -12,7 +12,13 @@
 
 Refusals, each a fixed word: `bad_name`, `name_taken`, `too_many_clients`, `no_such_client`,
 `http_off` (the service was started without `--http-endpoint`), `store_failed` (the file could
-not be written; nothing changed).
+not be written; nothing changed, except as said next for a revocation).
+
+- **A revocation that cannot be stored** still takes effect at once: the token is refused and the
+  client's waiting requests are closed for as long as the service runs. The answer is
+  `store_failed` and the client stays in the list, because the file still holds it and the next
+  start would accept it again; `client revoke` can be repeated. (Settled by the review of PR 1:
+  FR-018, and a full disk must not keep a stolen token in use.)
 
 - A control line stays within 256 bytes. The reply to `client add` is the only line that carries
   a token; it is written to the attached owner's connection and to nothing else.
@@ -43,7 +49,16 @@ how many leading digits were right (FR-021). A test counts comparisons; it does 
 | the endpoint was full in a minute | `limit_reached` | `service` | `connection_limit` | n |
 
 The caller member is "who the record is about" (`src/audit.rs`), so the two owner actions name
-the client there. If a record cannot be written the action is refused, as today.
+the client there. The two differ in what an unwritable record does. `client add` gives access, so
+it is refused and nothing is registered. `client revoke` takes access away, so it stands, as the
+owner's `revoke` stands (specs/006, `Service::revoke`): refusing it would keep a token in use
+because of a full disk. (Changed by the review of PR 1; this section first said that both are
+refused. Once a record could not be written, every call is denied in any case.)
+
+A result the provider was still looking up when its client was revoked is dropped: the caller is
+told `denied` and the `call` record, after the `client_revoked` one, says `suppressed` and keeps
+the reason that had authorized the call, as after `revoke`. A result already released is not
+recalled (residual risk RR5).
 
 ## 5. Never
 

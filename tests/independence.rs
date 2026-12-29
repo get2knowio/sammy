@@ -108,15 +108,21 @@ fn platform_code_is_chosen_in_one_file() {
     }
 }
 
+/// Spec 012, FR-075: a caller is declared verified in two places and no third, one for each
+/// endpoint. A line that is only a comment declares nothing.
 #[test]
 fn only_the_endpoint_declares_a_caller_verified() {
-    for (name, text) in sources() {
-        if !name.starts_with("endpoint/") {
-            assert!(
-                !text.contains("local_endpoint"),
-                "{name} names local_endpoint"
-            );
-        }
+    for origin in ["local_endpoint", "remote_endpoint"] {
+        let found: Vec<String> = sources()
+            .iter()
+            .flat_map(|(name, text)| {
+                text.lines()
+                    .filter(|line| !line.trim_start().starts_with("//"))
+                    .flat_map(|line| line.match_indices(origin).map(|_| name.clone()))
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        assert_eq!(found, ["endpoint/mod.rs"], "{origin}");
     }
 }
 

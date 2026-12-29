@@ -21,6 +21,27 @@ The format (version `schema` 1) and every way a document is refused are specifie
 [the policy document contract](../../specs/004-policy-engine/contracts/policy-document.md).
 `tests/policy_file.rs` loads this file and compares it with the README's table.
 
+## Rules for remote callers (`remote`, spec 012)
+
+A policy document may have one more member, `remote`, with its own `rules`. They are the only
+rules that decide for a caller of the service's remote endpoint. The example has none.
+
+```json
+"remote": {
+  "rules": [
+    { "id": "remote-read-asks", "operation": "mail.read", "effect": "ask" }
+  ]
+}
+```
+
+1. The remote profile is empty and denies everything until the owner writes a rule there.
+2. A rule there may allow a read outright: message bodies then go to whoever presents that
+   client's token, with nobody asked and nothing shown at the device.
+3. A token does not expire, so with such a rule whoever holds it reads mail unattended until the
+   client is revoked. Revoking the client is how to stop it.
+4. The safer rule is `ask`, which keeps the owner in the decision for each read.
+5. The local rules never apply to a remote caller.
+
 Nothing opens this file by itself. `sammy serve` reads the policy its owner names with
 `--policy`, which can be this file: see the
 [quickstart](../../specs/006-approvals-revocation-audit/quickstart.md).
