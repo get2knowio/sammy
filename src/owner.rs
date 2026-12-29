@@ -15,8 +15,8 @@ use sammy_core::{MessageId, ReceivedAt};
 use serde_json::{Map, Value};
 
 use crate::approvals::ApprovalId;
-use crate::clients::{ClientName, ClientRefusal, is_token};
-use crate::control::{VERIFIED, VERIFIED_REMOTE};
+use crate::clients::{ClientName, ClientRefusal, ExpiryDays, is_token};
+use crate::control::{NEVER, NOT_USED, VERIFIED, VERIFIED_REMOTE};
 
 /// The most characters of one value as shown.
 const MAX_SHOWN_CHARS: usize = 320;
@@ -24,7 +24,8 @@ const MAX_SHOWN_CHARS: usize = 320;
 /// How long after the owner has finished the service is given to close its end.
 const CLOSING: Duration = Duration::from_secs(5);
 
-const HELP: &str = "list\napprove <id>\ndeny <id>\nrevoke\nreload\nclient add <name>\nclient list\n\
+const HELP: &str = "list\napprove <id>\ndeny <id>\nrevoke\nreload\n\
+                    client add <name> [expires=<days>]\nclient list\n\
                     client revoke <name>\nquit\nhelp\n";
 
 /// What the owner can tell the service.
@@ -40,8 +41,9 @@ pub enum Command {
     Revoke,
     /// Read the policy file again.
     Reload,
-    /// Register a client of the remote endpoint and be shown its token once.
-    ClientAdd(ClientName),
+    /// Register a client of the remote endpoint and be shown its token once. The token does
+    /// not expire unless a number of days is given.
+    ClientAdd(ClientName, Option<ExpiryDays>),
     /// Send the registered clients.
     ClientList,
     /// Take a client's token out of use.
@@ -56,7 +58,8 @@ pub fn encode(command: Command) -> String {
         Command::Deny(id) => format!("deny {id}"),
         Command::Revoke => "revoke".to_owned(),
         Command::Reload => "reload".to_owned(),
-        Command::ClientAdd(name) => format!("client add {name}"),
+        Command::ClientAdd(name, None) => format!("client add {name}"),
+        Command::ClientAdd(name, Some(days)) => format!("client add {name} expires={days}"),
         Command::ClientList => "client list".to_owned(),
         Command::ClientRevoke(name) => format!("client revoke {name}"),
     }
@@ -291,6 +294,7 @@ fn hear(line: &[u8], wait_s: Option<u64>) -> Heard {
                         "policy_changed",
                         "caller_gone",
                         "client_revoked",
+                        "credential_expired",
                     ]
                     .contains(why)
                 })?;
@@ -364,6 +368,9 @@ fn client_added(value: &Value) -> Option<String> {
     ))
 }
 
+/// The table of `client list`: when each was registered, when its token ends or `never`, and
+/// when a request with it was last accepted since the service started, or `not since start`.
+/// The last is not kept across a restart and says nothing of what the request asked or got.
 fn client_list(value: &Value) -> Option<String> {
     exactly(value, &["ok", "clients"])?;
     let clients = value["clients"].as_array()?;
@@ -372,11 +379,20 @@ fn client_list(value: &Value) -> Option<String> {
     }
     let mut out = String::new();
     for client in clients {
-        exactly(client, &["name", "registered_at"])?;
+        exactly(
+            client,
+            &["name", "registered_at", "expires_at", "last_used"],
+        )?;
         let name = ClientName::parse(client["name"].as_str()?)?;
-        let at = bare(&client["registered_at"], |t| ReceivedAt::parse(t).is_some());
+        let time = |t: &str| ReceivedAt::parse(t).is_some();
+        let at = bare(&client["registered_at"], time);
+        let expires = bare(&client["expires_at"], |t| t == NEVER || time(t));
+        let used = bare(&client["last_used"], |t| t == NOT_USED || time(t));
         // Writing to a `String` cannot fail.
-        let _ = writeln!(out, "{name}  registered {at}");
+        let _ = writeln!(
+            out,
+            "{name}  registered {at}  expires {expires}  last used {used}"
+        );
     }
     Some(out)
 }
@@ -389,6 +405,8 @@ enum Typed {
     Unknown,
     /// A client command with a name that is not of the form: it is not sent.
     BadName,
+    /// A client to be added with a number of days that is not in bounds: it is not sent.
+    BadExpiry,
 }
 
 fn typed(line: &str) -> Typed {
@@ -405,7 +423,19 @@ fn typed(line: &str) -> Typed {
         ["deny", id] => with(id, Command::Deny),
         ["revoke"] => Typed::Send(Command::Revoke),
         ["reload"] => Typed::Send(Command::Reload),
-        ["client", "add", name] => named(name, Command::ClientAdd),
+        ["client", "add", name] => ClientName::parse(name).map_or(Typed::BadName, |name| {
+            Typed::Send(Command::ClientAdd(name, None))
+        }),
+        ["client", "add", name, option] if option.starts_with("expires=") => {
+            match (
+                ClientName::parse(name),
+                option.strip_prefix("expires=").and_then(ExpiryDays::parse),
+            ) {
+                (None, _) => Typed::BadName,
+                (_, None) => Typed::BadExpiry,
+                (Some(name), days) => Typed::Send(Command::ClientAdd(name, days)),
+            }
+        }
         ["client", "list"] => Typed::Send(Command::ClientList),
         ["client", "revoke", name] => named(name, Command::ClientRevoke),
         ["help"] => Typed::Help,
@@ -532,6 +562,7 @@ pub fn run(
                     Typed::Help => show(HELP),
                     Typed::Unknown => show("not a command; type help\n"),
                     Typed::BadName => show(&refused(ClientRefusal::BadName)),
+                    Typed::BadExpiry => show(&refused(ClientRefusal::BadExpiry)),
                     Typed::Quit => {
                         if let Some(finish) = finish.take() {
                             finish();

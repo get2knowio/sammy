@@ -167,6 +167,53 @@ mod unix {
         assert!(written.contains("remote-laptop-agent"));
     }
 
+    /// Issue #116 through the real program and the system's own clock: a clients file of
+    /// schema 2, written here, with one token that ended long ago and one that ends far off.
+    #[test]
+    fn an_expired_token_is_refused_by_the_program() {
+        let directory = TempDir::new();
+        let token = |digit: &str| sammy::clients::token_of(&digit.repeat(64));
+        let entry = |name: &str, expires: &str, token: &str| {
+            let hash: String = sammy::sha256::digest(token.as_bytes())
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect();
+            format!(
+                r#"{{"name":"{name}","registered_at":"2000-01-01T00:00:00Z","expires_at":"{expires}","token_sha256":"{hash}"}}"#
+            )
+        };
+        let text = format!(
+            r#"{{"schema":2,"clients":[{},{}]}}"#,
+            entry("ended", "2000-01-02T00:00:00Z", &token("a")),
+            entry("running", "9999-12-31T23:59:59Z", &token("b")),
+        );
+        sammy::endpoint::private_replace(
+            &sammy::endpoint::clients_path(&directory.socket()),
+            text.as_bytes(),
+        )
+        .expect("written");
+        let policy = directory.path().join("policy");
+        std::fs::write(&policy, with_remote(LIKE_LOCAL)).expect("written");
+        let mut arguments =
+            serve_arguments(&directory.path().join("local"), &policy, &store_path());
+        arguments.push("--http-endpoint".into());
+        arguments.push(directory.socket().into());
+        let service = Process::start(arguments, &[]);
+        assert_eq!(service.diagnostic(), "sammy: serving");
+        let word = |token: &str| {
+            Connection::send(
+                &directory.socket(),
+                &frame(token, default_request("1").as_bytes()),
+            )
+            .answer()
+            .expect("an answer")
+            .word
+        };
+        assert_eq!(word(&token("a")), "credential");
+        assert_eq!(word(&token("b")), "reply");
+        assert_eq!(service.finish().status, 0);
+    }
+
     #[test]
     fn a_path_in_the_way_refuses_the_start() {
         let directory = TempDir::new();

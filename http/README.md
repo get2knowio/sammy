@@ -65,8 +65,20 @@ caller has left (see below).
 2. "Ask" keeps the owner in the decision for each read.
 3. "Allow" for `mail.read` there sends message bodies to whoever presents that client's token,
    with nobody asked and nothing shown at the device.
-4. A token does not expire.
+4. A token does not expire unless the owner asks when adding the client
+   (`client add <name> expires=<days>`). Without that, an "allow" rule goes on working, with
+   nobody there, for as long as the client is registered.
 5. Revoking the client (`client revoke <name>`) is how to stop it.
+
+## Expiry
+
+`client add <name> expires=<days>` (1 to 3650 days of 24 hours) gives a token an end; there is no
+way to change it later but to revoke the client and add it again. An expired token is answered 401,
+as an unknown one is; only the audit log says `credential_expired`. A request of that client that
+is waiting for the owner is closed, and what the provider was still looking up is dropped. Expiry
+goes by the clock of the computer Sammy runs on (`SECURITY.md` says what a wrong one does). The
+client stays in `client list` until it is revoked. `client list` also shows when each token was
+last used since the service started; this is not kept across a restart.
 
 ## Limits
 

@@ -142,6 +142,7 @@ names! {
         GrantMismatch => "grant_mismatch",
         Registered => "registered",
         ClientRevoked => "client_revoked",
+        CredentialExpired => "credential_expired",
         UnknownCredential => "unknown_credential",
         RateLimit => "rate_limit",
         WaitingLimit => "waiting_limit",
@@ -324,6 +325,34 @@ pub fn timestamp(unix_seconds: u64) -> String {
     )
 }
 
+/// The seconds since 1970 of a time written as [`timestamp`] writes it; `None` for any other
+/// text, a date or an hour there is none of, a year before 1970 and a year of more than four
+/// digits among them.
+pub(crate) fn unix_of(text: &str) -> Option<u64> {
+    let bytes = text.as_bytes();
+    if bytes.len() != 20 {
+        return None;
+    }
+    let number = |from: usize, to: usize| {
+        bytes[from..to].iter().try_fold(0_u64, |value, byte| {
+            byte.is_ascii_digit()
+                .then(|| value * 10 + u64::from(byte - b'0'))
+        })
+    };
+    let (year, month, day) = (number(0, 4)?, number(5, 7)?, number(8, 10)?);
+    let (hour, minute, second) = (number(11, 13)?, number(14, 16)?, number(17, 19)?);
+    // A civil date to days, the reverse of the way `timestamp` takes.
+    let year_from_march = year.checked_sub(u64::from(month <= 2))?;
+    let (era, year_of_era) = (year_from_march / 400, year_from_march % 400);
+    let month_from_march = (month + 9) % 12;
+    let day_of_year = (153 * month_from_march + 2) / 5 + day.checked_sub(1)?;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    let days = (era * 146_097 + day_of_era).checked_sub(719_468)?;
+    let seconds = days * 86_400 + hour * 3_600 + minute * 60 + second;
+    // Whatever was out of range comes back written another way.
+    (timestamp(seconds) == text).then_some(seconds)
+}
+
 /// A record could not be written. `first` is true for the one that found it out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WriteError {
@@ -417,7 +446,7 @@ impl<W> fmt::Debug for Held<'_, W> {
 
 #[cfg(test)]
 mod tests {
-    use super::timestamp;
+    use super::{timestamp, unix_of};
 
     #[test]
     fn times_are_utc_civil_times() {
@@ -431,6 +460,35 @@ mod tests {
             (4_107_542_400, "2100-03-01T00:00:00Z"),
         ] {
             assert_eq!(timestamp(seconds), text, "{seconds}");
+            assert_eq!(unix_of(text), Some(seconds), "{text}");
         }
+    }
+
+    #[test]
+    fn only_a_time_as_written_is_read() {
+        for text in [
+            "1969-12-31T23:59:59Z",
+            "0000-01-01T00:00:00Z",
+            "2027-02-29T00:00:00Z",
+            "2027-13-01T00:00:00Z",
+            "2027-01-00T00:00:00Z",
+            "2027-01-01T24:00:00Z",
+            "2027-01-01T00:00:60Z",
+            "2027-01-01 00:00:00Z",
+            "+027-01-01T00:00:00Z",
+            "10000-01-01T00:00:00Z",
+            "",
+        ] {
+            assert_eq!(unix_of(text), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn every_day_to_the_last_year_of_four_digits_is_read_back() {
+        for day in 0..2_932_897 {
+            let seconds = day * 86_400 + 86_399;
+            assert_eq!(unix_of(&timestamp(seconds)), Some(seconds), "{seconds}");
+        }
+        assert_eq!(unix_of(&timestamp(2_932_897 * 86_400)), None);
     }
 }

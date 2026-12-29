@@ -185,6 +185,8 @@ asserts that every record parses, has exactly the thirteen members in order, use
 | `client_revoked` | a client was revoked. Like `revoked`, the act stands whether or not it can be written; it is also written when the clients file could not be, because the client is then out of use until the service stops | `remote-<name>` | `client_revoked` | — |
 | `call` | a request closed, or refused, because its client was revoked; `outcome` `abandoned` | `remote-<name>` | `client_revoked` | — |
 | `credentials_refused` | tokens that are no client's | `service` | `unknown_credential` | how many |
+| `credentials_refused` | a registered client's token presented after it expired (issue #116) | `remote-<name>` | `credential_expired` | how many |
+| `call` | a request closed, or refused, because its client's token expired; `outcome` `abandoned`, or `suppressed` for a result or an error the provider gave (the error is not recorded) | `remote-<name>` | `credential_expired` | — |
 | `limit_reached` | a client's bound on calls in a minute, or on requests put before the owner in a minute | `remote-<name>` | `rate_limit` | how many |
 | `limit_reached` | a client's bound on requests waiting at once | `remote-<name>` | `waiting_limit` | how many |
 | `limit_reached` | the remote endpoint had no free place | `service` | `connection_limit` | how many |

@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 
 use crate::approvals::{ApprovalId, Event, Shown};
 use crate::audit::Actor;
-use crate::clients::{ClientRefusal, same_bytes};
+use crate::clients::{ClientRefusal, ExpiryDays, same_bytes};
 use crate::endpoint::Key;
 use crate::service::{Host, OwnerPort};
 
@@ -25,6 +25,13 @@ pub const VERIFIED: &str = "local endpoint, shared local profile";
 
 /// The verified origin of a request of the remote endpoint.
 pub const VERIFIED_REMOTE: &str = "remote endpoint, remote profile, client token";
+
+/// `expires_at` of a client whose token does not expire.
+pub const NEVER: &str = "never";
+
+/// `last_used` of a client with no request accepted since the service started. It is kept in
+/// memory alone, so a restart says this again.
+pub const NOT_USED: &str = "not since start";
 
 /// What one line is answered with.
 #[derive(Default)]
@@ -118,21 +125,25 @@ where
                 };
                 Step::send(json!({ "ok": "reload", "result": result }))
             }
-            ["client", "add", name] => match self.port.client_add(name) {
-                // The only line that carries a token.
-                Ok((name, token)) => Step::send(json!({
-                    "ok": "client_added",
-                    "name": name.as_str(),
-                    "token": token,
-                })),
-                Err(refusal) => refused(refusal),
+            ["client", "add", name] => self.add_client(name, None),
+            ["client", "add", name, option] => match option.strip_prefix("expires=") {
+                None => invalid(),
+                Some(days) => match ExpiryDays::parse(days) {
+                    Some(days) => self.add_client(name, Some(days)),
+                    None => refused(ClientRefusal::BadExpiry),
+                },
             },
             ["client", "list"] => match self.port.client_list() {
                 Ok(clients) => {
                     let clients: Vec<Value> = clients
                         .into_iter()
-                        .map(|(name, registered_at)| {
-                            json!({ "name": name.as_str(), "registered_at": registered_at })
+                        .map(|client| {
+                            json!({
+                                "name": client.name.as_str(),
+                                "registered_at": client.registered_at,
+                                "expires_at": client.expires_at.as_deref().unwrap_or(NEVER),
+                                "last_used": client.last_used.as_deref().unwrap_or(NOT_USED),
+                            })
                         })
                         .collect();
                     Step::send(json!({ "ok": "clients", "clients": clients }))
@@ -148,6 +159,18 @@ where
                 Err(refusal) => refused(refusal),
             },
             _ => invalid(),
+        }
+    }
+
+    fn add_client(&self, name: &str, expiry: Option<ExpiryDays>) -> Step {
+        match self.port.client_add(name, expiry) {
+            // The only line that carries a token.
+            Ok((name, token)) => Step::send(json!({
+                "ok": "client_added",
+                "name": name.as_str(),
+                "token": token,
+            })),
+            Err(refusal) => refused(refusal),
         }
     }
 

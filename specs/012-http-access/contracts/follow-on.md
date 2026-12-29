@@ -58,6 +58,18 @@ question, not a task. #115 and #118 cannot be designed honestly before something
   request since the service started, or "not since start". Kept in memory.
 - A schema-1 file is read; the file is rewritten as schema 2 only by a command that needs it.
 
+As built (Phase 12), where this section was silent:
+
+- The file is written as schema 2 while some client has `expires_at`, and as schema 1 otherwise.
+- `expires_at` has the form of `registered_at`, must be a real time from 1970 to 9999, and
+  otherwise makes the file invalid. A token is expired at that instant and after it.
+- Expiry goes by the system clock and, within a run, by a clock that never goes back as well:
+  whichever says so first ends the token. A token found expired stays so for the rest of the run; a
+  clock that reports no time ends every expiring token. `client add` answers `store_failed` if the
+  clock reports no time or the end cannot be written in that form.
+- A number of days outside the bounds answers `bad_expiry`.
+- The record of refused tokens names the client (`remote-<name>`), since the token told it.
+
 ### #114 a profile per client
 
 - Policy document: `remote` gains an optional member `profiles`, a map from a profile name

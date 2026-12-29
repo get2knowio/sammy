@@ -11,7 +11,8 @@ pub trait Clock: Send + Sync {
     /// with it.
     fn now(&self) -> Moment;
 
-    /// Seconds since 1970-01-01T00:00:00Z, for the audit record only.
+    /// Seconds since 1970-01-01T00:00:00Z: for records, for a client's "last used" and for
+    /// whether its token has expired. 0 if the system cannot say.
     fn unix_seconds(&self) -> u64;
 }
 

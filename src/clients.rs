@@ -5,10 +5,20 @@
 //! memory when it is made, until the reply that shows it once is written, and while a request
 //! that carries it is checked.
 //!
-//! It opens no file and draws no random byte: [`Clients`] is given both by the program.
+//! **Expiry** (issue #116) is a time of day the owner asked for, or none. Whether a token has
+//! expired is judged by the system's clock when it is presented and at each later check, never
+//! when the file is read. The time that passes is counted as well, from when this run of the
+//! service first had the client, so that a clock set back meanwhile lengthens no life. Once a
+//! token has been found expired it stays so until the service is started again; a clock that
+//! cannot say the time ends every token that has an end.
+//!
+//! It opens no file, reads no clock and draws no random byte: [`Clients`] is given the file and
+//! the random source by the program, and the time with each question.
 
+use std::cell::Cell;
 use std::fmt;
 
+use crate::audit::{timestamp, unix_of};
 use crate::policy_file::{self, Node, Object};
 use crate::sha256;
 
@@ -23,6 +33,48 @@ const MAX_NAME: usize = 32;
 
 /// What every token begins with: the name of the format and its version.
 const PREFIX: &str = "sammy1-";
+
+/// The longest life of a token that expires, in days.
+pub const MAX_EXPIRY_DAYS: u16 = 3650;
+
+/// The time a question about a token is asked at, on both of the service's clocks.
+#[derive(Clone, Copy, Debug)]
+pub struct Now {
+    /// Seconds since 1970 by the system's clock; 0 if it could not say.
+    pub unix: u64,
+    /// Milliseconds on a clock that never goes back, from whatever moment it counts.
+    pub elapsed: u64,
+}
+
+/// How long a token is to live, 1 to [`MAX_EXPIRY_DAYS`] days of 86,400 seconds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ExpiryDays(u16);
+
+impl ExpiryDays {
+    /// The number of days, if the text is one in bounds: digits, no sign, no leading zero.
+    #[must_use]
+    pub fn parse(text: &str) -> Option<Self> {
+        let plain = !text.starts_with('0') && text.bytes().all(|b| b.is_ascii_digit());
+        let days: u16 = plain.then(|| text.parse().ok())??;
+        (1..=MAX_EXPIRY_DAYS).contains(&days).then_some(Self(days))
+    }
+
+    /// When a token made at `now`, in seconds since 1970, ends; `None` if the clock could not
+    /// say the time or the file's form of a time cannot hold the end.
+    pub(crate) fn end(self, now: u64) -> Option<u64> {
+        if now == 0 {
+            return None;
+        }
+        let end = now.checked_add(u64::from(self.0) * 86_400)?;
+        unix_of(&timestamp(end))
+    }
+}
+
+impl fmt::Display for ExpiryDays {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
 
 /// A client's name, `[a-z][a-z0-9-]{0,31}`. The owner chose it; no caller can.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -133,9 +185,29 @@ pub struct Client {
     pub registered_at: String,
     /// The SHA-256 of its token's bytes, in lowercase hex.
     token_sha256: String,
+    /// When its token ends, in seconds since 1970; `None` for one that does not.
+    pub expires_at: Option<u64>,
+    /// When its token ends on the clock that never goes back, reckoned by [`Table::start`].
+    outlived_at: Option<u64>,
+    /// Whether its token has been found expired by this run of the service.
+    lapsed: Cell<bool>,
     /// Revoked, but still in the file, which could not be written: its token is no client's,
     /// and it stays in the list so that the owner can revoke it again.
     stopped: bool,
+}
+
+impl Client {
+    /// Whether its token has ended by either clock.
+    fn expired(&self, now: Now) -> bool {
+        let Some(end) = self.expires_at else {
+            return false;
+        };
+        let outlived = self.outlived_at.is_some_and(|at| now.elapsed >= at);
+        if now.unix == 0 || now.unix >= end || outlived {
+            self.lapsed.set(true);
+        }
+        self.lapsed.get()
+    }
 }
 
 impl fmt::Debug for Client {
@@ -144,11 +216,25 @@ impl fmt::Debug for Client {
     }
 }
 
+/// How a registration stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Standing {
+    /// In use.
+    Good,
+    /// Revoked, or never there.
+    Revoked,
+    /// Its token has expired.
+    Expired,
+}
+
 /// What a token was found to be.
 #[derive(Clone, Copy, Debug)]
 pub struct Verified {
-    /// The client it is, if it is one's.
+    /// The client it is, if it is one's and has not expired.
     pub client: Option<ClientRef>,
+    /// The client it was, if its token has expired. The caller is told nothing of it: it is
+    /// for the record alone.
+    pub expired: Option<ClientRef>,
     /// How many stored hashes it was compared with: all of them, whatever the answer.
     pub compared: usize,
 }
@@ -185,40 +271,75 @@ impl Table {
         self.clients.iter().find(|client| client.id.name == name)
     }
 
-    /// Whether this registration is still in use.
-    #[must_use]
-    pub fn holds(&self, id: ClientRef) -> bool {
-        self.clients
-            .iter()
-            .any(|client| client.id == id && !client.stopped)
-    }
-
-    /// Whose token this is. Its hash is compared with every stored hash, each over its whole
-    /// length, without stopping at a match.
-    #[must_use]
-    pub fn verify(&self, token: &str) -> Verified {
-        let presented = hex(&sha256::digest(token.as_bytes()));
-        let mut verified = Verified {
-            client: None,
-            compared: 0,
-        };
-        for client in &self.clients {
-            verified.compared += 1;
-            let same = same_bytes(client.token_sha256.as_bytes(), presented.as_bytes());
-            if same && !client.stopped {
-                verified.client = Some(client.id);
+    /// Reckons, for each client that has not been reckoned yet, when its token ends on the
+    /// clock that never goes back.
+    pub(crate) fn start(&mut self, now: Now) {
+        for client in &mut self.clients {
+            if let (Some(end), None) = (client.expires_at, client.outlived_at) {
+                let left = end.saturating_sub(now.unix).saturating_mul(1_000);
+                client.outlived_at = Some(now.elapsed.saturating_add(left));
             }
         }
-        verified
+    }
+
+    /// How this registration stands at `now`.
+    #[must_use]
+    pub fn standing(&self, id: ClientRef, now: Now) -> Standing {
+        match self
+            .clients
+            .iter()
+            .find(|client| client.id == id && !client.stopped)
+        {
+            None => Standing::Revoked,
+            Some(client) if client.expired(now) => Standing::Expired,
+            Some(_) => Standing::Good,
+        }
+    }
+
+    /// Whose token this is at `now`. Its hash is compared with every
+    /// stored hash, each over its whole length, without stopping at a match and whether or not
+    /// the entry has expired; expiry is looked at for the match alone, afterwards.
+    #[must_use]
+    pub fn verify(&self, token: &str, now: Now) -> Verified {
+        let presented = hex(&sha256::digest(token.as_bytes()));
+        let mut compared = 0;
+        let mut matched = None;
+        for client in &self.clients {
+            compared += 1;
+            let same = same_bytes(client.token_sha256.as_bytes(), presented.as_bytes());
+            if same && !client.stopped {
+                matched = Some(client);
+            }
+        }
+        let expired = matched.is_some_and(|client| client.expired(now));
+        let id = matched.map(|client| client.id);
+        Verified {
+            client: id.filter(|_| !expired),
+            expired: id.filter(|_| expired),
+            compared,
+        }
     }
 
     /// Adds a client with this token. The caller has seen that the name is free and that there
     /// is room.
-    pub(crate) fn add(&mut self, name: ClientName, registered_at: String, token: &str) {
-        self.insert(name, registered_at, hex(&sha256::digest(token.as_bytes())));
+    pub(crate) fn add(
+        &mut self,
+        name: ClientName,
+        registered_at: String,
+        expires_at: Option<u64>,
+        token: &str,
+    ) {
+        let hash = hex(&sha256::digest(token.as_bytes()));
+        self.insert(name, registered_at, expires_at, hash);
     }
 
-    fn insert(&mut self, name: ClientName, registered_at: String, token_sha256: String) {
+    fn insert(
+        &mut self,
+        name: ClientName,
+        registered_at: String,
+        expires_at: Option<u64>,
+        token_sha256: String,
+    ) {
         self.last += 1;
         let client = Client {
             id: ClientRef {
@@ -227,6 +348,9 @@ impl Table {
             },
             registered_at,
             token_sha256,
+            expires_at,
+            outlived_at: None,
+            lapsed: Cell::new(false),
             stopped: false,
         };
         let at = self.clients.partition_point(|other| other.id.name < name);
@@ -247,20 +371,29 @@ impl Table {
     }
 
     /// The text of the clients file (data-model.md §3). Every value is of a grammar that needs
-    /// no escaping.
+    /// no escaping. It is of schema 2 only if a client has an end to say: a file without one is
+    /// what an older program wrote and still reads.
     #[must_use]
     pub fn text(&self) -> String {
         let clients: Vec<String> = self
             .clients
             .iter()
             .map(|client| {
+                let expires = client.expires_at.map_or_else(String::new, |end| {
+                    format!(r#""expires_at":"{}","#, timestamp(end))
+                });
                 format!(
-                    r#"{{"name":"{}","registered_at":"{}","token_sha256":"{}"}}"#,
+                    r#"{{"name":"{}","registered_at":"{}",{expires}"token_sha256":"{}"}}"#,
                     client.id.name, client.registered_at, client.token_sha256
                 )
             })
             .collect();
-        format!("{{\"schema\":1,\"clients\":[{}]}}\n", clients.join(","))
+        let expiring = self.clients.iter().any(|c| c.expires_at.is_some());
+        let schema = if expiring { 2 } else { 1 };
+        format!(
+            "{{\"schema\":{schema},\"clients\":[{}]}}\n",
+            clients.join(",")
+        )
     }
 }
 
@@ -283,15 +416,23 @@ pub fn load(text: &str) -> Result<Table, Refused> {
     }
     let tree: Node = serde_json::from_str(text).map_err(|_| Refused)?;
     let document = Object::new(&tree, "", &["schema", "clients"]).map_err(|_| Refused)?;
-    if document.whole("schema") != Ok(1) {
-        return Err(Refused);
-    }
+    // Schema 2 adds one optional member to a client; schema 1 has no place for it.
+    let members: &[&str] = match document.whole("schema") {
+        Ok(1) => &["name", "registered_at", "token_sha256"],
+        Ok(2) => &["name", "registered_at", "expires_at", "token_sha256"],
+        _ => return Err(Refused),
+    };
     let entries = document.required("clients").map_err(|_| Refused)?;
     let entries = policy_file::list_of(entries, "/clients", |node, path| {
-        let object = Object::new(node, path, &["name", "registered_at", "token_sha256"])?;
+        let object = Object::new(node, path, members)?;
+        let expires_at = match object.optional("expires_at") {
+            Some(_) => Some(object.text("expires_at")?),
+            None => None,
+        };
         Ok((
             object.text("name")?,
             object.text("registered_at")?,
+            expires_at,
             object.text("token_sha256")?,
         ))
     })
@@ -300,7 +441,7 @@ pub fn load(text: &str) -> Result<Table, Refused> {
         return Err(Refused);
     }
     let mut table = Table::default();
-    for (name, registered_at, token_sha256) in entries {
+    for (name, registered_at, expires_at, token_sha256) in entries {
         let name = ClientName::parse(&name).ok_or(Refused)?;
         // One token is one client's: under a second name it would outlive a revocation.
         let token_taken = table.iter().any(|c| c.token_sha256 == token_sha256);
@@ -311,7 +452,12 @@ pub fn load(text: &str) -> Result<Table, Refused> {
         {
             return Err(Refused);
         }
-        table.insert(name, registered_at, token_sha256);
+        // An end that cannot be read is never taken for none.
+        let expires_at = match expires_at {
+            Some(text) => Some(unix_of(&text).ok_or(Refused)?),
+            None => None,
+        };
+        table.insert(name, registered_at, expires_at, token_sha256);
     }
     Ok(table)
 }
@@ -365,6 +511,8 @@ pub enum ClientRefusal {
     NoSuchClient,
     /// The service was started without the remote endpoint.
     HttpOff,
+    /// What follows `expires=` is not a number of days in bounds.
+    BadExpiry,
     /// The file or the record could not be written; nothing changed, except that a client that
     /// was to be revoked is out of use for as long as this service runs.
     StoreFailed,
@@ -372,12 +520,13 @@ pub enum ClientRefusal {
 
 impl ClientRefusal {
     /// Every value.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::BadName,
         Self::NameTaken,
         Self::TooManyClients,
         Self::NoSuchClient,
         Self::HttpOff,
+        Self::BadExpiry,
         Self::StoreFailed,
     ];
 
@@ -390,6 +539,7 @@ impl ClientRefusal {
             Self::TooManyClients => "too_many_clients",
             Self::NoSuchClient => "no_such_client",
             Self::HttpOff => "http_off",
+            Self::BadExpiry => "bad_expiry",
             Self::StoreFailed => "store_failed",
         }
     }

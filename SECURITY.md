@@ -126,13 +126,30 @@ the private network must encrypt.
 2. "Ask" keeps the owner in the decision for each read.
 3. "Allow" for `mail.read` there sends message bodies to whoever presents that client's token,
    with nobody asked and nothing shown at the device.
-4. A token does not expire.
+4. A token does not expire unless the owner asks when adding the client
+   (`client add <name> expires=<days>`). Without that, an "allow" rule goes on working, with
+   nobody there, for as long as the client is registered.
 5. Revoking the client is how to stop it.
 
 - The owner registers and revokes clients at the console (`client add`, `client list`,
   `client revoke`). A token is shown once. Sammy keeps a SHA-256 hash of it in an owner-only file
   beside the socket (`<path>.clients`), and the token nowhere. The hash is the `sha2` package's, tested here against the published vectors. That package and the
   eight it brings into the service's lock file (one of them `libc`) were not audited by this project. Sammy cannot tell two holders of one token apart.
+- **Expiry** is opt-in, per client, and set once: `client add <name> expires=<days>`, 1 to 3650.
+  From that moment on the service refuses the token as it refuses an unknown one, closes that
+  client's waiting requests and drops a result still being looked up (the audit log says
+  `credential_expired`). A result already returned is not recalled. The client stays registered,
+  holding its name and one of the 32 places, until it is revoked.
+- **Expiry goes by the system's clock.** A clock set forward ends tokens early. While the
+  service runs it also counts the time that passes, so a clock set back does not lengthen a life;
+  the time the computer sleeps may not be counted. After a restart a token is judged by the clock
+  as it then is: **a clock set back gives an expired token its life back.** Revoke a client that
+  must stay out.
+- **"Last used"** (`client list`) is the time of the last request accepted with a token, whatever
+  became of it: not what was asked, not from where, and not how often. It is held in memory only;
+  after a restart it says `not since start`. It does not show refused attempts.
+- A clients file with an expiring token in it (schema 2) is refused by a `sammy` built before
+  expiry, which then does not start at all.
 - A request with an `Origin` header is refused, so a web page in a browser cannot use the access
   point; the `Host` header is checked; a credential is needed on every request.
 - **Not noticed:** a caller that leaves after the last check still has the message read once; so
