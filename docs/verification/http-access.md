@@ -453,3 +453,36 @@ socket. This is one run on one machine. The header of [readiness.md](readiness.m
 the run on `19f5689`.
 
 Not run here: anything on macOS, Windows or Linux aarch64; CI on this commit.
+
+## 19. Per platform, from CI on pull request 128
+
+The first run (52431410393, on `3484e95`) failed on one leg, macOS x86_64, in one test of the
+remote experiment of spec 009, `rl03_a_killed_connector_does_not_stop_the_service`, which this
+part does not touch: the test denied a request whose caller it had just killed, and the service
+had already closed it as `caller_gone` (spec 011). Both orders are right, and the test now
+takes either. That leg stopped there, before the `http/` tests. Only the first order has been
+seen here; the second was seen in that run.
+
+The run on `44cb474` passed on every leg, first attempt:
+
+| Leg | The four workspaces summed | The HTTP program |
+| --- | --- | --- |
+| Linux x86_64 | 1011 passed, 0 failed, 3 ignored | its tests ran |
+| Linux aarch64 | 1011 passed, 0 failed, 3 ignored | its tests ran |
+| macOS x86_64 | 1009 passed, 0 failed, 1 ignored | its tests ran |
+| macOS aarch64 | 1009 passed, 0 failed, 1 ignored | its tests ran |
+| Windows x86_64 | 692 passed, 0 failed, 1 ignored | unsupported there; HU01 (it says so and listens nowhere) passed |
+| Windows aarch64 | 692 passed, 0 failed, 1 ignored | the same |
+
+- **Trace**, Linux x86_64 and aarch64, each: `sammy` 286 processes judged, no finding; the
+  `http/` suite 307 judged (108 `sammy-http`, 149 bridge, 50 serve), no finding. The aarch64
+  job is the one that fails on `main` at `09b52c7` (finding F5).
+- **Supply chain** (`cargo deny check`, both workspaces, with `sha2` in the lock): passed.
+- **Minimum Rust**: 1.85 for the root and a `cargo +1.89 check` of `http/`: passed. The `http/`
+  tests were not run on 1.89.
+- Lint, CodeQL, dependency review: passed.
+
+The logs were read for totals and for the tests named here; a passing test not named is
+covered only by "0 failed" on its leg. Still not observed anywhere: a real agent product, a
+private network, a second device (#119), and the per-connection account check under two
+accounts (#126).
