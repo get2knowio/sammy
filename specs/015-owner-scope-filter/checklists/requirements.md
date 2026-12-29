@@ -34,7 +34,8 @@
 ## Notes
 
 - First iteration, 2026-12-29. 15 of 16 items pass, three of them with an exception written
-  down below. One fails on purpose. **The specification is not ready for `/speckit-plan`.**
+  down below. One failed on purpose.
+- Second iteration, 2026-12-29, after the maintainer's answers: 16 of 16 pass. The specification is ready for `/speckit-plan`.
   Nothing was built or run for it.
 - "No [NEEDS CLARIFICATION] markers remain": passes since 2026-12-29, when the maintainer answered all fourteen decisions. One smaller question (a policy that binds a mailbox outside its owner scope) is left to the plan.
   Each names one of the fourteen decisions of [options.md](../options.md) (decisions 1 to 14),
