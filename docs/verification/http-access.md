@@ -569,3 +569,20 @@ No manifest, lock file or file under `crates/` changed.
 
 Anything on macOS, Windows or Linux aarch64; CI; the system-call traces (VC11, VH05) on this
 tree; a real agent meeting an expired token (#119); the two new columns on a real terminal.
+
+## 21. The entry command on the commit of §20
+
+`sh docs/verification/readiness.sh` was run on commit `4f0d5ec` with a clean tree, on Linux
+x86_64, on 2026-12-29. It ended with status 0.
+
+| What | Observed |
+| --- | --- |
+| The release suite | 106 passed, 0 failed, 2 ignored (the two trace rows, run by their own steps) |
+| Root tests | 62 test binaries, 852 passed, 0 failed, 3 ignored |
+| `http/` tests | 16 test binaries, 58 passed, 0 failed |
+| `experiments/mcp` | 29 passed, 0 failed |
+| Row records | 200, none other than `pass` |
+| Trace of `sammy` (VC11) | 286 processes judged, no finding |
+| Trace of the `http/` suite (VH05) | 306 processes judged (107 `sammy-http`), no finding |
+
+Not run here: anything on macOS, Windows or Linux aarch64; CI on this commit.
