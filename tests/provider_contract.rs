@@ -29,3 +29,29 @@ contract!(
     outlook_descending,
     crate::outlook_stand_in::Outlook(|| crate::outlook_stand_in::Descending)
 );
+
+// Under an owner scope (spec 015). The synthetic store applies both kinds of marker. The read
+// row needs identifiers a test knows, so it is run for the store alone.
+scoped_contract!(
+    memory_container_scope,
+    crate::provider_contract::Memory,
+    sammy_core::MarkerKind::Container
+);
+scoped_contract!(
+    memory_mark_scope,
+    crate::provider_contract::Memory,
+    sammy_core::MarkerKind::Mark
+);
+
+#[test]
+fn q04_the_store_hides_a_read_and_a_preview_under_both_kinds() {
+    for kind in [
+        sammy_core::MarkerKind::Container,
+        sammy_core::MarkerKind::Mark,
+    ] {
+        provider_contract::q04_a_hidden_identifier_reads_and_previews_as_unknown(
+            &provider_contract::Memory,
+            kind,
+        );
+    }
+}

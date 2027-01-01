@@ -7,14 +7,17 @@
 //! through `Engine::execute`, which alone builds the [`Authorized`] value that
 //! [`MailProvider::search`] takes, after an allow decision.
 //!
-//! A search is made in four steps, in this order:
+//! A search is made in five steps, in this order:
 //!
-//! 1. **Scope.** Take the account and mailbox from the authorized binding. A pair the store
+//! 1. **Mailbox.** Take the account and mailbox from the authorized binding. A pair the store
 //!    does not have is [`MailError::UnknownMailbox`]; the alias text is not consulted.
-//! 2. **Filter.** Keep that pair's messages whose subject contains the given text, comparing
-//!    ASCII letters without regard to case.
-//! 3. **Order.** Newest first, then identifier ascending by bytes.
-//! 4. **Limit.** Keep the first `limit`.
+//! 2. **Owner scope.** Under one (spec 015), keep only that pair's messages that carry the
+//!    marker, and stamp each with what the store holds. [`MARKERS`] says which kinds of marker
+//!    the store applies. The store has no function that changes a mark.
+//! 3. **Filter.** Keep those whose subject contains the given text, comparing ASCII letters
+//!    without regard to case.
+//! 4. **Order.** Newest first, then identifier ascending by bytes.
+//! 5. **Limit.** Keep the first `limit`.
 //!
 //! Filtering comes before ordering and limiting: a provider that cut to the newest `limit`
 //! messages first and filtered afterwards would return too few, or the wrong ones.
@@ -60,6 +63,7 @@
 //!         note: None,
 //!     }],
 //!     remote_rules: Vec::new(),
+//!     owner_scope: None,
 //! })?;
 //! let engine = Engine::new(DeviceId::parse("device").ok_or("device")?, policy);
 //!
@@ -96,8 +100,9 @@ use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use sammy_core::{
-    Authorized, Binding, ForOwner, MailError, MailProvider, MessageBody, MessageId, MessageSummary,
-    ReadRequest, ReadResult, SearchRequest, SearchResult,
+    Authorized, Binding, ForOwner, MailError, MailProvider, MarkerKind, MarkerSupport, MessageBody,
+    MessageId, MessageSummary, OwnerScope, ProviderSupport, ReadRequest, ReadResult, SearchRequest,
+    SearchResult,
 };
 
 /// One message as the store holds it: where it lies, and the four fields a search may return.
@@ -107,6 +112,7 @@ pub struct StoredMessage {
     account: String,
     mailbox: String,
     summary: MessageSummary,
+    marks: Vec<String>,
 }
 
 impl StoredMessage {
@@ -117,6 +123,40 @@ impl StoredMessage {
             account,
             mailbox,
             summary,
+            marks: Vec::new(),
+        }
+    }
+
+    /// The same, carrying these marks. A mark is what the owner attaches to a message to say
+    /// it is for AI under a `mark` owner scope. Nothing changes a mark after this.
+    #[must_use]
+    pub fn marked(self, marks: Vec<String>) -> Self {
+        Self { marks, ..self }
+    }
+
+    /// The marks the message carries.
+    pub fn marks(&self) -> &[String] {
+        &self.marks
+    }
+
+    /// What the message is seen to carry of the scope's marker: its mark of that text, or the
+    /// mailbox it is stored in. `None` if it is out of scope.
+    fn seen(&self, scope: &OwnerScope) -> Option<String> {
+        let marker = scope.marker().as_str();
+        match scope.kind() {
+            MarkerKind::Container => (self.mailbox == marker).then(|| self.mailbox.clone()),
+            MarkerKind::Mark => self.marks.iter().find(|mark| *mark == marker).cloned(),
+        }
+    }
+
+    /// The summary to return under the scope, stamped with what the store holds; `None` if the
+    /// message is out of scope. With no scope every message is returned, unstamped.
+    fn under(&self, scope: Option<&OwnerScope>) -> Option<MessageSummary> {
+        match scope {
+            None => Some(self.summary.clone()),
+            Some(scope) => {
+                (self.seen(scope)).map(|seen| self.summary.clone().observed(scope.kind(), seen))
+            }
         }
     }
 
@@ -139,6 +179,30 @@ impl StoredMessage {
 impl fmt::Debug for StoredMessage {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("StoredMessage(<redacted>)")
+    }
+}
+
+/// Which kinds of owner-scope marker the synthetic store applies: both.
+pub const MARKERS: MarkerSupport = MarkerSupport {
+    container: ProviderSupport::Supported,
+    mark: ProviderSupport::Supported,
+};
+
+/// A container scope is where items are kept, and a binding names one mailbox. A provider
+/// handed a container other than its binding's mailbox has nothing it may search; a loaded
+/// policy cannot ask this.
+fn container_is_the_binding(
+    binding: &Binding,
+    scope: Option<&OwnerScope>,
+) -> Result<(), MailError> {
+    match scope {
+        Some(scope)
+            if scope.kind() == MarkerKind::Container
+                && scope.marker().as_str() != binding.mailbox() =>
+        {
+            Err(MailError::UnknownMailbox)
+        }
+        _ => Ok(()),
     }
 }
 
@@ -214,16 +278,25 @@ impl MemoryStore {
             .any(|(a, m)| a == account && m == mailbox)
     }
 
-    /// The message with this identifier among those of the bound pair, and of no other.
-    fn within(&self, binding: &Binding, id: &MessageId) -> Result<&StoredMessage, MailError> {
+    /// The message with this identifier among those of the bound pair that are in scope, and
+    /// no other, stamped. The scope is applied before the identifier is looked at, so a
+    /// message out of scope is answered as one that does not exist.
+    fn within(
+        &self,
+        binding: &Binding,
+        scope: Option<&OwnerScope>,
+        id: &MessageId,
+    ) -> Result<MessageSummary, MailError> {
         let (account, mailbox) = (binding.account(), binding.mailbox());
         if !self.has_mailbox(account, mailbox) {
             return Err(MailError::UnknownMailbox);
         }
+        container_is_the_binding(binding, scope)?;
         self.messages
             .iter()
             .filter(|message| message.account == account && message.mailbox == mailbox)
-            .find(|message| message.summary.id() == id)
+            .filter_map(|message| message.under(scope))
+            .find(|summary| summary.id() == id)
             .ok_or(MailError::UnknownMessage)
     }
 
@@ -363,17 +436,20 @@ impl MailProvider for MemoryProvider {
         if !self.store.has_mailbox(account, mailbox) {
             return Err(MailError::UnknownMailbox);
         }
+        let scope = request.scope();
+        container_is_the_binding(request.binding(), scope)?;
 
         // Filter, before ordering and limiting. Only ASCII letters are compared without
         // regard to case; nothing is trimmed or normalized.
         let request = request.request();
         let needle = request.subject_contains().as_str().to_ascii_lowercase();
-        let mut found: Vec<&MessageSummary> = self
+        let mut found: Vec<MessageSummary> = self
             .store
             .messages
             .iter()
             .filter(|message| message.account == account && message.mailbox == mailbox)
-            .map(StoredMessage::summary)
+            // The owner scope, before matching: what it leaves out takes no place.
+            .filter_map(|message| message.under(scope))
             .filter(|summary| summary.subject().to_ascii_lowercase().contains(&needle))
             .collect();
 
@@ -386,47 +462,80 @@ impl MailProvider for MemoryProvider {
                 .then_with(|| a.id().as_str().cmp(b.id().as_str()))
         });
 
-        Ok(SearchResult::new(
-            found
-                .into_iter()
-                .take(usize::from(request.limit().get()))
-                .cloned()
-                .collect(),
-        ))
+        found.truncate(usize::from(request.limit().get()));
+        Ok(SearchResult::new(found))
     }
 
-    /// The identifier is looked up only among the messages of the authorized binding.
+    /// The identifier is looked up only among the messages of the authorized binding that are
+    /// in scope, and no body is looked up for any other.
     fn read(&self, request: Authorized<'_, ReadRequest>) -> Result<ReadResult, MailError> {
         self.reads.fetch_add(1, Ordering::SeqCst);
-        let message = self
-            .store
-            .within(request.binding(), request.request().id())?;
+        let summary =
+            self.store
+                .within(request.binding(), request.scope(), request.request().id())?;
         let body = self
             .store
             .bodies
-            .get(message.summary.id().as_str())
+            .get(summary.id().as_str())
             .cloned()
             .unwrap_or_default();
-        Ok(ReadResult::new(
-            message.summary.clone(),
-            MessageBody::new(body),
-        ))
+        Ok(ReadResult::new(summary, MessageBody::new(body)))
     }
 
     /// The same scope as `read`, and no body.
     fn preview(&self, request: ForOwner<'_, ReadRequest>) -> Result<MessageSummary, MailError> {
         self.previews.fetch_add(1, Ordering::SeqCst);
         self.store
-            .within(request.binding(), request.request().id())
-            .map(|message| message.summary.clone())
+            .within(request.binding(), request.scope(), request.request().id())
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use sammy_core::{MessageId, MessageSummary, ReceivedAt, Sender};
+    use sammy_core::{
+        BindingDraft, MailError, MessageId, MessageSummary, OwnerScopeDraft, Policy, PolicyDraft,
+        ReceivedAt, Sender,
+    };
 
-    use super::{MemoryStore, StoreError, StoredMessage};
+    use super::{MemoryStore, StoreError, StoredMessage, container_is_the_binding};
+
+    /// A policy with one bound mailbox and, if given, a container scope.
+    fn policy(mailbox: &str, container: Option<&str>) -> Option<Policy> {
+        Policy::new(PolicyDraft {
+            revision: 1,
+            profile: "local".to_owned(),
+            bindings: vec![BindingDraft {
+                alias: "box".to_owned(),
+                account: "personal".to_owned(),
+                mailbox: mailbox.to_owned(),
+            }],
+            rules: Vec::new(),
+            remote_rules: Vec::new(),
+            owner_scope: container.map(|marker| OwnerScopeDraft {
+                kind: "container".to_owned(),
+                marker: marker.to_owned(),
+            }),
+        })
+        .ok()
+    }
+
+    /// No policy binds a mailbox outside its container scope, so the binding and the scope
+    /// come from two policies here.
+    #[test]
+    fn sf06_a_container_marker_that_is_not_the_bound_mailbox_is_an_unknown_mailbox() {
+        let scoped = policy("Elsewhere", Some("Elsewhere")).expect("valid");
+        let plain = policy("Inbox", None).expect("valid");
+        let binding = &plain.bindings()[0];
+        assert_eq!(
+            container_is_the_binding(binding, scoped.owner_scope()),
+            Err(MailError::UnknownMailbox)
+        );
+        assert_eq!(container_is_the_binding(binding, None), Ok(()));
+        assert_eq!(
+            container_is_the_binding(&scoped.bindings()[0], scoped.owner_scope()),
+            Ok(())
+        );
+    }
 
     fn pair(account: &str, mailbox: &str) -> (String, String) {
         (account.to_owned(), mailbox.to_owned())

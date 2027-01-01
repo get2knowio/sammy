@@ -67,6 +67,7 @@ fn policy(name: &str, revision: u64) -> Policy {
         bindings,
         rules,
         remote_rules: Vec::new(),
+        owner_scope: None,
     })
     .expect("a test policy is valid")
 }
@@ -286,6 +287,7 @@ fn invalid_policy() -> Result<Policy, PolicyError> {
         bindings: Vec::new(),
         rules: Vec::new(),
         remote_rules: Vec::new(),
+        owner_scope: None,
     })
 }
 

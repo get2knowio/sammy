@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use std::error::Error;
 use std::fmt;
 
-use sammy_core::{BindingDraft, Policy, PolicyDraft, PolicyError, RuleDraft};
+use sammy_core::{BindingDraft, OwnerScopeDraft, Policy, PolicyDraft, PolicyError, RuleDraft};
 use serde::de::{Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
 
 /// The longest document read, in bytes.
@@ -293,6 +293,7 @@ fn draft(tree: &Node) -> Result<PolicyDraft, FileError> {
             "schema",
             "revision",
             "profile",
+            "owner_scope",
             "mailboxes",
             "rules",
             "remote",
@@ -310,6 +311,19 @@ fn draft(tree: &Node) -> Result<PolicyDraft, FileError> {
             Some(node) => remote_rules(node)?,
             None => Vec::new(),
         },
+        owner_scope: document
+            .optional("owner_scope")
+            .map(owner_scope)
+            .transpose()?,
+    })
+}
+
+/// The optional `owner_scope` member (spec 015). Its words are checked by the core.
+fn owner_scope(node: &Node) -> Result<OwnerScopeDraft, FileError> {
+    let object = Object::new(node, "/owner_scope", &["kind", "marker"])?;
+    Ok(OwnerScopeDraft {
+        kind: object.text("kind")?,
+        marker: object.text("marker")?,
     })
 }
 

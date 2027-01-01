@@ -11,6 +11,7 @@ use std::fmt;
 use crate::engine::{Authorized, ForOwner};
 use crate::grammar::is_name;
 use crate::operation::Operation;
+use crate::scope::{MarkerKind, Observed};
 
 /// One argument value as the transport adapter received it.
 #[derive(Clone, PartialEq)]
@@ -462,6 +463,7 @@ pub struct MessageSummary {
     sender: Sender,
     subject: String,
     received_at: ReceivedAt,
+    observed: Option<Observed>,
 }
 
 impl MessageSummary {
@@ -473,7 +475,23 @@ impl MessageSummary {
             sender,
             subject: cut(subject, MAX_TEXT),
             received_at,
+            observed: None,
         }
+    }
+
+    /// The same, with what the provider saw on the message: the marker it carries. Under an
+    /// owner scope the engine releases nothing that does not report the authorized one.
+    #[must_use]
+    pub fn observed(self, kind: MarkerKind, text: String) -> Self {
+        Self {
+            observed: Some(Observed::new(kind, text)),
+            ..self
+        }
+    }
+
+    /// What the provider reported, if it did.
+    pub fn observation(&self) -> Option<&Observed> {
+        self.observed.as_ref()
     }
 
     /// The opaque identifier.

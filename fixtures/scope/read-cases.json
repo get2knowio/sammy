@@ -1,0 +1,170 @@
+{
+  "schema": 1,
+  "cases": [
+    {
+      "label": "marked",
+      "policy": "policy-mark.json",
+      "request": {
+        "mailbox": "personal-inbox",
+        "id": "in-07"
+      },
+      "expect": {
+        "subject": "Invoice 07 for invented paper"
+      }
+    },
+    {
+      "label": "marked-with-two-marks",
+      "policy": "policy-mark.json",
+      "request": {
+        "mailbox": "personal-inbox",
+        "id": "both-01"
+      },
+      "expect": {
+        "subject": "Receipt for invented ink"
+      }
+    },
+    {
+      "label": "marked-in-the-other-mailbox",
+      "policy": "policy-mark.json",
+      "request": {
+        "mailbox": "work-inbox",
+        "id": "w-in-01"
+      },
+      "expect": {
+        "subject": "Invoice from the invented office"
+      }
+    },
+    {
+      "label": "unmarked",
+      "policy": "policy-mark.json",
+      "request": {
+        "mailbox": "personal-inbox",
+        "id": "hid-01"
+      },
+      "expect": {
+        "error": "unknown_message"
+      }
+    },
+    {
+      "label": "empty-marks",
+      "policy": "policy-mark.json",
+      "request": {
+        "mailbox": "personal-inbox",
+        "id": "hid-02"
+      },
+      "expect": {
+        "error": "unknown_message"
+      }
+    },
+    {
+      "label": "marks-that-only-look-alike",
+      "policy": "policy-mark.json",
+      "request": {
+        "mailbox": "personal-inbox",
+        "id": "hid-03"
+      },
+      "expect": {
+        "error": "unknown_message"
+      }
+    },
+    {
+      "label": "another-mark",
+      "policy": "policy-mark.json",
+      "request": {
+        "mailbox": "personal-inbox",
+        "id": "out-01"
+      },
+      "expect": {
+        "error": "unknown_message"
+      }
+    },
+    {
+      "label": "unmarked-in-the-other-mailbox",
+      "policy": "policy-mark.json",
+      "request": {
+        "mailbox": "work-inbox",
+        "id": "w-hid-01"
+      },
+      "expect": {
+        "error": "unknown_message"
+      }
+    },
+    {
+      "label": "another-mark-in-the-other-mailbox",
+      "policy": "policy-mark.json",
+      "request": {
+        "mailbox": "work-inbox",
+        "id": "w-hid-02"
+      },
+      "expect": {
+        "error": "unknown_message"
+      }
+    },
+    {
+      "label": "marked-but-of-another-mailbox",
+      "policy": "policy-mark.json",
+      "request": {
+        "mailbox": "work-inbox",
+        "id": "in-07"
+      },
+      "expect": {
+        "error": "unknown_message"
+      }
+    },
+    {
+      "label": "outside-the-bound-mailboxes",
+      "policy": "policy-mark.json",
+      "request": {
+        "mailbox": "personal-inbox",
+        "id": "ai-01"
+      },
+      "expect": {
+        "error": "unknown_message"
+      }
+    },
+    {
+      "label": "nothing-has-it",
+      "policy": "policy-mark.json",
+      "request": {
+        "mailbox": "personal-inbox",
+        "id": "nothing-00"
+      },
+      "expect": {
+        "error": "unknown_message"
+      }
+    },
+    {
+      "label": "container-kept",
+      "policy": "policy-container.json",
+      "request": {
+        "mailbox": "personal-ai",
+        "id": "ai-01"
+      },
+      "expect": {
+        "subject": "Invoice for the shelf 1"
+      }
+    },
+    {
+      "label": "container-hidden",
+      "policy": "policy-container.json",
+      "request": {
+        "mailbox": "personal-ai",
+        "id": "hid-01"
+      },
+      "expect": {
+        "error": "unknown_message"
+      }
+    },
+    {
+      "label": "container-marked-elsewhere",
+      "policy": "policy-container.json",
+      "request": {
+        "mailbox": "personal-ai",
+        "id": "in-07"
+      },
+      "expect": {
+        "error": "unknown_message"
+      }
+    }
+  ]
+}

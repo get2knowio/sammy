@@ -10,8 +10,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use sammy_core::{
-    Decision, Disclosure, Engine, MailError, MailProvider, MessageId, MessageSummary, Outcome,
-    RawArguments, RawValue, ReceivedAt, SearchResult, Sender,
+    Decision, Disclosure, Engine, MailError, MailProvider, MarkerKind, MarkerSupport, MessageId,
+    MessageSummary, Moment, Outcome, OwnerScopeDraft, Policy, PolicyDraft, PreviewError,
+    ProviderSupport, RawArguments, RawValue, ReceivedAt, SearchResult, Sender,
 };
 use serde_json::Value;
 
@@ -30,6 +31,8 @@ pub struct ContractMessage {
     pub received_at: String,
     /// The fraction of that second the mail store would hold.
     pub extra_ms: u16,
+    /// What is attached to the message: the synthetic store's marks (spec 015).
+    pub marks: Vec<String>,
 }
 
 impl ContractMessage {
@@ -86,6 +89,7 @@ impl ContractStore {
                 subject: text(&message["subject"]),
                 received_at: text(&message["received_at"]),
                 extra_ms: 0,
+                marks: Vec::new(),
             });
         }
         built
@@ -135,6 +139,7 @@ pub fn message(
         subject: subject.to_owned(),
         received_at: format!("2026-01-{day:02}T00:00:00Z"),
         extra_ms: 0,
+        marks: Vec::new(),
     }
 }
 
@@ -164,7 +169,7 @@ impl ProviderUnderTest for Memory {
             .messages
             .iter()
             .map(|m| {
-                StoredMessage::new(
+                let stored = StoredMessage::new(
                     m.account.clone(),
                     m.mailbox.clone(),
                     MessageSummary::new(
@@ -173,7 +178,8 @@ impl ProviderUnderTest for Memory {
                         m.subject.clone(),
                         ReceivedAt::parse(&m.received_at).expect("a time"),
                     ),
-                )
+                );
+                stored.marked(m.marks.clone())
             })
             .collect();
         MemoryProvider::new(MemoryStore::new(store.mailboxes.clone(), messages).expect("a store"))
@@ -626,6 +632,233 @@ macro_rules! contract {
             row!(p12_identifiers);
             row!(p13_an_empty_mailbox_and_an_empty_subject);
             row!(p14_a_smaller_limit_gives_a_prefix);
+        }
+    };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Under an owner scope (spec 015, contracts/enforcement.md §6). Every provider that supports a
+// kind of marker runs these for that kind.
+// ---------------------------------------------------------------------------------------------
+
+/// What every string of a hidden message of these rows contains.
+const HIDDEN: &str = "QX4-";
+
+/// The marker of the rows with a mark.
+const MARK: &str = "for-ai";
+
+/// The store of the rows: in `personal`/`INBOX` five messages in scope, three hidden ones that
+/// are newer, and one with a mark that only looks alike; and one hidden message in each of the
+/// other mailboxes. For a container, everything of `INBOX` is in scope and what is hidden lies
+/// elsewhere.
+fn scoped_store(kind: MarkerKind) -> ContractStore {
+    let mut messages = Vec::new();
+    for n in 1..=5_u8 {
+        let mut kept = message(
+            "personal",
+            "INBOX",
+            &format!("kept-{n}"),
+            &format!("receipt {n}"),
+            n,
+        );
+        kept.marks = vec!["other".to_owned(), MARK.to_owned()];
+        messages.push(kept);
+    }
+    let mut hide = |account: &str, mailbox: &str, label: &str, day: u8, marks: Vec<String>| {
+        let subject = format!("receipt {HIDDEN}subject-{label}");
+        let mut hidden = message(account, mailbox, label, &subject, day);
+        hidden.name = Some(format!("{HIDDEN}name-{label}"));
+        hidden.address = Some(format!("{HIDDEN}address-{label}@hidden.example"));
+        hidden.marks = marks;
+        messages.push(hidden);
+    };
+    if kind == MarkerKind::Mark {
+        for n in 1..=3_u8 {
+            hide("personal", "INBOX", &format!("hidden-{n}"), 20 + n, vec![]);
+        }
+        hide(
+            "personal",
+            "INBOX",
+            "alike",
+            25,
+            vec![MARK.to_uppercase(), format!("{MARK}-later")],
+        );
+    }
+    hide("personal", "Archive", "archived", 26, vec![MARK.to_owned()]);
+    hide("work", "INBOX", "at-work", 27, vec![MARK.to_owned()]);
+    ContractStore::holding(messages)
+}
+
+/// An engine whose scope is of this kind over `personal`/`INBOX`, and the marker.
+fn scoped_engine<P: ProviderUnderTest>(kind: MarkerKind) -> (Engine, String) {
+    let (account, mailbox) = P::binding("personal", "INBOX");
+    let marker = match kind {
+        MarkerKind::Container => mailbox.clone(),
+        MarkerKind::Mark => MARK.to_owned(),
+    };
+    let policy = Policy::new(PolicyDraft {
+        revision: 1,
+        profile: "local".to_owned(),
+        bindings: vec![support::binding("personal-inbox", &account, &mailbox)],
+        rules: support::example_rules(),
+        remote_rules: Vec::new(),
+        owner_scope: Some(OwnerScopeDraft {
+            kind: kind.code().to_owned(),
+            marker: marker.clone(),
+        }),
+    })
+    .expect("a valid policy");
+    (Engine::new(support::device(), policy), marker)
+}
+
+/// A call on a host that reads and applies both kinds.
+fn scoped_call(operation: &str, arguments: RawArguments) -> support::CallData {
+    let mut call = support::CallData::search();
+    call.operation = operation.to_owned();
+    call.arguments = arguments;
+    call.host.capabilities = call
+        .host
+        .capabilities
+        .with_read(ProviderSupport::Supported)
+        .with_markers(MarkerSupport {
+            container: ProviderSupport::Supported,
+            mark: ProviderSupport::Supported,
+        });
+    call
+}
+
+fn scoped_search<P: ProviderUnderTest>(
+    held: &Held<P>,
+    kind: MarkerKind,
+    needle: &str,
+    limit: u8,
+) -> SearchResult {
+    let (engine, _) = scoped_engine::<P>(kind);
+    let call = scoped_call("mail.search", arguments("personal-inbox", needle, limit));
+    let Decision::Allow(permit) = engine.decide(call.call()) else {
+        panic!("allowed");
+    };
+    match engine.execute(permit, &held.provider) {
+        Outcome::Served(result) => result,
+        other => panic!("not served: {other:?}"),
+    }
+}
+
+/// Every string of a summary.
+fn written(summary: &MessageSummary) -> String {
+    [
+        summary.id().as_str(),
+        summary.sender().name().unwrap_or_default(),
+        summary.sender().address().unwrap_or_default(),
+        summary.subject(),
+    ]
+    .join(" ")
+}
+
+pub fn q01_a_search_returns_only_what_is_in_scope_and_limits_after<P: ProviderUnderTest>(
+    subject: &P,
+    kind: MarkerKind,
+) {
+    let held = Held::new(subject, scoped_store(kind));
+    let labels = |needle, limit| held.labels_of(&scoped_search(&held, kind, needle, limit));
+    assert_eq!(labels("receipt", 3), ["kept-5", "kept-4", "kept-3"]);
+    assert_eq!(
+        labels("receipt", 5),
+        ["kept-5", "kept-4", "kept-3", "kept-2", "kept-1"]
+    );
+    assert!(labels(HIDDEN, 5).is_empty());
+}
+
+pub fn q02_every_returned_item_reports_the_scope<P: ProviderUnderTest>(
+    subject: &P,
+    kind: MarkerKind,
+) {
+    let held = Held::new(subject, scoped_store(kind));
+    let (_, marker) = scoped_engine::<P>(kind);
+    let result = scoped_search(&held, kind, "receipt", 5);
+    assert_eq!(result.messages().len(), 5);
+    for summary in result.messages() {
+        let seen = summary.observation().expect("stamped");
+        assert_eq!((seen.kind(), seen.text()), (kind, marker.as_str()));
+    }
+}
+
+pub fn q03_no_seeded_string_is_in_an_answer<P: ProviderUnderTest>(subject: &P, kind: MarkerKind) {
+    let held = Held::new(subject, scoped_store(kind));
+    for needle in ["receipt", "e", "i", HIDDEN] {
+        for summary in scoped_search(&held, kind, needle, 5).messages() {
+            let text = written(summary);
+            assert!(!text.contains(HIDDEN), "{needle}: {text}");
+        }
+    }
+}
+
+/// A read and a preview of an identifier out of scope answer as one of no message. Only for a
+/// provider whose identifiers are the store's labels: another's are not known to a test.
+pub fn q04_a_hidden_identifier_reads_and_previews_as_unknown<P: ProviderUnderTest>(
+    subject: &P,
+    kind: MarkerKind,
+) {
+    assert!(!P::OWN_IDS, "the row needs the store's identifiers");
+    let held = Held::new(subject, scoped_store(kind));
+    let (engine, _) = scoped_engine::<P>(kind);
+    let read_of = |id: &str| {
+        support::arguments(&[
+            ("mailbox", RawValue::Text("personal-inbox".to_owned())),
+            ("id", RawValue::Text(id.to_owned())),
+        ])
+    };
+    let hidden = [
+        "hidden-1",
+        "alike",
+        "archived",
+        "at-work",
+        "no-such-message",
+    ];
+    for id in hidden {
+        let call = scoped_call("mail.read", read_of(id));
+        let Decision::Ask(pending) = engine.decide(call.call()) else {
+            panic!("asked");
+        };
+        let error = engine
+            .preview(&pending, &held.provider)
+            .expect_err("nothing to show");
+        assert!(
+            matches!(error, PreviewError::Failed(MailError::UnknownMessage)),
+            "{id}: {error:?}"
+        );
+        let grant = engine
+            .approve(pending, Moment::from_millis(1))
+            .expect("current");
+        let dispatch = engine
+            .redeem(grant, call.call(), Moment::from_millis(2))
+            .expect("redeemed");
+        let outcome = dispatch.run(&held.provider);
+        assert!(
+            matches!(outcome, Outcome::Failed(MailError::UnknownMessage)),
+            "{id}: {outcome:?}"
+        );
+    }
+}
+
+/// The rows under a scope, against one provider and one kind.
+macro_rules! scoped_contract {
+    ($module:ident, $subject:expr, $kind:expr) => {
+        mod $module {
+            use crate::provider_contract as rows;
+
+            macro_rules! row {
+                ($name:ident) => {
+                    #[test]
+                    fn $name() {
+                        rows::$name(&$subject, $kind);
+                    }
+                };
+            }
+
+            row!(q01_a_search_returns_only_what_is_in_scope_and_limits_after);
+            row!(q02_every_returned_item_reports_the_scope);
+            row!(q03_no_seeded_string_is_in_an_answer);
         }
     };
 }

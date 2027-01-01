@@ -32,6 +32,7 @@ pub fn invalid() -> Result<Policy, PolicyError> {
         bindings: Vec::new(),
         rules: Vec::new(),
         remote_rules: Vec::new(),
+        owner_scope: None,
     })
 }
 

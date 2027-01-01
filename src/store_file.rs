@@ -13,6 +13,10 @@ use serde::de::{Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
 /// The longest document read, in bytes.
 pub const MAX_BYTES: usize = 1 << 20;
 
+/// The most marks one message carries, and the longest mark in characters.
+const MAX_MARKS: usize = 16;
+const MAX_MARK: usize = 256;
+
 /// What is wrong with the text, and where.
 #[derive(Clone, PartialEq, Eq)]
 pub struct StoreFileError {
@@ -46,6 +50,9 @@ pub enum StoreDefect {
     /// A mailbox is listed twice, a message lies outside the listed mailboxes, or two
     /// messages share an identifier.
     Inconsistent,
+    /// A message's `marks` has more than 16 entries, or one that is empty, longer than 256
+    /// characters, with a control character or repeated. Checked with each message.
+    BadMarks,
 }
 
 /// Where a defect is.
@@ -77,6 +84,7 @@ impl fmt::Display for StoreDefect {
             Self::BadMessageId => "bad_message_id",
             Self::BadReceivedAt => "bad_received_at",
             Self::Inconsistent => "inconsistent",
+            Self::BadMarks => "bad_marks",
         })
     }
 }
@@ -222,11 +230,15 @@ impl<'a> Object<'a> {
         format!("{}/{name}", self.path)
     }
 
-    pub(crate) fn required(&self, name: &str) -> Result<&'a Node, StoreFileError> {
+    fn optional(&self, name: &str) -> Option<&'a Node> {
         self.members
             .iter()
             .find(|(key, _)| key == name)
             .map(|(_, value)| value)
+    }
+
+    pub(crate) fn required(&self, name: &str) -> Result<&'a Node, StoreFileError> {
+        self.optional(name)
             .ok_or_else(|| fail(StoreDefect::MissingField, &self.path_of(name)))
     }
 
@@ -307,6 +319,7 @@ fn message(node: &Node, path: &str) -> Result<StoredMessage, StoreFileError> {
             "received_at",
             "unread",
             "role",
+            "marks",
         ],
     )?;
     let id = object.text("id")?;
@@ -330,8 +343,28 @@ fn message(node: &Node, path: &str) -> Result<StoredMessage, StoreFileError> {
         .ok_or_else(|| fail(StoreDefect::BadReceivedAt, &object.path_of("received_at")))?;
     object.flag("unread")?;
     object.text("role")?;
+    let marks = match object.optional("marks") {
+        Some(node) => marks(node, &object.path_of("marks"))?,
+        None => Vec::new(),
+    };
     let summary = MessageSummary::new(id, sender, subject, received_at);
-    Ok(StoredMessage::new(account, mailbox, summary))
+    Ok(StoredMessage::new(account, mailbox, summary).marked(marks))
+}
+
+/// The optional `marks` of a message (spec 015).
+fn marks(node: &Node, path: &str) -> Result<Vec<String>, StoreFileError> {
+    let marks = list_of(node, path, text_of)?;
+    if marks.len() > MAX_MARKS {
+        return Err(fail(StoreDefect::BadMarks, path));
+    }
+    let mut seen = HashSet::new();
+    for (index, mark) in marks.iter().enumerate() {
+        let bounded = (1..=MAX_MARK).contains(&mark.chars().count());
+        if !bounded || mark.chars().any(char::is_control) || !seen.insert(mark.as_str()) {
+            return Err(fail(StoreDefect::BadMarks, &format!("{path}/{index}")));
+        }
+    }
+    Ok(marks)
 }
 
 /// The text as a tree, if it is one JSON value and no longer than the bound.

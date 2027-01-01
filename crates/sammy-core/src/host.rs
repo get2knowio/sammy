@@ -2,6 +2,7 @@
 //! inputs of each call: the core asks nothing and no default exists.
 
 use crate::operation::Operation;
+use crate::scope::MarkerSupport;
 
 /// The operating system's permission for the adapter's native access.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -26,6 +27,7 @@ pub enum ProviderSupport {
 pub struct ProviderCapabilities {
     search: ProviderSupport,
     read: ProviderSupport,
+    markers: MarkerSupport,
 }
 
 impl ProviderCapabilities {
@@ -35,6 +37,7 @@ impl ProviderCapabilities {
         Self {
             search,
             read: ProviderSupport::Unsupported,
+            markers: MarkerSupport::default(),
         }
     }
 
@@ -42,6 +45,17 @@ impl ProviderCapabilities {
     #[must_use]
     pub fn with_read(self, read: ProviderSupport) -> Self {
         Self { read, ..self }
+    }
+
+    /// The same, saying which kinds of marker the provider can apply. Until it is said, none.
+    #[must_use]
+    pub fn with_markers(self, markers: MarkerSupport) -> Self {
+        Self { markers, ..self }
+    }
+
+    /// Which kinds of marker the provider can apply.
+    pub fn markers(&self) -> MarkerSupport {
+        self.markers
     }
 
     /// `Unsupported` for every operation no provider method exists for.

@@ -19,6 +19,7 @@ use crate::mail::{
 };
 use crate::operation::Operation;
 use crate::policy::{Binding, Effect, Policy, PolicyRevision, Rule, RuleId};
+use crate::scope::OwnerScope;
 
 /// One call to decide.
 ///
@@ -260,6 +261,7 @@ pub struct Permit {
     rule: RuleId,
     revision: PolicyRevision,
     provenance: Provenance,
+    scope: Option<OwnerScope>,
     instance: u64,
     generation: u64,
 }
@@ -315,6 +317,7 @@ pub struct PendingApproval {
     caller: Caller,
     claimed: ClaimedMetadata,
     provenance: Provenance,
+    scope: Option<OwnerScope>,
     instance: u64,
     /// The generation this was decided under, and its engine's counter to compare it with.
     generation: u64,
@@ -370,10 +373,11 @@ impl PendingApproval {
         let found = provider.preview(ForOwner {
             request,
             binding: &self.binding,
+            scope: self.scope.as_ref(),
         });
         unchanged()?;
         let message = found.map_err(PreviewError::Failed)?;
-        if message.id() != request.id() {
+        if message.id() != request.id() || !in_scope(self.scope.as_ref(), &message) {
             return Err(PreviewError::Failed(MailError::ProviderFailure));
         }
         Ok(Preview { message })
@@ -484,6 +488,7 @@ pub struct Grant {
     rule: RuleId,
     revision: PolicyRevision,
     provenance: Provenance,
+    scope: Option<OwnerScope>,
     instance: u64,
     generation: u64,
     expires_at: Moment,
@@ -570,6 +575,7 @@ pub struct Dispatch {
     rule: RuleId,
     revision: PolicyRevision,
     provenance: Provenance,
+    scope: Option<OwnerScope>,
     /// The generation this was begun under, and the engine's counter to compare it with.
     generation: u64,
     current: Arc<AtomicU64>,
@@ -597,29 +603,38 @@ impl Dispatch {
             binding: &self.binding,
             rule: &self.rule,
             revision: self.revision,
+            scope: self.scope.as_ref(),
         }
     }
 
     /// Calls the provider: the only path to it, but for a preview.
     ///
     /// A policy changed since the dispatch was begun refuses it without a call. A search
-    /// result longer than the authorized limit, or a read result for another message, is a
-    /// provider failure and none of it is released. A policy changed while the provider ran
-    /// drops whatever it answered with, unless it failed.
+    /// result longer than the authorized limit, a read result for another message, or, under
+    /// an owner scope, an answer holding any item that was not reported as carrying the
+    /// authorized marker, is a provider failure and none of it is released. A policy changed
+    /// while the provider ran drops whatever it answered with, unless it failed.
     pub fn run<P: MailProvider + ?Sized>(self, provider: &P) -> Outcome {
         if let Some(denial) = self.changed() {
             return Outcome::Refused(denial);
         }
         let outcome = match &self.request {
             Request::Search(request) => match provider.search(self.authorized(request)) {
-                Ok(result) if result.messages().len() > usize::from(request.limit().get()) => {
+                Ok(result)
+                    if result.messages().len() > usize::from(request.limit().get())
+                        || !(result.messages().iter())
+                            .all(|message| in_scope(self.scope.as_ref(), message)) =>
+                {
                     Outcome::Failed(MailError::ProviderFailure)
                 }
                 Ok(result) => Outcome::Served(result),
                 Err(error) => Outcome::Failed(error),
             },
             Request::Read(request) => match provider.read(self.authorized(request)) {
-                Ok(result) if result.message().id() != request.id() => {
+                Ok(result)
+                    if result.message().id() != request.id()
+                        || !in_scope(self.scope.as_ref(), result.message()) =>
+                {
                     Outcome::Failed(MailError::ProviderFailure)
                 }
                 Ok(result) => Outcome::Read(result),
@@ -668,6 +683,7 @@ impl fmt::Debug for Dispatch {
 pub struct ForOwner<'call, R> {
     request: &'call R,
     binding: &'call Binding,
+    scope: Option<&'call OwnerScope>,
 }
 
 impl<'call, R> ForOwner<'call, R> {
@@ -679,6 +695,12 @@ impl<'call, R> ForOwner<'call, R> {
     /// The account and mailbox its alias was bound to. A provider looks here and nowhere else.
     pub fn binding(&self) -> &'call Binding {
         self.binding
+    }
+
+    /// The owner scope in the policy the waiting request was decided under. A provider applies
+    /// it as for a read.
+    pub fn scope(&self) -> Option<&'call OwnerScope> {
+        self.scope
     }
 }
 
@@ -763,6 +785,7 @@ pub enum PreviewError {
 ///         binding: given.binding(),
 ///         rule: given.rule(),
 ///         revision: given.revision(),
+///         scope: given.scope(),
 ///     }
 /// }
 /// ```
@@ -887,6 +910,7 @@ pub struct Authorized<'call, R> {
     binding: &'call Binding,
     rule: &'call RuleId,
     revision: PolicyRevision,
+    scope: Option<&'call OwnerScope>,
 }
 
 impl<'call, R> Authorized<'call, R> {
@@ -912,6 +936,13 @@ impl<'call, R> Authorized<'call, R> {
     pub fn revision(&self) -> PolicyRevision {
         self.revision
     }
+
+    /// The owner scope of that policy. A provider given one considers only items that carry
+    /// its marker now, and reports on each item it returns what it saw
+    /// ([`MessageSummary::observed`]). The authorization is the only place it comes from.
+    pub fn scope(&self) -> Option<&'call OwnerScope> {
+        self.scope
+    }
 }
 
 impl<R> fmt::Debug for Authorized<'_, R> {
@@ -921,6 +952,21 @@ impl<R> fmt::Debug for Authorized<'_, R> {
             .field("revision", &self.revision)
             .finish_non_exhaustive()
     }
+}
+
+/// Whether the provider of this call can apply the kind of marker of the scope. With no
+/// scope there is nothing to apply.
+fn applies(host: &HostState, scope: Option<&OwnerScope>) -> bool {
+    scope.is_none_or(|scope| {
+        host.capabilities.markers().support(scope.kind()) == ProviderSupport::Supported
+    })
+}
+
+/// Whether the item may be released under the scope: there is none, or the provider reported
+/// that the item carries exactly the authorized marker. The report is compared and not
+/// verified: a provider that reports what it did not look at passes.
+fn in_scope(scope: Option<&OwnerScope>, message: &MessageSummary) -> bool {
+    scope.is_none_or(|scope| scope.is_reported_by(message.observation()))
 }
 
 impl Engine {
@@ -1031,8 +1077,9 @@ impl Engine {
     ///
     /// The checks are made in this order and the first that fails is the outcome: the caller is
     /// verified; a policy is in force; the operation is known; it is granted at all; the
-    /// arguments are valid; the rules matching them allow or ask; the provider supports it;
-    /// the operating system permits it.
+    /// arguments are valid; the rules matching them allow or ask; the provider supports it
+    /// and can apply the kind of marker of the policy's owner scope, if it has one; the
+    /// operating system permits it.
     pub fn decide(&self, call: Call<'_>) -> Decision {
         let deny = |reason, revision, rule: Option<&RuleId>| {
             Decision::Deny(self.denial(reason, revision, rule.cloned()))
@@ -1069,7 +1116,9 @@ impl Engine {
             Some(rule) => (rule.effect(), rule.id()),
             None => return deny(Reason::NoMatchingRule, Some(revision), None),
         };
-        if call.host.capabilities.support(operation) == ProviderSupport::Unsupported {
+        if call.host.capabilities.support(operation) == ProviderSupport::Unsupported
+            || !applies(call.host, policy.owner_scope())
+        {
             return deny(Reason::Unsupported, Some(revision), Some(rule));
         }
         if call.host.os_permission != OsPermission::Granted {
@@ -1092,6 +1141,7 @@ impl Engine {
                 rule: rule.clone(),
                 revision,
                 provenance,
+                scope: policy.owner_scope().cloned(),
                 instance: self.instance,
                 generation: self.current(),
             })
@@ -1105,6 +1155,7 @@ impl Engine {
                 caller: call.caller.clone(),
                 claimed: call.claimed.clone(),
                 provenance,
+                scope: policy.owner_scope().cloned(),
                 instance: self.instance,
                 generation: self.current(),
                 current: Arc::clone(&self.generation),
@@ -1128,6 +1179,7 @@ impl Engine {
             rule: permit.rule,
             revision: permit.revision,
             provenance: permit.provenance,
+            scope: permit.scope,
             generation: permit.generation,
             current: Arc::clone(&self.generation),
         })
@@ -1164,6 +1216,7 @@ impl Engine {
             rule: pending.rule,
             revision: pending.revision,
             provenance: pending.provenance,
+            scope: pending.scope,
             instance: pending.instance,
             generation: pending.generation,
             expires_at: Moment::from_millis(now.as_millis().saturating_add(Grant::LIFETIME_MS)),
@@ -1173,9 +1226,9 @@ impl Engine {
     /// Consumes a grant for the call that asked, immediately before dispatch. In this order:
     /// this engine issued it and the policy has not changed; it has not expired; the call has
     /// the grant's caller and operation and its arguments validate to the grant's request; the
-    /// provider supports the operation; the operating system permits it. The first failure is
-    /// the denial and no provider is called. The grant is consumed whatever the outcome, and
-    /// what the caller claims is not read.
+    /// provider supports the operation and the kind of marker of the grant's scope; the
+    /// operating system permits it. The first failure is the denial and no provider is called.
+    /// The grant is consumed whatever the outcome, and what the caller claims is not read.
     pub fn redeem(&self, grant: Grant, call: Call<'_>, now: Moment) -> Result<Dispatch, Denial> {
         let refuse =
             |reason| Err(self.denial(reason, Some(grant.revision), Some(grant.rule.clone())));
@@ -1192,7 +1245,9 @@ impl Engine {
         {
             return refuse(Reason::GrantMismatch);
         }
-        if call.host.capabilities.support(grant.operation) == ProviderSupport::Unsupported {
+        if call.host.capabilities.support(grant.operation) == ProviderSupport::Unsupported
+            || !applies(call.host, grant.scope.as_ref())
+        {
             return refuse(Reason::Unsupported);
         }
         if call.host.os_permission != OsPermission::Granted {
@@ -1204,6 +1259,7 @@ impl Engine {
             rule: grant.rule,
             revision: grant.revision,
             provenance: grant.provenance,
+            scope: grant.scope,
             generation: grant.generation,
             current: Arc::clone(&self.generation),
         })

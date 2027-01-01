@@ -14,11 +14,11 @@ use std::fmt::{Debug, Display};
 use sammy_core::{
     Authorized, BindingDraft, Call, Caller, ClaimedMetadata, Decision, DeviceId, Dispatch, Effect,
     Engine, Field, ForOwner, Grant, HostState, InvalidRequest, Limit, Location, MailError,
-    MailProvider, MailboxAlias, MessageBody, MessageId, MessageSummary, Moment, Operation,
-    OsPermission, Outcome, Policy, PolicyDefect, PolicyDraft, PolicyError, Preview, PreviewError,
-    Profile, ProviderCapabilities, ProviderSupport, RawArguments, RawValue, ReadRequest,
-    ReadResult, ReceivedAt, Replacement, Request, RuleDraft, SearchRequest, SearchResult, Sender,
-    SubjectNeedle, VerifiedCaller,
+    MailProvider, MailboxAlias, MarkerKind, MarkerSupport, MessageBody, MessageId, MessageSummary,
+    Moment, Operation, OsPermission, Outcome, OwnerScopeDraft, Policy, PolicyDefect, PolicyDraft,
+    PolicyError, Preview, PreviewError, Profile, ProviderCapabilities, ProviderSupport,
+    RawArguments, RawValue, ReadRequest, ReadResult, ReceivedAt, Replacement, Request, RuleDraft,
+    SearchRequest, SearchResult, Sender, SubjectNeedle, VerifiedCaller,
 };
 
 /// Fits every grammar a text position has.
@@ -128,6 +128,7 @@ fn draft() -> PolicyDraft {
             rule("ask-rule", "ask", "asking".to_owned()),
         ],
         remote_rules: Vec::new(),
+        owner_scope: None,
     }
 }
 
@@ -311,6 +312,7 @@ fn nothing_public_prints_content_or_caller_text() {
     seen.debug("Replacement", &replacement);
 
     reads(&mut seen, &caller, &claimed);
+    scoped(&mut seen, &caller, &claimed);
 
     let listed: BTreeSet<String> = seen.0.iter().map(|name| (*name).to_owned()).collect();
     assert_eq!(
@@ -395,6 +397,60 @@ fn reads(seen: &mut Seen, caller: &Caller, claimed: &ClaimedMetadata) {
         "PreviewError",
         &PreviewError::Failed(MailError::UnknownMessage),
     );
+}
+
+/// Everything that holds an owner scope or an observation, with the marker as the scope's
+/// marker and as what was observed.
+fn scoped(seen: &mut Seen, caller: &Caller, claimed: &ClaimedMetadata) {
+    let mut draft = draft();
+    draft.owner_scope = Some(OwnerScopeDraft {
+        kind: "mark".to_owned(),
+        marker: marker(),
+    });
+    seen.debug("OwnerScopeDraft", draft.owner_scope.as_ref().expect("set"));
+    let policy = Policy::new(draft).expect("a valid policy");
+    seen.debug("Policy", &policy);
+    let scope = policy.owner_scope().expect("a scope");
+    seen.debug("OwnerScope", scope);
+    seen.debug("Marker", scope.marker());
+    seen.debug("MarkerKind", &scope.kind());
+    let observed = summary().observed(MarkerKind::Mark, marker());
+    seen.debug("Observed", observed.observation().expect("stamped"));
+    seen.debug("MessageSummary", &observed);
+    let markers = MarkerSupport::default();
+    seen.debug("MarkerSupport", &markers);
+
+    let mut engine = Engine::new(
+        DeviceId::parse("test-device").expect("an identifier"),
+        policy,
+    );
+    let raw = arguments(MARKER);
+    let host = HostState {
+        os_permission: OsPermission::Granted,
+        capabilities: ProviderCapabilities::new(ProviderSupport::Supported).with_markers(
+            MarkerSupport {
+                container: ProviderSupport::Supported,
+                mark: ProviderSupport::Supported,
+            },
+        ),
+    };
+    let call = || Call {
+        caller,
+        claimed,
+        operation: "mail.search",
+        arguments: &raw,
+        host: &host,
+    };
+    let Decision::Allow(permit) = engine.decide(call()) else {
+        panic!("allowed");
+    };
+    seen.debug("Permit", &permit);
+    let printer = Printer::default();
+    let dispatch = engine.begin(permit).expect("current");
+    seen.debug("Dispatch", &dispatch);
+    seen.debug("Outcome", &dispatch.run(&printer));
+    seen.check("Authorized", &printer.printed.borrow());
+    engine.lock();
 }
 
 /// The name that follows any of the prefixes, on every line of the sources that begins with one.

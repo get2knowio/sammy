@@ -35,6 +35,7 @@ pub mod host;
 pub mod mail;
 pub mod operation;
 pub mod policy;
+pub mod scope;
 
 pub use caller::{Caller, ClaimedMetadata, Profile, VerifiedCaller};
 pub use clock::Moment;
@@ -55,3 +56,4 @@ pub use policy::{
     Binding, BindingDraft, Effect, Location, Policy, PolicyDefect, PolicyDraft, PolicyError,
     PolicyRevision, Rule, RuleDraft, RuleId,
 };
+pub use scope::{Marker, MarkerKind, MarkerSupport, Observed, OwnerScope, OwnerScopeDraft};

@@ -14,9 +14,9 @@ use std::cell::Cell;
 
 use sammy_core::{
     Authorized, BindingDraft, Call, Caller, ClaimedMetadata, DeviceId, Engine, HostState,
-    MailError, MailProvider, MessageId, MessageSummary, OsPermission, Policy, PolicyDraft,
-    ProviderCapabilities, ProviderSupport, RawArguments, RawValue, ReceivedAt, RuleDraft,
-    SearchRequest, SearchResult, Sender, VerifiedCaller,
+    MailError, MailProvider, MessageId, MessageSummary, OsPermission, OwnerScopeDraft, Policy,
+    PolicyDraft, ProviderCapabilities, ProviderSupport, RawArguments, RawValue, ReceivedAt,
+    RuleDraft, SearchRequest, SearchResult, Sender, VerifiedCaller,
 };
 use serde_json::Value;
 
@@ -192,6 +192,23 @@ pub fn policy(revision: u64, bindings: Vec<BindingDraft>, rules: Vec<RuleDraft>)
         bindings,
         rules,
         remote_rules: Vec::new(),
+        owner_scope: None,
+    })
+    .expect("a test policy is valid")
+}
+
+/// The example's rules over this one binding, under an owner scope (spec 015).
+pub fn scoped_policy(bound: BindingDraft, kind: &str, marker: &str) -> Policy {
+    Policy::new(PolicyDraft {
+        revision: 1,
+        profile: "local".to_owned(),
+        bindings: vec![bound],
+        rules: example_rules(),
+        remote_rules: Vec::new(),
+        owner_scope: Some(OwnerScopeDraft {
+            kind: kind.to_owned(),
+            marker: marker.to_owned(),
+        }),
     })
     .expect("a test policy is valid")
 }

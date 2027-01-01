@@ -853,3 +853,215 @@ fn every_invalid_remote_member_is_refused() {
         assert_eq!(load(&document).map(|_| ()), Err(expected), "{label}");
     }
 }
+
+// ---------------------------------------------------------------------------------------------
+// Part 3: the owner scope (spec 015, rows SP01 to SP07 as they run through the loader)
+// ---------------------------------------------------------------------------------------------
+
+macro_rules! scoped {
+    ($name:literal) => {
+        include_str!(concat!("../fixtures/scope/", $name))
+    };
+}
+
+#[test]
+fn sp01_a_document_without_the_member_has_no_owner_scope() {
+    for (label, document) in [
+        ("example", EXAMPLE),
+        (
+            "readiness",
+            include_str!("../fixtures/readiness/policy.json"),
+        ),
+        (
+            "search only",
+            include_str!("../fixtures/readiness/policy-search-only.json"),
+        ),
+        (
+            "send allowed",
+            include_str!("../fixtures/readiness/policy-send-allowed.json"),
+        ),
+        (
+            "work bound",
+            include_str!("../fixtures/readiness/policy-work-bound.json"),
+        ),
+        ("scope fixtures", scoped!("policy-none.json")),
+    ] {
+        let policy = load(document).unwrap_or_else(|error| panic!("{label}: {error:?}"));
+        assert!(policy.owner_scope().is_none(), "{label}");
+    }
+    // The builder of the tests has no scope and equals the file.
+    assert_eq!(load(EXAMPLE).expect("loads"), support::example());
+}
+
+#[test]
+fn sp02_both_kinds_load_as_written() {
+    for (document, kind, marker) in [
+        (scoped!("policy-mark.json"), "mark", "ai-ok"),
+        (scoped!("policy-mark-ask.json"), "mark", "ai-ok"),
+        (scoped!("policy-container.json"), "container", "AI"),
+        (scoped!("policy-mark-next.json"), "mark", "ai-other"),
+        (
+            scoped!("policy-mark-same-revision.json"),
+            "mark",
+            "ai-other",
+        ),
+    ] {
+        let policy = load(document).expect("loads");
+        let scope = policy.owner_scope().expect("a scope");
+        assert_eq!(
+            (scope.kind().code(), scope.marker().as_str()),
+            (kind, marker)
+        );
+    }
+}
+
+#[test]
+fn sp03_every_mistake_in_the_member_is_refused_by_the_file_layer() {
+    use FileDefect::{DuplicateKey, MissingField, UnknownField, WrongType};
+    for (document, defect, path) in [
+        (
+            scoped!("refused/not-an-object.json"),
+            WrongType,
+            "/owner_scope",
+        ),
+        (
+            scoped!("refused/repeated-key.json"),
+            DuplicateKey,
+            "/owner_scope",
+        ),
+        (scoped!("refused/repeated-member.json"), DuplicateKey, ""),
+        (
+            scoped!("refused/extra-member.json"),
+            UnknownField,
+            "/owner_scope",
+        ),
+        (
+            scoped!("refused/missing-kind.json"),
+            MissingField,
+            "/owner_scope/kind",
+        ),
+        (
+            scoped!("refused/missing-marker.json"),
+            MissingField,
+            "/owner_scope/marker",
+        ),
+        (
+            scoped!("refused/kind-not-text.json"),
+            WrongType,
+            "/owner_scope/kind",
+        ),
+        (
+            scoped!("refused/marker-not-text.json"),
+            WrongType,
+            "/owner_scope/marker",
+        ),
+    ] {
+        assert_eq!(load(document), Err(file(defect, path)), "{path}");
+    }
+}
+
+#[test]
+fn sp04_sp05_sp07_the_policy_layer_refuses_through_the_loader() {
+    for (document, defect, at) in [
+        (
+            scoped!("refused/unknown-kind.json"),
+            PolicyDefect::BadOwnerScopeKind,
+            Location::OwnerScope,
+        ),
+        (
+            scoped!("refused/bad-marker.json"),
+            PolicyDefect::BadOwnerScopeMarker,
+            Location::OwnerScope,
+        ),
+        (
+            scoped!("refused/binding-outside-container.json"),
+            PolicyDefect::BindingOutsideOwnerScope,
+            Location::Binding(1),
+        ),
+    ] {
+        assert_eq!(load(document), Err(policy_error(defect, at)), "{defect}");
+    }
+}
+
+/// The member written in place of the one of `policy-mark.json`.
+fn with_member(member: &str) -> String {
+    let scoped: serde_json::Value =
+        serde_json::from_str(scoped!("policy-mark.json")).expect("JSON");
+    let mut plain = scoped.as_object().expect("an object").clone();
+    plain.remove("owner_scope").expect("there was a scope");
+    let plain = serde_json::Value::Object(plain).to_string();
+    plain.replacen('{', &format!("{{{member},"), 1)
+}
+
+/// SP05 through the loader: nothing is trimmed, folded or normalized on the way to the core.
+#[test]
+fn sp05_the_loader_keeps_the_marker_as_written() {
+    for (written, marker) in [
+        (r"  AI ok  ", "  AI ok  "),
+        (r"Ai-OK", "Ai-OK"),
+        (r"e\u0301", "e\u{301}"),
+        (r"\u00e9", "\u{e9}"),
+    ] {
+        let member = format!(r#""owner_scope": {{"kind": "mark", "marker": "{written}"}}"#);
+        let policy = load(&with_member(&member)).expect("loads");
+        let scope = policy.owner_scope().expect("a scope");
+        assert_eq!(scope.marker().as_str(), marker);
+    }
+}
+
+/// What a hurried owner might write. None of it loads as a policy without a scope, and none as
+/// one with another scope.
+#[test]
+fn sp03_sp04_nothing_that_looks_like_a_scope_is_passed_over() {
+    use FileDefect::{DuplicateKey, UnknownField, WrongType};
+    let core = |defect| Err(policy_error(defect, Location::OwnerScope));
+    let good = r#"{"kind": "mark", "marker": "ai-ok"}"#;
+    for (member, expected) in [
+        (
+            r#""owner_scope": null"#.to_owned(),
+            Err(file(WrongType, "/owner_scope")),
+        ),
+        (
+            r#""owner_scope": "ai-ok""#.to_owned(),
+            Err(file(WrongType, "/owner_scope")),
+        ),
+        (
+            format!(r#""owner_scope": [{good}]"#),
+            Err(file(WrongType, "/owner_scope")),
+        ),
+        (
+            format!(r#""Owner_Scope": {good}"#),
+            Err(file(UnknownField, "")),
+        ),
+        (
+            format!(r#""owner_scope ": {good}"#),
+            Err(file(UnknownField, "")),
+        ),
+        (
+            format!(r#""owner_scope": {good}, "owner\u005fscope": {good}"#),
+            Err(file(DuplicateKey, "")),
+        ),
+        (
+            r#""owner_scope": {"kind": "Mark", "marker": "ai-ok"}"#.to_owned(),
+            core(PolicyDefect::BadOwnerScopeKind),
+        ),
+        (
+            r#""owner_scope": {"kind": " mark", "marker": "ai-ok"}"#.to_owned(),
+            core(PolicyDefect::BadOwnerScopeKind),
+        ),
+        (
+            r#""owner_scope": {"kind": "mark", "marker": ""}"#.to_owned(),
+            core(PolicyDefect::BadOwnerScopeMarker),
+        ),
+        (
+            r#""owner_scope": {"kind": "mark", "marker": "ai\u0000ok"}"#.to_owned(),
+            core(PolicyDefect::BadOwnerScopeMarker),
+        ),
+    ] {
+        assert_eq!(
+            load(&with_member(&member)).map(|_| ()),
+            expected,
+            "{member}"
+        );
+    }
+}

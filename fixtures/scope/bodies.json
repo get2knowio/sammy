@@ -1,0 +1,77 @@
+{
+  "schema": 1,
+  "bodies": [
+    {
+      "id": "in-01",
+      "body": "This message body is synthetic and was invented for Sammy's tests.\nInvoice number 1 is for paper that does not exist."
+    },
+    {
+      "id": "in-02",
+      "body": "This message body is synthetic and was invented for Sammy's tests.\nInvoice number 2 is for paper that does not exist."
+    },
+    {
+      "id": "in-03",
+      "body": "This message body is synthetic and was invented for Sammy's tests.\nInvoice number 3 is for paper that does not exist."
+    },
+    {
+      "id": "in-04",
+      "body": "This message body is synthetic and was invented for Sammy's tests.\nInvoice number 4 is for paper that does not exist."
+    },
+    {
+      "id": "in-05",
+      "body": "This message body is synthetic and was invented for Sammy's tests.\nInvoice number 5 is for paper that does not exist."
+    },
+    {
+      "id": "in-06",
+      "body": "This message body is synthetic and was invented for Sammy's tests.\nInvoice number 6 is for paper that does not exist."
+    },
+    {
+      "id": "in-07",
+      "body": "This message body is synthetic and was invented for Sammy's tests.\nInvoice number 7 is for paper that does not exist."
+    },
+    {
+      "id": "both-01",
+      "body": "This message body is synthetic and was invented for Sammy's tests.\nOne bottle of invented ink."
+    },
+    {
+      "id": "out-01",
+      "body": "This message body is synthetic and was invented for Sammy's tests.\nQX4-body-4 is nobody's business."
+    },
+    {
+      "id": "hid-01",
+      "body": "This message body is synthetic and was invented for Sammy's tests.\nQX4-body-1 is nobody's business."
+    },
+    {
+      "id": "hid-02",
+      "body": "This message body is synthetic and was invented for Sammy's tests.\nQX4-body-2 is nobody's business."
+    },
+    {
+      "id": "hid-03",
+      "body": "This message body is synthetic and was invented for Sammy's tests.\nQX4-body-3 is nobody's business."
+    },
+    {
+      "id": "w-in-01",
+      "body": "This message body is synthetic and was invented for Sammy's tests.\nThe invented office asks for nothing."
+    },
+    {
+      "id": "w-hid-01",
+      "body": "This message body is synthetic and was invented for Sammy's tests.\nQX4-body-5 is nobody's business."
+    },
+    {
+      "id": "w-hid-02",
+      "body": "This message body is synthetic and was invented for Sammy's tests.\nQX4-body-6 is nobody's business."
+    },
+    {
+      "id": "ai-01",
+      "body": "This message body is synthetic and was invented for Sammy's tests.\nShelf paper 1, invented."
+    },
+    {
+      "id": "ai-02",
+      "body": "This message body is synthetic and was invented for Sammy's tests.\nShelf paper 2, invented."
+    },
+    {
+      "id": "ai-03",
+      "body": "This message body is synthetic and was invented for Sammy's tests.\nShelf paper 3, invented."
+    }
+  ]
+}

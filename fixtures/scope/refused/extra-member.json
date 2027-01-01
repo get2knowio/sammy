@@ -1,0 +1,39 @@
+{
+  "schema": 1,
+  "revision": 1,
+  "profile": "local",
+  "owner_scope": {"kind": "mark", "marker": "ai-ok", "except": "read"},
+  "mailboxes": [
+    {
+      "alias": "personal-inbox",
+      "account": "personal",
+      "mailbox": "Inbox"
+    },
+    {
+      "alias": "work-inbox",
+      "account": "work",
+      "mailbox": "Inbox"
+    }
+  ],
+  "rules": [
+    {
+      "id": "search",
+      "operation": "mail.search",
+      "effect": "allow",
+      "mailboxes": [
+        "personal-inbox",
+        "work-inbox"
+      ]
+    },
+    {
+      "id": "read",
+      "operation": "mail.read",
+      "effect": "allow"
+    },
+    {
+      "id": "never-send",
+      "operation": "mail.send",
+      "effect": "deny"
+    }
+  ]
+}

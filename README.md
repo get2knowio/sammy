@@ -203,6 +203,22 @@ Today the owner reviews requests and revokes access with `sammy owner` in a
 terminal. A menu bar or system tray app could do the same later, and show recent
 decisions.
 
+**Owner scope (optional).** A policy may name a *marker*: a mailbox the owner keeps for the
+purpose, or a mark the owner puts on messages. With an owner scope in force, an agent sees only
+messages that carry the marker at the moment Sammy fetches them. Everything else is absent: a
+search does not return it, and a read of its identifier is answered like an identifier that
+names nothing. Sammy never sets or clears a marker; the owner does that in the mail
+application. Without an owner scope, Sammy behaves as before.
+
+The scope does not make marked mail safe to act on, and anything that can file mail into the
+marker puts it in scope. [SECURITY.md](SECURITY.md#what-it-does-not-protect-against) has its
+limits.
+
+Built and tested with the synthetic store only
+([record](docs/verification/owner-scope.md)). With Apple Mail and classic Outlook, every search
+under a policy that has an owner scope is refused as `unsupported`. The owner console does not
+yet show the scope.
+
 ## Two ways to reach the same tools
 
 Sammy runs independently of the model, agent framework and cloud provider. The

@@ -74,6 +74,11 @@ Sammy's MCP tools.
 - Sammy exposes no shell, generic script, send, delete or attachment tool.
 - The audit log records decisions without message contents or search text. If
   a record cannot be written, calls are denied.
+- With an owner scope in the policy, an agent sees only items that carry the owner's marker
+  when they are fetched. The mail source applies the limit before it matches, sorts or cuts a
+  result, and Sammy's core refuses to release an answer in which any item was not reported as
+  carrying the marker. A scope Sammy cannot apply serves nothing: today only the synthetic store
+  applies one, and every search of Apple Mail or classic Outlook under a scope is refused.
 
 ### What it does not protect against
 
@@ -95,6 +100,19 @@ Sammy's MCP tools.
   tamper-evident.
 - **What a result reveals once returned.** A returned header or approved body
   cannot be recalled.
+- **The owner scope limits what an agent can see. It does not make that mail safe:** a marked
+  message can still contain text written to mislead an agent.
+- **Anything that can file mail into the marker puts it in scope:** the owner's own mail rules,
+  the mail service's filters, and any other program or device signed in to the account.
+- **A mail source that reports wrongly.** Sammy's core checks what the mail source reported
+  about each item. It cannot check that the report is true.
+- **How long a search takes.** With a mark as the marker, a search reads the whole mailbox, so
+  its duration, and a refusal of a mailbox that is too large, reflect how much mail the mailbox
+  holds, marked or not.
+- **Which scope was in force, from the audit log alone.** The log records the policy's revision
+  number and nothing about the scope. To know later which scope a revision had, keep each
+  revision of the policy file. Within one run Sammy refuses a changed policy that keeps its
+  revision number; across a restart nothing checks it.
 
 Apple Mail support is built but has not been verified against Apple Mail
 (see [docs/verification/macos.md](docs/verification/macos.md)); the claims

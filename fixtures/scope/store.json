@@ -1,0 +1,313 @@
+{
+  "schema": 1,
+  "accounts": [
+    {
+      "key": "personal",
+      "address": "owner@personal.example",
+      "mailboxes": [
+        "Inbox",
+        "AI"
+      ]
+    },
+    {
+      "key": "work",
+      "address": "owner@work.example",
+      "mailboxes": [
+        "Inbox"
+      ]
+    }
+  ],
+  "aliases": [
+    {
+      "alias": "personal-inbox",
+      "account": "personal",
+      "mailbox": "Inbox"
+    },
+    {
+      "alias": "work-inbox",
+      "account": "work",
+      "mailbox": "Inbox"
+    },
+    {
+      "alias": "personal-ai",
+      "account": "personal",
+      "mailbox": "AI"
+    }
+  ],
+  "messages": [
+    {
+      "id": "in-01",
+      "account": "personal",
+      "mailbox": "Inbox",
+      "sender": {
+        "name": "Invented Books",
+        "address": "orders@books.example"
+      },
+      "subject": "Invoice 01 for invented paper",
+      "received_at": "2026-11-01T09:00:00Z",
+      "unread": false,
+      "role": "message",
+      "marks": [
+        "ai-ok"
+      ]
+    },
+    {
+      "id": "in-02",
+      "account": "personal",
+      "mailbox": "Inbox",
+      "sender": {
+        "name": "Invented Books",
+        "address": "orders@books.example"
+      },
+      "subject": "Invoice 02 for invented paper",
+      "received_at": "2026-11-02T09:00:00Z",
+      "unread": false,
+      "role": "message",
+      "marks": [
+        "ai-ok"
+      ]
+    },
+    {
+      "id": "in-03",
+      "account": "personal",
+      "mailbox": "Inbox",
+      "sender": {
+        "name": "Invented Books",
+        "address": "orders@books.example"
+      },
+      "subject": "Invoice 03 for invented paper",
+      "received_at": "2026-11-03T09:00:00Z",
+      "unread": false,
+      "role": "message",
+      "marks": [
+        "ai-ok"
+      ]
+    },
+    {
+      "id": "in-04",
+      "account": "personal",
+      "mailbox": "Inbox",
+      "sender": {
+        "name": "Invented Books",
+        "address": "orders@books.example"
+      },
+      "subject": "Invoice 04 for invented paper",
+      "received_at": "2026-11-04T09:00:00Z",
+      "unread": false,
+      "role": "message",
+      "marks": [
+        "ai-ok"
+      ]
+    },
+    {
+      "id": "in-05",
+      "account": "personal",
+      "mailbox": "Inbox",
+      "sender": {
+        "name": "Invented Books",
+        "address": "orders@books.example"
+      },
+      "subject": "Invoice 05 for invented paper",
+      "received_at": "2026-11-05T09:00:00Z",
+      "unread": false,
+      "role": "message",
+      "marks": [
+        "ai-ok"
+      ]
+    },
+    {
+      "id": "in-06",
+      "account": "personal",
+      "mailbox": "Inbox",
+      "sender": {
+        "name": "Invented Books",
+        "address": "orders@books.example"
+      },
+      "subject": "Invoice 06 for invented paper",
+      "received_at": "2026-11-06T09:00:00Z",
+      "unread": false,
+      "role": "message",
+      "marks": [
+        "ai-ok"
+      ]
+    },
+    {
+      "id": "in-07",
+      "account": "personal",
+      "mailbox": "Inbox",
+      "sender": {
+        "name": "Invented Books",
+        "address": "orders@books.example"
+      },
+      "subject": "Invoice 07 for invented paper",
+      "received_at": "2026-11-07T09:00:00Z",
+      "unread": false,
+      "role": "message",
+      "marks": [
+        "ai-ok"
+      ]
+    },
+    {
+      "id": "both-01",
+      "account": "personal",
+      "mailbox": "Inbox",
+      "sender": {
+        "name": "Invented Ink",
+        "address": "orders@ink.example"
+      },
+      "subject": "Receipt for invented ink",
+      "received_at": "2026-11-08T09:00:00Z",
+      "unread": false,
+      "role": "message",
+      "marks": [
+        "ai-other",
+        "ai-ok"
+      ]
+    },
+    {
+      "id": "out-01",
+      "account": "personal",
+      "mailbox": "Inbox",
+      "sender": {
+        "name": "Hidden QX4-name-4",
+        "address": "QX4-address-4@hidden.example"
+      },
+      "subject": "Receipt QX4-subject-4",
+      "received_at": "2026-11-09T09:00:00Z",
+      "unread": false,
+      "role": "message",
+      "marks": [
+        "ai-other"
+      ]
+    },
+    {
+      "id": "hid-01",
+      "account": "personal",
+      "mailbox": "Inbox",
+      "sender": {
+        "name": "Hidden QX4-name-1",
+        "address": "QX4-address-1@hidden.example"
+      },
+      "subject": "Invoice overdue QX4-subject-1",
+      "received_at": "2026-11-20T09:00:00Z",
+      "unread": false,
+      "role": "message"
+    },
+    {
+      "id": "hid-02",
+      "account": "personal",
+      "mailbox": "Inbox",
+      "sender": {
+        "name": "Hidden QX4-name-2",
+        "address": "QX4-address-2@hidden.example"
+      },
+      "subject": "Invoice overdue QX4-subject-2",
+      "received_at": "2026-11-21T09:00:00Z",
+      "unread": false,
+      "role": "message",
+      "marks": []
+    },
+    {
+      "id": "hid-03",
+      "account": "personal",
+      "mailbox": "Inbox",
+      "sender": {
+        "name": "Hidden QX4-name-3",
+        "address": "QX4-address-3@hidden.example"
+      },
+      "subject": "Invoice overdue QX4-subject-3",
+      "received_at": "2026-11-22T09:00:00Z",
+      "unread": false,
+      "role": "message",
+      "marks": [
+        "AI-OK",
+        "ai-ok-later",
+        "ai"
+      ]
+    },
+    {
+      "id": "w-in-01",
+      "account": "work",
+      "mailbox": "Inbox",
+      "sender": {
+        "name": "Invented Office",
+        "address": "office@work.example"
+      },
+      "subject": "Invoice from the invented office",
+      "received_at": "2026-11-10T09:00:00Z",
+      "unread": false,
+      "role": "message",
+      "marks": [
+        "ai-ok"
+      ]
+    },
+    {
+      "id": "w-hid-01",
+      "account": "work",
+      "mailbox": "Inbox",
+      "sender": {
+        "name": "Hidden QX4-name-5",
+        "address": "QX4-address-5@hidden.example"
+      },
+      "subject": "Invoice overdue QX4-subject-5",
+      "received_at": "2026-11-23T09:00:00Z",
+      "unread": false,
+      "role": "message"
+    },
+    {
+      "id": "w-hid-02",
+      "account": "work",
+      "mailbox": "Inbox",
+      "sender": {
+        "name": "Hidden QX4-name-6",
+        "address": "QX4-address-6@hidden.example"
+      },
+      "subject": "Lunch QX4-subject-6",
+      "received_at": "2026-11-24T09:00:00Z",
+      "unread": false,
+      "role": "message",
+      "marks": [
+        "ai-other"
+      ]
+    },
+    {
+      "id": "ai-01",
+      "account": "personal",
+      "mailbox": "AI",
+      "sender": {
+        "name": "Invented Shelf",
+        "address": "shelf@shelf.example"
+      },
+      "subject": "Invoice for the shelf 1",
+      "received_at": "2026-11-11T09:00:00Z",
+      "unread": false,
+      "role": "message"
+    },
+    {
+      "id": "ai-02",
+      "account": "personal",
+      "mailbox": "AI",
+      "sender": {
+        "name": "Invented Shelf",
+        "address": "shelf@shelf.example"
+      },
+      "subject": "Invoice for the shelf 2",
+      "received_at": "2026-11-12T09:00:00Z",
+      "unread": false,
+      "role": "message"
+    },
+    {
+      "id": "ai-03",
+      "account": "personal",
+      "mailbox": "AI",
+      "sender": {
+        "name": "Invented Shelf",
+        "address": "shelf@shelf.example"
+      },
+      "subject": "Minutes of the shelf meeting",
+      "received_at": "2026-11-13T09:00:00Z",
+      "unread": false,
+      "role": "message"
+    }
+  ]
+}

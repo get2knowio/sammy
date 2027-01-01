@@ -157,6 +157,13 @@ Twenty-three cases. `unsupported`, `permission_required`, `unavailable` and `pro
 cannot arise from a fixture store and have no recorded case; they are defined by the contract and
 are for the adapters to demonstrate (SP-007, SP-008).
 
+## Marks and the owner scope
+
+**Changed by spec 015**: a message of a store document may carry an optional `marks` member (a
+list of at most 16 texts). The fixtures of this contract, under `fixtures/mail/`, have none and
+are unchanged. The member and the fixtures that use it, `fixtures/scope/`, are defined in
+[`specs/015-owner-scope-filter/contracts/synthetic-store.md`](../../015-owner-scope-filter/contracts/synthetic-store.md).
+
 ## Stability
 
 - A label, once committed, is never reused for a different message and never renumbered.

@@ -54,6 +54,7 @@ fn draft(rules: Vec<RuleDraft>, remote_rules: Vec<RuleDraft>) -> PolicyDraft {
         }],
         rules,
         remote_rules,
+        owner_scope: None,
     }
 }
 

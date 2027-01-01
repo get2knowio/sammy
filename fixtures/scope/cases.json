@@ -1,0 +1,168 @@
+{
+  "schema": 1,
+  "out_of_scope_ids": [
+    "out-01",
+    "hid-01",
+    "hid-02",
+    "hid-03",
+    "w-hid-01",
+    "w-hid-02"
+  ],
+  "cases": [
+    {
+      "label": "five-newest-marked",
+      "policy": "policy-mark.json",
+      "request": {
+        "mailbox": "personal-inbox",
+        "subject_contains": "invoice",
+        "limit": 5
+      },
+      "expect": {
+        "ids": [
+          "in-07",
+          "in-06",
+          "in-05",
+          "in-04",
+          "in-03"
+        ]
+      }
+    },
+    {
+      "label": "newest-marked",
+      "policy": "policy-mark.json",
+      "request": {
+        "mailbox": "personal-inbox",
+        "subject_contains": "invoice",
+        "limit": 1
+      },
+      "expect": {
+        "ids": [
+          "in-07"
+        ]
+      }
+    },
+    {
+      "label": "marked-with-two-marks",
+      "policy": "policy-mark.json",
+      "request": {
+        "mailbox": "personal-inbox",
+        "subject_contains": "receipt",
+        "limit": 5
+      },
+      "expect": {
+        "ids": [
+          "both-01"
+        ]
+      }
+    },
+    {
+      "label": "matching-only-hidden",
+      "policy": "policy-mark.json",
+      "request": {
+        "mailbox": "personal-inbox",
+        "subject_contains": "overdue",
+        "limit": 5
+      },
+      "expect": {
+        "ids": []
+      }
+    },
+    {
+      "label": "matching-nothing",
+      "policy": "policy-mark.json",
+      "request": {
+        "mailbox": "personal-inbox",
+        "subject_contains": "no-such-subject",
+        "limit": 5
+      },
+      "expect": {
+        "ids": []
+      }
+    },
+    {
+      "label": "every-marked",
+      "policy": "policy-mark.json",
+      "request": {
+        "mailbox": "personal-inbox",
+        "subject_contains": "invented",
+        "limit": 5
+      },
+      "expect": {
+        "ids": [
+          "both-01",
+          "in-07",
+          "in-06",
+          "in-05",
+          "in-04"
+        ]
+      }
+    },
+    {
+      "label": "work-marked",
+      "policy": "policy-mark.json",
+      "request": {
+        "mailbox": "work-inbox",
+        "subject_contains": "invoice",
+        "limit": 5
+      },
+      "expect": {
+        "ids": [
+          "w-in-01"
+        ]
+      }
+    },
+    {
+      "label": "work-matching-only-hidden",
+      "policy": "policy-mark.json",
+      "request": {
+        "mailbox": "work-inbox",
+        "subject_contains": "lunch",
+        "limit": 5
+      },
+      "expect": {
+        "ids": []
+      }
+    },
+    {
+      "label": "container-invoices",
+      "policy": "policy-container.json",
+      "request": {
+        "mailbox": "personal-ai",
+        "subject_contains": "invoice",
+        "limit": 5
+      },
+      "expect": {
+        "ids": [
+          "ai-02",
+          "ai-01"
+        ]
+      }
+    },
+    {
+      "label": "container-minutes",
+      "policy": "policy-container.json",
+      "request": {
+        "mailbox": "personal-ai",
+        "subject_contains": "minutes",
+        "limit": 5
+      },
+      "expect": {
+        "ids": [
+          "ai-03"
+        ]
+      }
+    },
+    {
+      "label": "container-nothing-of-the-inbox",
+      "policy": "policy-container.json",
+      "request": {
+        "mailbox": "personal-ai",
+        "subject_contains": "overdue",
+        "limit": 5
+      },
+      "expect": {
+        "ids": []
+      }
+    }
+  ]
+}
