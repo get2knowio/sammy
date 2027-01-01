@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.6.0](https://github.com/get2knowio/sammy/compare/v0.5.0...v0.6.0) (2027-01-01)
+
+
+### Features
+
+* **approvals:** close a waiting approval when its caller is gone; time limit inside the Apple Mail script (spec 011) ([#108](https://github.com/get2knowio/sammy/issues/108)) ([2aa2c09](https://github.com/get2knowio/sammy/commit/2aa2c09fd3a169c8e697e1e21d216065cf1b43c3))
+* **core:** add an owner scope that limits every agent request to marked mail ([#131](https://github.com/get2knowio/sammy/issues/131)) ([3de10b0](https://github.com/get2knowio/sammy/commit/3de10b087104cfe51aa31336c3814226285aa739))
+* **http:** add sammy-http, the HTTP access point for agents on the owner's machines (spec 012, part 2) ([#128](https://github.com/get2knowio/sammy/issues/128)) ([ffde8ab](https://github.com/get2knowio/sammy/commit/ffde8ab0eb36e6e09b6a3e8d604f55bb39690dc9))
+* **http:** add the remote rule set, client tokens and the remote endpoint (spec 012, part 1) ([#123](https://github.com/get2knowio/sammy/issues/123)) ([09b52c7](https://github.com/get2knowio/sammy/commit/09b52c75603e9bd04297bef31c8b3761468c68ad))
+* **http:** let a client token expire, and show when each was last used ([#129](https://github.com/get2knowio/sammy/issues/129)) ([b48ce70](https://github.com/get2knowio/sammy/commit/b48ce7093839ada88bee57f6d0365b84883ed35a))
+
 ## [0.5.0](https://github.com/get2knowio/sammy/compare/v0.4.0...v0.5.0) (2026-12-27)
 
 
