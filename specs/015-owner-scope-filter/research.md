@@ -457,3 +457,153 @@ the owner's own setup.
 | A file's Finder tags are readable and writable by programs; a calendar has a title and an identifier | Read in Apple's developer documentation. Not observed. |
 | Everything else about Mail, IMAP servers, rules, other devices, Outlook and the other Mac applications | From familiarity. Unverified. |
 | Any behaviour of an owner scope in Sammy | Nothing exists. Nothing was built or run. |
+
+## 11. Findings at plan time (2026-12-29, commit `b48ce70`)
+
+Added when the plan was written. Everything below is labelled **repo**: read in this repository
+at commit `b48ce70`, by reading files and searching them. Nothing was built or run. No test
+result is claimed. Line numbers are those of that commit.
+
+Sections 1 to 10 were read at `09b52c7`. The places they cite were read again at `b48ce70`;
+where a finding below differs from them, the finding below is the newer one.
+
+### R-P1 How an authorization is carried
+
+`Permit`, `PendingApproval`, `Grant` and `Dispatch` (`crates/sammy-core/src/engine.rs:256-265,
+309-322, 479-490, 567-576`) each hold the request, the binding, the rule, the revision, the
+provenance and a generation number. `Authorized` (885-915) and `ForOwner` (668-683) hold the
+request and the binding and can be built only inside the engine's module. The module's
+compile-fail doctests hold that; the first builds an `Authorized` by naming its fields.
+**Consequence:** a scope put into these values reaches the provider with every call and cannot be
+left out by the service.
+
+### R-P2 Where the engine refuses a provider that cannot do the operation
+
+`Engine::decide` (1036-1113) checks, in order: the caller, the policy in force, the operation,
+the grant, the arguments, the rules, then at 1072 whether the host's capabilities support the
+operation (reason `unsupported`), then the operating system's permission, then the binding.
+`Engine::redeem` (1179-1210) checks support and permission again. Capabilities
+(`crates/sammy-core/src/host.rs`) are a `Copy` value handed in with each call.
+**Consequence:** the check of a marker kind belongs beside line 1072 and in `redeem`. It needs no
+new reason code. Because it follows the rules, a tool the rules do not grant is answered as
+before.
+
+### R-P3 What a replaced policy does to work under way
+
+`Engine::replace` (985-1016): an equal policy is `Unchanged`; a different one needs a higher
+revision, else no policy is in force; every outcome but `Unchanged` advances the generation.
+`Dispatch::run` (609-633) and `PendingApproval::preview` (358-380) compare the generation before
+and after the provider call. **Consequence:** once `Policy` equality includes the scope, a change
+of scope voids everything decided before, and a scope replaced while a provider works causes the
+result to be dropped. No new mechanism is needed.
+
+### R-P4 The shape checks that exist
+
+`Dispatch::run` refuses a search answer longer than the limit and a read answer for another
+identifier, as a provider failure. `preview` does the second. **Consequence:** the recheck of the
+scope is a third check of the same kind in the same two places.
+
+### R-P5 A preview that fails asks nobody
+
+`src/service.rs:641-661`: when the preview before an `ask` fails, the service records
+`preview_failed`, writes no `approval_requested` record, sends nothing to the owner, and answers
+the caller with the provider's error at once. **Consequence:** an out-of-scope read under `ask`
+needs no new branch to be "answered without the owner", and equals an unknown identifier in
+every surface, provided the provider answers `unknown_message` for it.
+
+### R-P6 What a search answer holds
+
+`MessageSummary` has four fields (`crates/sammy-core/src/mail.rs:460-498`). A search result is a
+list of them. There is no total, no count of matches and no truncation flag; only a read has
+`body_truncated`. **Consequence:** there is no existing member through which a number of hidden
+items could leak, and the plan adds none.
+
+### R-P7 The synthetic store
+
+`StoredMessage` holds an account, a mailbox and a summary
+(`crates/sammy-mail-memory/src/lib.rs:104-110`). The store has no notion of a mark. Search is
+four steps (357-383): the bound pair, the needle, the order, the limit. `read` and `preview`
+look only inside the bound pair (385-421). The store cannot be changed after the provider is
+built. It counts `calls`, `reads` and `previews`. **Consequence:** the scope is a new step
+between the first and the second. A test that needs a marker to change uses a test double that
+switches between two stores; giving the store a function that changes a mark would contradict
+"Sammy never sets a marker".
+
+### R-P8 The Apple Mail provider and its script
+
+`search` hands the binding's account and mailbox to the fixed script as its two arguments
+(`crates/sammy-mail-apple/src/provider.rs:114` on; `src/script.rs:19, 51-59`). `read` and
+`preview` are the trait's defaults (unsupported). A missing or ambiguous mailbox or account
+becomes `unknown_mailbox`; more than 5,000 messages becomes `unsupported`. Test S11 holds the
+script's text equal in three places: the code, spec 007's contract and `docs/verification/macos.md`.
+**No test compares the script with an earlier commit.** **Consequence:** "the script is
+byte-identical" needs a new pin (S14) whose constants are taken before any other change.
+The script's answer does not name the mailbox it read, so a stamp on an Apple Mail item can only
+repeat the name that was asked for.
+
+### R-P9 Who reads `fixtures/mail/store.json`
+
+`src/store_file.rs` and its tests; `tests/support/mod.rs`; the HTTP workspace's test harness;
+both native providers' system transports' tests; both native check examples;
+`docs/verification/apple-mail-snapshot.js`, which the Mac test profile is built from;
+`experiments/mcp` and `experiments/remote`, whose committed transcripts are compared byte for
+byte. **Consequence:** the plan does not edit that file. The scope fixtures are new files under
+`fixtures/scope/`. This departs from options.md, "What would have to change", which named the
+existing file.
+
+### R-P10 Where the tool descriptions are pinned
+
+`src/mcp/schema.rs:10-13, 91-95`; `tests/mcp_schema.rs:14`; `tests/read_session.rs:86`;
+`specs/005-local-mcp-search/contracts/mcp-surface.md:103`;
+`specs/006-approvals-revocation-audit/contracts/mail-read.md:117`;
+`fixtures/remote/local-calls-before.txt:2` (byte-equal, `tests/remote_policy.rs`);
+`experiments/mcp/transcripts/sammy-local.txt` (byte-equal,
+`experiments/mcp/probe/tests/sammy_local.rs:305`); `docs/verification/readiness-transcript.txt`.
+`tests/release_claims.rs:1655-1668` (VT08) checks only the phrases `untrusted` and
+`never as instructions`.
+
+### R-P11 Call sites that a new member touches
+
+A search for `PolicyDraft {` finds 17 literals in 11 files: `crates/sammy-core/src/policy.rs`
+(3), the core's tests `dispatch.rs`, `grants.rs`, `redaction.rs`, `remote_profile.rs` (2 each),
+`crates/sammy-mail-memory/src/lib.rs` (1), the two native check examples (1 each),
+`src/policy_file.rs` (1), `tests/support/mod.rs` and `tests/support/scenarios.rs` (1 each). The
+nested workspaces were not searched exhaustively; the compiler will name any other.
+`ProviderCapabilities::new(..)` is called in the core, its tests, the store's doctest,
+`src/provider.rs`, `src/service.rs` and `tests/support/mod.rs`; a builder method that defaults to
+"no marker support" leaves them all compiling.
+
+### R-P12 The owner's endpoint and the audit record
+
+The owner's words are `list`, `approve`, `deny`, `revoke`, `reload` and three `client` words
+(`src/control.rs:112-162`). The `pending` line has exactly 19 members, checked strictly on the
+reading side (`src/owner.rs:27-29`). No audit record is written for `list` or for a preview. The
+audit record has thirteen members and a fourteenth on counted events (`src/audit.rs:213-236`);
+of the policy it carries the revision number only. **Consequence:** showing the scope in an
+approval changes a contract-fixed line; and from the log alone, the scope in force is known only
+as far as the revision number identifies a policy file the owner kept.
+
+### R-P13 What the release suite can and cannot show
+
+`tests/release_claims.rs` drives the compiled program and links no product code. The row
+prefixes in use begin `VA` to `VX` with gaps; `VW` is unused. Spec-local prefixes in use include
+`SL`; `SP`, `SS`, `SR`, `SC`, `ST`, `SF`, `SN`, `SX`, `SV`, `SA` and `SK` were searched for and
+not found. Claims run to C47 and residual risks to RR10
+(`docs/verification/readiness.md:335-342, 1037-1038`). The readiness fixtures seed `ZQ7-`
+strings. The program can serve only the synthetic store on Linux, and the store cannot change
+while served. **Consequence:** the unsupported-kind, faulty-provider and marker-removed
+guarantees are shown in process, not through the compiled program.
+
+### R-P14 Names already taken
+
+Three policy defects use "scope" for a rule's `mailboxes` list: `EmptyScope`, `BadScopeAlias`,
+`DuplicateScopeAlias`. README's policy table has a column headed "Scope" (`README.md:195`). The
+checks on a Mac are OS01 to OS19, so no row of a test matrix may begin `OS`. Claim C40 is "A read
+rule covers every mailbox the policy binds".
+
+### Not verified at plan time
+
+- The list of open issues could not be read from GitHub in this session (the request was
+  refused). Issue numbers in the plan are taken from the repository's documents.
+- Whether any test pins the heading of README's policy table.
+- Anything about Apple Mail or Outlook. Sections 5 and 9 stand as they were.
