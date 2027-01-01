@@ -173,3 +173,21 @@ were not caught: two remove a check that policy loading makes unreachable (secti
 was a change no fixture could show. Not observed here: macOS, Windows, Linux aarch64, Apple
 Mail, Outlook, a real agent, and the `sammy-http` program with a scope (the endpoint it
 forwards to was tested).
+
+## 12. Per platform, from CI on pull request 131
+
+On `c60d807`, every job on its first attempt:
+
+| Leg | The four workspaces summed |
+| --- | --- |
+| Linux x86_64 | 1122 passed, 0 failed, 3 ignored |
+| Linux aarch64 | 1122 passed, 0 failed, 3 ignored |
+| macOS x86_64 | 1120 passed, 0 failed, 1 ignored |
+| macOS aarch64 | 1120 passed, 0 failed, 1 ignored |
+| Windows x86_64 | 778 passed, 0 failed, 1 ignored |
+| Windows aarch64 | 778 passed, 0 failed, 1 ignored |
+
+Both Trace jobs, the supply-chain check, the minimum-Rust checks and lint passed. The logs were
+read for totals only; a passing row is covered by "0 failed" on its leg. On Windows the tests
+that need the Unix socket doors are not built, so the rows that go through the service did not
+run there; the core's rows did. Still not observed: Apple Mail, Outlook, a real agent.
