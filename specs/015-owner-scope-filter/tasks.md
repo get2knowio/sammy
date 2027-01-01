@@ -56,10 +56,10 @@ PR 2.
 
 **Purpose**: fix the starting point before anything changes.
 
-- [ ] T001 Branch from `main`. Run every gate of plan.md "Gates" on the untouched tree and note the results (commit, date, platform) for `docs/verification/owner-scope.md`. If a gate fails before any change, stop and report it
-- [ ] T002 Before any other change, compute the SHA-256 of the Apple Mail script's entry line and of its body, and of the Outlook script, each as the bytes handed to the transport (`crates/sammy-mail-apple/src/script.rs`, `crates/sammy-mail-outlook/src/script.rs`). Write the three values and the commit into a new `docs/verification/owner-scope.md`, section "The Apple Mail script is unchanged" ([contracts/release-verification.md](./contracts/release-verification.md) §4). Every other section of that file reads "not run"
-- [ ] T003 Read each requirement of spec.md against [contracts/scenario-matrix.md](./contracts/scenario-matrix.md) §15, one by one. Correct the table where a requirement has no row or the wrong one. A requirement with no automated row and no stated reason is a gap to fix now
-- [ ] T004 [P] Search the tests for anything that pins the heading "Scope" of README's policy table (`tests/readiness/expect.rs`, `tests/release_claims.rs`). Note the result in `specs/015-owner-scope-filter/contracts/document-corrections.md` §3.1
+- [X] T001 Branch from `main`. Run every gate of plan.md "Gates" on the untouched tree and note the results (commit, date, platform) for `docs/verification/owner-scope.md`. If a gate fails before any change, stop and report it
+- [X] T002 Before any other change, compute the SHA-256 of the Apple Mail script's entry line and of its body, and of the Outlook script, each as the bytes handed to the transport (`crates/sammy-mail-apple/src/script.rs`, `crates/sammy-mail-outlook/src/script.rs`). Write the three values and the commit into a new `docs/verification/owner-scope.md`, section "The Apple Mail script is unchanged" ([contracts/release-verification.md](./contracts/release-verification.md) §4). Every other section of that file reads "not run"
+- [X] T003 Read each requirement of spec.md against [contracts/scenario-matrix.md](./contracts/scenario-matrix.md) §15, one by one. Correct the table where a requirement has no row or the wrong one. A requirement with no automated row and no stated reason is a gap to fix now
+- [X] T004 [P] Search the tests for anything that pins the heading "Scope" of README's policy table (`tests/readiness/expect.rs`, `tests/release_claims.rs`). Note the result in `specs/015-owner-scope-filter/contracts/document-corrections.md` §3.1
 
 ---
 
@@ -73,22 +73,22 @@ scope, so that no commit on the way serves an unfiltered answer under one.
 
 ### Tests first
 
-- [ ] T005 Write `crates/sammy-core/tests/scope.rs` with a small inline provider: rows SP04, SP05, SP06, SP07, SP08, SP09 ([contracts/policy-owner-scope.md](./contracts/policy-owner-scope.md) §6)
-- [ ] T006 In the same file: a provider is handed `scope()` equal to the policy's on `search`, `read` and `preview`, and `None` without one; rows SF01, SF02, SF03, SF07, SF08 (the kind check, in `decide` and in `redeem`)
-- [ ] T007 In the same file: rows SC01 to SC06 (the recheck for search, read and preview) and ST04, ST05, ST06 (a change of scope)
-- [ ] T008 [P] Extend `crates/sammy-core/tests/independence.rs`: `src/scope.rs` names no word of a list (`mail`, `mailbox`, `flag`, `colour`, `color`, `folder`, `apple`, `outlook`, `imap`), and the engine still declares no child module
-- [ ] T009 [P] Extend `crates/sammy-core/tests/redaction.rs`: `OwnerScope`, `Marker`, `Observed` and every value that holds them print no marker text through `Debug`
+- [X] T005 Write `crates/sammy-core/tests/scope.rs` with a small inline provider: rows SP04, SP05, SP06, SP07, SP08, SP09 ([contracts/policy-owner-scope.md](./contracts/policy-owner-scope.md) §6)
+- [X] T006 In the same file: a provider is handed `scope()` equal to the policy's on `search`, `read` and `preview`, and `None` without one; rows SF01, SF02, SF03, SF07, SF08 (the kind check, in `decide` and in `redeem`)
+- [X] T007 In the same file: rows SC01 to SC06 (the recheck for search, read and preview) and ST04, ST05, ST06 (a change of scope)
+- [X] T008 [P] Extend `crates/sammy-core/tests/independence.rs`: `src/scope.rs` names no word of a list (`mail`, `mailbox`, `flag`, `colour`, `color`, `folder`, `apple`, `outlook`, `imap`), and the engine still declares no child module
+- [X] T009 [P] Extend `crates/sammy-core/tests/redaction.rs`: `OwnerScope`, `Marker`, `Observed` and every value that holds them print no marker text through `Debug`
 
 ### Implementation
 
-- [ ] T010 Create `crates/sammy-core/src/scope.rs`: `MarkerKind`, `Marker`, `OwnerScope`, `OwnerScopeDraft`, `Observed`, `MarkerSupport` ([data-model.md](./data-model.md) §2). Export the names in `crates/sammy-core/src/lib.rs`
-- [ ] T011 In `crates/sammy-core/src/policy.rs`: `PolicyDraft.owner_scope`; `Policy::owner_scope()`; equality; `Location::OwnerScope`; defects 20 to 22 in the stated order; the module's doctest and unit tests. Give every existing `PolicyDraft` literal `owner_scope: None`: the 17 in the 11 files of research R-P11 (`crates/sammy-core/src/policy.rs`, `crates/sammy-core/tests/{dispatch,grants,redaction,remote_profile}.rs`, `crates/sammy-mail-memory/src/lib.rs`, `examples/apple_mail_native_check.rs`, `examples/outlook_native_check.rs`, `src/policy_file.rs`, `tests/support/mod.rs`, `tests/support/scenarios.rs`)
-- [ ] T012 In `crates/sammy-core/src/host.rs`: `ProviderCapabilities.markers`, default unsupported for both kinds, and `with_markers`
-- [ ] T013 In `crates/sammy-core/src/mail.rs`: `MessageSummary::observed` and `observation`; `new` leaves it unset
-- [ ] T014 In `crates/sammy-core/src/engine.rs`: the scope in `Permit`, `PendingApproval`, `Grant`, `Dispatch`; `Authorized::scope()` and `ForOwner::scope()`; the compile-fail doctest that names `Authorized`'s fields lists the new one and still fails for its documented reason
-- [ ] T015 In `crates/sammy-core/src/engine.rs`: the kind check in `decide` and in `redeem` ([contracts/enforcement.md](./contracts/enforcement.md) §2)
-- [ ] T016 In `crates/sammy-core/src/engine.rs`: the recheck in `Dispatch::run` and `PendingApproval::preview` ([contracts/enforcement.md](./contracts/enforcement.md) §3)
-- [ ] T017 Build the three nested workspaces (`experiments/mcp`, `experiments/remote`, `http`) and correct whatever the compiler names; change nothing else in them
+- [X] T010 Create `crates/sammy-core/src/scope.rs`: `MarkerKind`, `Marker`, `OwnerScope`, `OwnerScopeDraft`, `Observed`, `MarkerSupport` ([data-model.md](./data-model.md) §2). Export the names in `crates/sammy-core/src/lib.rs`
+- [X] T011 In `crates/sammy-core/src/policy.rs`: `PolicyDraft.owner_scope`; `Policy::owner_scope()`; equality; `Location::OwnerScope`; defects 20 to 22 in the stated order; the module's doctest and unit tests. Give every existing `PolicyDraft` literal `owner_scope: None`: the 17 in the 11 files of research R-P11 (`crates/sammy-core/src/policy.rs`, `crates/sammy-core/tests/{dispatch,grants,redaction,remote_profile}.rs`, `crates/sammy-mail-memory/src/lib.rs`, `examples/apple_mail_native_check.rs`, `examples/outlook_native_check.rs`, `src/policy_file.rs`, `tests/support/mod.rs`, `tests/support/scenarios.rs`)
+- [X] T012 In `crates/sammy-core/src/host.rs`: `ProviderCapabilities.markers`, default unsupported for both kinds, and `with_markers`
+- [X] T013 In `crates/sammy-core/src/mail.rs`: `MessageSummary::observed` and `observation`; `new` leaves it unset
+- [X] T014 In `crates/sammy-core/src/engine.rs`: the scope in `Permit`, `PendingApproval`, `Grant`, `Dispatch`; `Authorized::scope()` and `ForOwner::scope()`; the compile-fail doctest that names `Authorized`'s fields lists the new one and still fails for its documented reason
+- [X] T015 In `crates/sammy-core/src/engine.rs`: the kind check in `decide` and in `redeem` ([contracts/enforcement.md](./contracts/enforcement.md) §2)
+- [X] T016 In `crates/sammy-core/src/engine.rs`: the recheck in `Dispatch::run` and `PendingApproval::preview` ([contracts/enforcement.md](./contracts/enforcement.md) §3)
+- [X] T017 Build the three nested workspaces (`experiments/mcp`, `experiments/remote`, `http`) and correct whatever the compiler names; change nothing else in them
 
 **Checkpoint**: T005 to T009 pass. Every test that passed at T001 passes. With no scope, nothing
 behaves differently. With a scope, every provider in the tree is refused as `unsupported`,
@@ -106,20 +106,20 @@ a search many messages match returns only marked ones, and the five newest of th
 
 ### Tests first
 
-- [ ] T018 [P] [US1] Create `fixtures/scope/`: `store.json`, `bodies.json`, the six policies, `refused/*.json`, `cases.json`, `read-cases.json`, `README.md` ([contracts/synthetic-store.md](./contracts/synthetic-store.md) §3). Every out-of-scope message carries its own `QX4-` strings; nothing else does
-- [ ] T019 [P] [US1] In `tests/policy_file.rs`: rows SP01, SP02, SP03, and SP04, SP05, SP07 through the loader, from `fixtures/scope/`
-- [ ] T020 [P] [US1] In the tests of `src/store_file.rs` (or `tests/store_file.rs` if it exists): the `marks` member, each refusal with its defect and position, and a document without `marks` equal to today's store (part of SS06)
-- [ ] T021 [US1] Create `tests/harness/scope.rs`: `Swapping` and `Faulty` ([contracts/synthetic-store.md](./contracts/synthetic-store.md) §5), and a helper that collects every byte written to MCP, to the audit log, to standard error and to the owner's endpoint and searches it for a list of strings. Register it in `tests/harness/mod.rs`
-- [ ] T022 [US1] Create `tests/owner_scope.rs`: rows SS01 to SS06
-- [ ] T023 [US1] In `tests/support/provider_contract.rs`: the non-leak cases of [contracts/enforcement.md](./contracts/enforcement.md) §6, run for the synthetic store with both kinds (SS07); the search cases now, the read cases marked to be enabled by T030
+- [X] T018 [P] [US1] Create `fixtures/scope/`: `store.json`, `bodies.json`, the six policies, `refused/*.json`, `cases.json`, `read-cases.json`, `README.md` ([contracts/synthetic-store.md](./contracts/synthetic-store.md) §3). Every out-of-scope message carries its own `QX4-` strings; nothing else does
+- [X] T019 [P] [US1] In `tests/policy_file.rs`: rows SP01, SP02, SP03, and SP04, SP05, SP07 through the loader, from `fixtures/scope/`
+- [X] T020 [P] [US1] In the tests of `src/store_file.rs` (or `tests/store_file.rs` if it exists): the `marks` member, each refusal with its defect and position, and a document without `marks` equal to today's store (part of SS06)
+- [X] T021 [US1] Create `tests/harness/scope.rs`: `Swapping` and `Faulty` ([contracts/synthetic-store.md](./contracts/synthetic-store.md) §5), and a helper that collects every byte written to MCP, to the audit log, to standard error and to the owner's endpoint and searches it for a list of strings. Register it in `tests/harness/mod.rs`
+- [X] T022 [US1] Create `tests/owner_scope.rs`: rows SS01 to SS06
+- [X] T023 [US1] In `tests/support/provider_contract.rs`: the non-leak cases of [contracts/enforcement.md](./contracts/enforcement.md) §6, run for the synthetic store with both kinds (SS07); the search cases now, the read cases marked to be enabled by T030
 
 ### Implementation
 
-- [ ] T024 [US1] In `src/policy_file.rs`: the optional `owner_scope` member, strict
-- [ ] T025 [US1] In `src/store_file.rs`: the optional `marks` member, strict
-- [ ] T026 [US1] In `crates/sammy-mail-memory/src/lib.rs`: `StoredMessage` marks; `MARKERS`; the scope applied to `search` as the second step; the stamp taken from the stored item. No function that changes a mark
-- [ ] T027 [US1] In `src/provider.rs`: `MemoryHost` reports `sammy_mail_memory::MARKERS`. `AppleMailHost` and `OutlookHost` report no marker support (they change in PR 2)
-- [ ] T028 [P] [US1] Add §8 to `specs/004-policy-engine/contracts/policy-document.md` and a pointer in `specs/002-mail-contract/contracts/fixtures.md`, each marked "Changed by spec 015" and pointing to this spec's contracts
+- [X] T024 [US1] In `src/policy_file.rs`: the optional `owner_scope` member, strict
+- [X] T025 [US1] In `src/store_file.rs`: the optional `marks` member, strict
+- [X] T026 [US1] In `crates/sammy-mail-memory/src/lib.rs`: `StoredMessage` marks; `MARKERS`; the scope applied to `search` as the second step; the stamp taken from the stored item. No function that changes a mark
+- [X] T027 [US1] In `src/provider.rs`: `MemoryHost` reports `sammy_mail_memory::MARKERS`. `AppleMailHost` and `OutlookHost` report no marker support (they change in PR 2)
+- [X] T028 [P] [US1] Add §8 to `specs/004-policy-engine/contracts/policy-document.md` and a pointer in `specs/002-mail-contract/contracts/fixtures.md`, each marked "Changed by spec 015" and pointing to this spec's contracts
 
 **Checkpoint**: SP01 to SP09 and SS01 to SS07 (search cases) pass.
 
@@ -136,18 +136,18 @@ counters.
 
 ### Tests first
 
-- [ ] T029 [US2] In `tests/owner_scope.rs`: rows SR01 to SR06
-- [ ] T030 [US2] In `tests/owner_scope.rs`: rows ST01 and ST02 with `Swapping`; enable the read cases of T023
-- [ ] T031 [US2] In `tests/owner_scope.rs`: rows SN01 to SN04. Change the pinned copies of the descriptions in `tests/mcp_schema.rs` and `tests/read_session.rs` to the texts of [contracts/document-corrections.md](./contracts/document-corrections.md) §1
-- [ ] T032 [US2] In `tests/owner_scope.rs`: rows SX01 to SX04
+- [X] T029 [US2] In `tests/owner_scope.rs`: rows SR01 to SR06
+- [X] T030 [US2] In `tests/owner_scope.rs`: rows ST01 and ST02 with `Swapping`; enable the read cases of T023
+- [X] T031 [US2] In `tests/owner_scope.rs`: rows SN01 to SN04. Change the pinned copies of the descriptions in `tests/mcp_schema.rs` and `tests/read_session.rs` to the texts of [contracts/document-corrections.md](./contracts/document-corrections.md) §1
+- [X] T032 [US2] In `tests/owner_scope.rs`: rows SX01 to SX04
 
 ### Implementation
 
-- [ ] T033 [US2] In `crates/sammy-mail-memory/src/lib.rs`: the scope applied to `read` and `preview` before the identifier is looked up; the stamp
-- [ ] T034 [US2] In `src/mcp/schema.rs`: the fixed sentence in `DESCRIPTION` and `READ_DESCRIPTION`
-- [ ] T035 [US2] Change line 2 of `fixtures/remote/local-calls-before.txt` to the new `tools/list` answer. Show with `git diff --stat` and a line count that no other line changed
-- [ ] T036 [US2] Regenerate `experiments/mcp/transcripts/sammy-local.txt` by the steps of `experiments/mcp/README.md`. The diff must show the two descriptions and nothing else
-- [ ] T037 [P] [US2] Change the quoted descriptions in `specs/005-local-mcp-search/contracts/mcp-surface.md` and `specs/006-approvals-revocation-audit/contracts/mail-read.md`, each marked "Changed by spec 015"
+- [X] T033 [US2] In `crates/sammy-mail-memory/src/lib.rs`: the scope applied to `read` and `preview` before the identifier is looked up; the stamp
+- [X] T034 [US2] In `src/mcp/schema.rs`: the fixed sentence in `DESCRIPTION` and `READ_DESCRIPTION`
+- [X] T035 [US2] Change line 2 of `fixtures/remote/local-calls-before.txt` to the new `tools/list` answer. Show with `git diff --stat` and a line count that no other line changed
+- [X] T036 [US2] Regenerate `experiments/mcp/transcripts/sammy-local.txt` by the steps of `experiments/mcp/README.md`. The diff must show the two descriptions and nothing else
+- [X] T037 [P] [US2] Change the quoted descriptions in `specs/005-local-mcp-search/contracts/mcp-surface.md` and `specs/006-approvals-revocation-audit/contracts/mail-read.md`, each marked "Changed by spec 015"
 
 **Checkpoint**: SR, ST01, ST02, SN and SX rows pass; the nested workspaces' tests pass.
 
@@ -162,15 +162,15 @@ counters.
 
 ### Tests first
 
-- [ ] T038 [US3] Create `tests/owner_scope_faults.rs`: rows SC01 to SC06 through a service, one per `Faulty` mode, each also searching every surface for `QX4-`
-- [ ] T039 [US3] In `tests/owner_scope_faults.rs`: row SC07 (`Faulty::Lies` is released), with a comment and a test name that say what it records
-- [ ] T040 [US3] In `tests/owner_scope_faults.rs`: rows SF01, SF02, SF04, SF05, SF07 through a service
-- [ ] T041 [US3] In `tests/owner_scope.rs`: rows ST03, ST04 and ST06 through a service, with the held provider of `tests/harness/mod.rs`
-- [ ] T042 [P] [US3] In `crates/sammy-mail-memory/src/lib.rs` unit tests: row SF06
+- [X] T038 [US3] Create `tests/owner_scope_faults.rs`: rows SC01 to SC06 through a service, one per `Faulty` mode, each also searching every surface for `QX4-`
+- [X] T039 [US3] In `tests/owner_scope_faults.rs`: row SC07 (`Faulty::Lies` is released), with a comment and a test name that say what it records
+- [X] T040 [US3] In `tests/owner_scope_faults.rs`: rows SF01, SF02, SF04, SF05, SF07 through a service
+- [X] T041 [US3] In `tests/owner_scope.rs`: rows ST03, ST04 and ST06 through a service, with the held provider of `tests/harness/mod.rs`
+- [X] T042 [P] [US3] In `crates/sammy-mail-memory/src/lib.rs` unit tests: row SF06
 
 ### Implementation
 
-- [ ] T043 [US3] Make T038 to T042 pass. No product change is expected beyond Phase 2 to 4: if a row fails, the defect is in the engine, the service or the store, and is fixed there. Record in the pull request which rows needed a change and why
+- [X] T043 [US3] Make T038 to T042 pass. No product change is expected beyond Phase 2 to 4: if a row fails, the defect is in the engine, the service or the store, and is fixed there. Record in the pull request which rows needed a change and why
 
 **Checkpoint**: every PR 1 row of the matrix passes.
 
@@ -186,30 +186,30 @@ Each task: make the change in a scratch copy, run the named rows, see them fail,
 failing assertion, throw the change away. Write one line into `docs/verification/owner-scope.md`,
 "The checks can fail". A breakage that fails no row is a gap: add the missing assertion first.
 
-- [ ] T044 [P] [US1] **B1**: the store applies the scope after the limit. Must fail: SS02
-- [ ] T045 [P] [US1] **B2**: the store does not filter a search by the scope. Must fail: SS01, SS05
-- [ ] T046 [P] [US2] **B3**: the store does not check the scope on a read and stamps the authorized scope. Must fail: SR01, SR06
-- [ ] T047 [P] [US2] **B4**: the same on a preview. Must fail: SR03
-- [ ] T048 [P] [US3] **B5**: the core's recheck is removed for a search. Must fail: SC01, SC02, SC03
-- [ ] T049 [P] [US3] **B6**: the same for a read. Must fail: SC04
-- [ ] T050 [P] [US3] **B7**: the same for a preview. Must fail: SC05
-- [ ] T051 [P] [US3] **B8**: the recheck accepts an answer if any item is stamped. Must fail: SC02
-- [ ] T052 [P] [US3] **B9**: the kind check is removed from `decide`. Must fail: SF01, SF02, SF08
-- [ ] T053 [P] [US3] **B10**: the kind check is removed from `redeem`. Must fail: SF03
-- [ ] T054 [P] [US1] **B11**: check 22 is removed. Must fail: SP07
-- [ ] T055 [P] [US3] **B12**: policy equality ignores the scope. Must fail: SP09, ST04
-- [ ] T056 [P] [US1] **B13**: the loader accepts an unknown member in `owner_scope`. Must fail: SP03
+- [X] T044 [P] [US1] **B1**: the store applies the scope after the limit. Must fail: SS02
+- [X] T045 [P] [US1] **B2**: the store does not filter a search by the scope. Must fail: SS01, SS05
+- [X] T046 [P] [US2] **B3**: the store does not check the scope on a read and stamps the authorized scope. Must fail: SR01, SR06
+- [X] T047 [P] [US2] **B4**: the same on a preview. Must fail: SR03
+- [X] T048 [P] [US3] **B5**: the core's recheck is removed for a search. Must fail: SC01, SC02, SC03
+- [X] T049 [P] [US3] **B6**: the same for a read. Must fail: SC04
+- [X] T050 [P] [US3] **B7**: the same for a preview. Must fail: SC05
+- [X] T051 [P] [US3] **B8**: the recheck accepts an answer if any item is stamped. Must fail: SC02
+- [X] T052 [P] [US3] **B9**: the kind check is removed from `decide`. Must fail: SF01, SF02, SF08
+- [X] T053 [P] [US3] **B10**: the kind check is removed from `redeem`. Must fail: SF03
+- [X] T054 [P] [US1] **B11**: check 22 is removed. Must fail: SP07
+- [X] T055 [P] [US3] **B12**: policy equality ignores the scope. Must fail: SP09, ST04
+- [X] T056 [P] [US1] **B13**: the loader accepts an unknown member in `owner_scope`. Must fail: SP03
 
 ### Documents
 
-- [ ] T057 [US1] README.md: the subsection "Owner scope" with the PR 1 wording of [contracts/document-corrections.md](./contracts/document-corrections.md) §3.1; the column heading, if T004 allows
-- [ ] T058 [US2] SECURITY.md: the items of [contracts/document-corrections.md](./contracts/document-corrections.md) §3.1, the two required statements word for word
-- [ ] T059 [US1] Fill `docs/verification/owner-scope.md` sections 1 to 5 and 8 for PR 1: rows with where each ran and the result seen in this run; B1 to B13. Sections about the owner's view and the native providers say "not built yet (PR 2)"
-- [ ] T060 Search every document changed in PR 1 for the sentences of [contracts/document-corrections.md](./contracts/document-corrections.md) §3.3. None may be present
+- [X] T057 [US1] README.md: the subsection "Owner scope" with the PR 1 wording of [contracts/document-corrections.md](./contracts/document-corrections.md) §3.1; the column heading, if T004 allows
+- [X] T058 [US2] SECURITY.md: the items of [contracts/document-corrections.md](./contracts/document-corrections.md) §3.1, the two required statements word for word
+- [X] T059 [US1] Fill `docs/verification/owner-scope.md` sections 1 to 5 and 8 for PR 1: rows with where each ran and the result seen in this run; B1 to B13. Sections about the owner's view and the native providers say "not built yet (PR 2)"
+- [X] T060 Search every document changed in PR 1 for the sentences of [contracts/document-corrections.md](./contracts/document-corrections.md) §3.3. None may be present
 
 ### Gate
 
-- [ ] T061 Run every gate of plan.md "Gates", including the `git diff --exit-code b48ce70` line. Record commands and results for the pull request
+- [X] T061 Run every gate of plan.md "Gates", including the `git diff --exit-code b48ce70` line. Record commands and results for the pull request
 - [ ] T062 Open PR 1 with a `feat:` title in the form release-please reads (AGENTS.md). The description lists: what is delivered, the rows and where each ran, B1 to B13, what is not built (the owner's view, native providers), and that nothing was observed with Apple Mail. **Not done by the implementing run if it was told not to push**; then it is the parent session's
 
 ---

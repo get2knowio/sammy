@@ -129,3 +129,17 @@ fn the_engine_declares_no_child_module() -> Result<(), String> {
     );
     Ok(())
 }
+
+/// The owner scope is what a later resource reuses (spec 015, FR-060): it is written without
+/// reference to any one resource or application.
+#[test]
+fn the_owner_scope_names_nothing_about_a_resource() -> Result<(), String> {
+    const WORDS: [&str; 9] = [
+        "mail", "mailbox", "flag", "colour", "color", "folder", "apple", "outlook", "imap",
+    ];
+    let text = read(&root().join("src/scope.rs"))?.to_lowercase();
+    for word in WORDS {
+        assert!(!text.contains(word), "scope.rs names {word}");
+    }
+    Ok(())
+}

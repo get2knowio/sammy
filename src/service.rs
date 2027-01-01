@@ -83,7 +83,8 @@ impl Host for MemoryHost {
         HostState {
             os_permission: OsPermission::Granted,
             capabilities: ProviderCapabilities::new(ProviderSupport::Supported)
-                .with_read(self.read),
+                .with_read(self.read)
+                .with_markers(sammy_mail_memory::MARKERS),
         }
     }
 }

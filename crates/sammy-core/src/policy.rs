@@ -13,6 +13,7 @@
 //!     bindings: Vec::new(),
 //!     rules: Vec::new(),
 //!     remote_rules: Vec::new(),
+//!     owner_scope: None,
 //! };
 //! let policy = Policy::new(draft);
 //! assert!(policy.is_ok());
@@ -27,6 +28,7 @@ use crate::caller::Profile;
 use crate::grammar::is_name;
 use crate::mail::MailboxAlias;
 use crate::operation::Operation;
+use crate::scope::{Marker, MarkerKind, OwnerScope, OwnerScopeDraft};
 
 const MAX_BINDINGS: usize = 64;
 const MAX_RULES: usize = 256;
@@ -47,6 +49,8 @@ pub struct PolicyDraft {
     pub rules: Vec<RuleDraft>,
     /// The rules for remote callers. None grants a remote caller anything.
     pub remote_rules: Vec<RuleDraft>,
+    /// The owner scope: the marker an item must carry to be seen at all. None limits nothing.
+    pub owner_scope: Option<OwnerScopeDraft>,
 }
 
 /// A mailbox alias binding as written.
@@ -118,6 +122,7 @@ pub struct Policy {
     bindings: Vec<Binding>,
     rules: Vec<Rule>,
     remote_rules: Vec<Rule>,
+    owner_scope: Option<OwnerScope>,
 }
 
 impl Policy {
@@ -140,6 +145,7 @@ impl Policy {
         if draft.rules.len().saturating_add(draft.remote_rules.len()) > MAX_RULES {
             return Err(document(PolicyDefect::TooManyRules));
         }
+        let owner_scope = draft.owner_scope.map(checked_owner_scope).transpose()?;
 
         let mut bindings: Vec<Binding> = Vec::with_capacity(draft.bindings.len());
         let mut aliases = BTreeSet::new();
@@ -164,6 +170,13 @@ impl Policy {
             // written for the first.
             if bindings.iter().any(|earlier| binding.same_target(earlier)) {
                 return Err(at(PolicyDefect::DuplicateTarget));
+            }
+            // A scope that is a container is where items are kept: a binding anywhere else
+            // could never serve anything.
+            if owner_scope.as_ref().is_some_and(|scope| {
+                scope.kind() == MarkerKind::Container && binding.mailbox != scope.marker().as_str()
+            }) {
+                return Err(at(PolicyDefect::BindingOutsideOwnerScope));
             }
             bindings.push(binding);
         }
@@ -209,6 +222,7 @@ impl Policy {
             bindings,
             rules,
             remote_rules,
+            owner_scope,
         })
     }
 
@@ -236,6 +250,11 @@ impl Policy {
     pub fn remote_rules(&self) -> &[Rule] {
         &self.remote_rules
     }
+
+    /// The owner scope; `None` limits nothing. It applies to every rule and every caller.
+    pub fn owner_scope(&self) -> Option<&OwnerScope> {
+        self.owner_scope.as_ref()
+    }
 }
 
 impl fmt::Debug for Policy {
@@ -246,6 +265,16 @@ impl fmt::Debug for Policy {
             .field("remote_rules", &self.remote_rules.len())
             .finish_non_exhaustive()
     }
+}
+
+fn checked_owner_scope(draft: OwnerScopeDraft) -> Result<OwnerScope, PolicyError> {
+    let at = |defect| PolicyError {
+        defect,
+        at: Location::OwnerScope,
+    };
+    let kind = MarkerKind::parse(&draft.kind).ok_or(at(PolicyDefect::BadOwnerScopeKind))?;
+    let marker = Marker::parse(draft.marker).ok_or(at(PolicyDefect::BadOwnerScopeMarker))?;
+    Ok(OwnerScope::new(kind, marker))
 }
 
 /// An account or mailbox name: opaque, but bounded and printable.
@@ -445,6 +474,8 @@ pub enum Location {
     Binding(usize),
     /// The rule at this index, counting the local rules and then the remote ones.
     Rule(usize),
+    /// The owner scope.
+    OwnerScope,
 }
 
 impl fmt::Display for Location {
@@ -453,11 +484,13 @@ impl fmt::Display for Location {
             Self::Document => f.write_str("the document"),
             Self::Binding(index) => write!(f, "binding {index}"),
             Self::Rule(index) => write!(f, "rule {index}"),
+            Self::OwnerScope => f.write_str("the owner scope"),
         }
     }
 }
 
-/// Every way a draft can be wrong, in the order they are checked.
+/// Every way a draft can be wrong. Each says where in the order of checks it is when that is
+/// not its place in this list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PolicyDefect {
     /// The revision is 0.
@@ -498,6 +531,13 @@ pub enum PolicyDefect {
     UndeclaredAlias,
     /// The note is too long or has a control character.
     BadNote,
+    /// The owner scope's kind is neither `container` nor `mark`. Checked before the bindings.
+    BadOwnerScopeKind,
+    /// The owner scope's marker is empty, too long or has a control character. Checked before
+    /// the bindings.
+    BadOwnerScopeMarker,
+    /// A container scope, and a binding to something else. Checked with each binding.
+    BindingOutsideOwnerScope,
 }
 
 impl fmt::Display for PolicyDefect {
@@ -522,6 +562,9 @@ impl fmt::Display for PolicyDefect {
             Self::DuplicateScopeAlias => "duplicate_scope_alias",
             Self::UndeclaredAlias => "undeclared_alias",
             Self::BadNote => "bad_note",
+            Self::BadOwnerScopeKind => "bad_owner_scope_kind",
+            Self::BadOwnerScopeMarker => "bad_owner_scope_marker",
+            Self::BindingOutsideOwnerScope => "binding_outside_owner_scope",
         })
     }
 }
@@ -564,6 +607,7 @@ mod tests {
                 rule("c", "mail.send", "deny", None),
             ],
             remote_rules: Vec::new(),
+            owner_scope: None,
         }
     }
 

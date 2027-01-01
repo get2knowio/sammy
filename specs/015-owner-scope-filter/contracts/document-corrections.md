@@ -107,19 +107,30 @@ README.md, a new subsection "Owner scope" under "What the owner controls":
 > names nothing. Sammy never sets or clears a marker; the owner does that in the mail
 > application. Without an owner scope, Sammy behaves as before.
 >
-> Built and tested with the synthetic store only. With Apple Mail and classic Outlook, a policy
-> that has an owner scope is refused as `unsupported`. The owner console does not yet show the
-> scope.
+> The scope does not make marked mail safe to act on, and anything that can file mail into the
+> marker puts it in scope. SECURITY.md has its limits.
+>
+> Built and tested with the synthetic store only (record). With Apple Mail and classic Outlook,
+> every search under a policy that has an owner scope is refused as `unsupported`. The owner
+> console does not yet show the scope.
+
+(Corrected in review: the text said that the *policy* is refused. It loads; the calls are
+refused.)
 
 The table in that section has a column headed "Scope". It is renamed "Covers", so that "scope"
 means one thing in the document. (A task first checks that no test pins the heading.)
+
+Result of that check (task T004): a test does pin it. `the_example_matches_the_readme_table` in
+`tests/policy_file.rs` finds the table by the line `| Tool | Decision | Scope |`. The column is
+therefore **not** renamed in PR 1.
 
 SECURITY.md, "What it protects, and from whom", one more item:
 
 > - With an owner scope in the policy, an agent sees only items that carry the owner's marker
 >   when they are fetched. The mail source applies the limit before it matches, sorts or cuts a
 >   result, and Sammy's core refuses to release an answer in which any item was not reported as
->   carrying the marker. A scope Sammy cannot apply serves nothing.
+>   carrying the marker. A scope Sammy cannot apply serves nothing: today only the synthetic store
+>   applies one, and every search of Apple Mail or classic Outlook under a scope is refused.
 
 SECURITY.md, "What it does not protect against", four more items. The first two are the required
 statements, word for word:
@@ -147,8 +158,8 @@ The last paragraph of the README subsection becomes:
 
 > Built and tested with the synthetic store. For Apple Mail, a mailbox can be the marker; a mark
 > cannot yet. **Nothing about the owner scope has been observed with Apple Mail. Checks OS01 to
-> OS04 have not been run.** ([record](docs/verification/owner-scope.md)) With classic Outlook, a
-> policy that has an owner scope is refused as `unsupported`. At the owner console, `scope`
+> OS04 have not been run.** ([record](docs/verification/owner-scope.md)) With classic Outlook,
+> every search under a policy that has an owner scope is refused as `unsupported`. At the owner console, `scope`
 > shows the scope in force and how many items it holds, and each approval shows the same.
 
 SECURITY.md, in the paragraph that begins "Apple Mail support is built but has not been

@@ -82,6 +82,11 @@ impl Remote {
 impl<P: MailProvider + Send + Sync + 'static> Remote<P> {
     /// As [`Remote::restart`], over another provider.
     pub fn over(document: &str, directory: TempDir, provider: P) -> Self {
+        Self::over_host(document, directory, provider, HostWith::ready())
+    }
+
+    /// As [`Remote::over`], on a host in the given state.
+    pub fn over_host(document: &str, directory: TempDir, provider: P, host: HostWith) -> Self {
         let path = endpoint::clients_path(&directory.socket());
         let table = match endpoint::private_read(&path, sammy::clients::MAX_FILE_BYTES)
             .expect("a private file")
@@ -109,7 +114,7 @@ impl<P: MailProvider + Send + Sync + 'static> Remote<P> {
         let rig = Rig::with_clients(
             Engine::new(support::device(), policy),
             provider,
-            HostWith::ready(),
+            host,
             Sink::default(),
             WAIT_MS,
             Some(clients),
@@ -225,6 +230,7 @@ impl Connection {
             match self.0.read(&mut chunk) {
                 Ok(0) => break,
                 Ok(read) => all.extend_from_slice(&chunk[..read]),
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
                 // Closed with something unread: what was sent before has arrived.
                 Err(error) if error.kind() == std::io::ErrorKind::ConnectionReset => break,
                 Err(error) => panic!("no answer and no end: {error}"),

@@ -199,3 +199,72 @@ fn the_text_of_an_error_is_fixed() {
     let error = refused(&edited("\"schema\": 1", "\"schema\": 2"));
     assert_eq!(error.to_string(), "unsupported_schema at /schema");
 }
+
+// ---------------------------------------------------------------------------------------------
+// Marks (spec 015, contracts/synthetic-store.md §1; part of SS06)
+// ---------------------------------------------------------------------------------------------
+
+const SCOPE_STORE: &str = include_str!("../fixtures/scope/store.json");
+
+/// The fixture with this text as the first message's `marks` member.
+fn with_marks(marks: &str) -> String {
+    edited(r#""role":"#, &format!(r#""marks": {marks}, "role":"#))
+}
+
+#[test]
+fn a_store_without_marks_is_the_store_built_before() {
+    let plain = store_file::load(STORE).expect("loads");
+    assert!(plain.messages().iter().all(|m| m.marks().is_empty()));
+    let empty = store_file::load(&with_marks("[]")).expect("loads");
+    assert!(plain == empty, "an absent list and an empty one differ");
+}
+
+#[test]
+fn marks_are_kept_as_written() {
+    let longest = "é".repeat(256);
+    let sixteen: Vec<String> = (0..15).map(|n| format!("\"m{n}\"")).collect();
+    let list = format!(r#"[{}, "{longest}"]"#, sixteen.join(", "));
+    let store = store_file::load(&with_marks(&list)).expect("loads");
+    let marks = store.messages()[0].marks();
+    assert_eq!(marks.len(), 16);
+    assert_eq!(marks.last(), Some(&longest));
+
+    let scoped = store_file::load(SCOPE_STORE).expect("the scope fixtures load");
+    let of = |id: &str| {
+        let found = scoped
+            .messages()
+            .iter()
+            .find(|m| m.summary().id().as_str() == id);
+        found.expect("a message").marks().to_vec()
+    };
+    assert_eq!(of("both-01"), ["ai-other", "ai-ok"]);
+    assert_eq!(of("hid-01"), Vec::<String>::new());
+}
+
+#[test]
+fn each_wrong_list_of_marks_is_refused_with_its_position() {
+    let seventeen: Vec<String> = (0..17).map(|n| format!("\"m{n}\"")).collect();
+    let seventeen = format!("[{}]", seventeen.join(", "));
+    let long = format!(r#"["{}"]"#, "x".repeat(257));
+    let repeated = format!(r#"["a", "{MARKER}", "{MARKER}"]"#);
+    for (marks, defect, path) in [
+        (r#""ai-ok""#, StoreDefect::WrongType, "/messages/0/marks"),
+        ("null", StoreDefect::WrongType, "/messages/0/marks"),
+        (r#"["a", 1]"#, StoreDefect::WrongType, "/messages/0/marks/1"),
+        (
+            seventeen.as_str(),
+            StoreDefect::BadMarks,
+            "/messages/0/marks",
+        ),
+        (r#"[""]"#, StoreDefect::BadMarks, "/messages/0/marks/0"),
+        (long.as_str(), StoreDefect::BadMarks, "/messages/0/marks/0"),
+        (r#"["a\nb"]"#, StoreDefect::BadMarks, "/messages/0/marks/0"),
+        (
+            repeated.as_str(),
+            StoreDefect::BadMarks,
+            "/messages/0/marks/2",
+        ),
+    ] {
+        at(&with_marks(marks), defect, path);
+    }
+}

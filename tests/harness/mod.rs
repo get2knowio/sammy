@@ -12,6 +12,7 @@ pub mod process;
 #[cfg(unix)]
 pub mod remote;
 pub mod schema;
+pub mod scope;
 
 use std::io::{self, Write};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};

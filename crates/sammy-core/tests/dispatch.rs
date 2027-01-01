@@ -66,6 +66,7 @@ fn engine(rules: Vec<RuleDraft>) -> Engine {
         }],
         rules,
         remote_rules: Vec::new(),
+        owner_scope: None,
     })
     .expect("a valid policy");
     Engine::new(
@@ -225,6 +226,7 @@ fn a_provider_is_given_the_mailbox_of_the_policy_in_force() {
             ],
             rules: vec![rule("a", "allow")],
             remote_rules: Vec::new(),
+            owner_scope: None,
         })
     };
     let provider = Targets::default();

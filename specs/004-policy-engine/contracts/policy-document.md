@@ -195,3 +195,18 @@ These rules alone decide for a caller of the service's remote endpoint:
 5. The local rules never apply to a remote caller.
 
 See `specs/012-http-access/contracts/policy-remote-profile.md`.
+
+## 8. The `owner_scope` member (added by spec 015)
+
+**Changed by spec 015** ([`specs/015-owner-scope-filter`](../../015-owner-scope-filter/spec.md)):
+a document may have one more member at the top level, `owner_scope`: an object with exactly
+`kind` (`container` or `mark`) and `marker`. With it, an agent sees only messages that carry the
+marker when Sammy fetches them; without it the document means what it meant before. It is as
+strict as the rest of the document, it adds three policy-layer defects (20 to 22) and one
+position, `the owner scope`, and it covers the rules of `rules` and of `remote` alike. The
+schema number stays 1.
+
+The member, its refusals, the order of the checks and what a change of it does are in
+[`specs/015-owner-scope-filter/contracts/policy-owner-scope.md`](../../015-owner-scope-filter/contracts/policy-owner-scope.md);
+how it is enforced is in
+[`enforcement.md`](../../015-owner-scope-filter/contracts/enforcement.md) of the same directory.

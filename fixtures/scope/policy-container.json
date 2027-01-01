@@ -1,0 +1,36 @@
+{
+  "schema": 1,
+  "revision": 1,
+  "profile": "local",
+  "owner_scope": {
+    "kind": "container",
+    "marker": "AI"
+  },
+  "mailboxes": [
+    {
+      "alias": "personal-ai",
+      "account": "personal",
+      "mailbox": "AI"
+    }
+  ],
+  "rules": [
+    {
+      "id": "search",
+      "operation": "mail.search",
+      "effect": "allow",
+      "mailboxes": [
+        "personal-ai"
+      ]
+    },
+    {
+      "id": "read",
+      "operation": "mail.read",
+      "effect": "allow"
+    },
+    {
+      "id": "never-send",
+      "operation": "mail.send",
+      "effect": "deny"
+    }
+  ]
+}
