@@ -727,3 +727,60 @@ fn every_forbidden_addition_is_found() {
         );
     }
 }
+
+#[path = "../../../tests/support/plain_sha256.rs"]
+mod plain_sha256;
+
+/// S14 (spec 015, row SA03): the script is the one from before the owner scope. The constants are
+/// the SHA-256 of the text as it is handed to the transport, taken at commit `b48ce70` and
+/// recorded in `docs/verification/owner-scope.md` §6.
+#[test]
+fn s14_the_script_is_the_one_from_before_the_owner_scope() {
+    let script = FixedScript::search();
+    assert_eq!(
+        plain_sha256::hex(script.entry()),
+        "3a22463837eb2ba469e594136b7d7fb3211992a0e6ea872a12bdcc70636033bc"
+    );
+    assert_eq!(
+        plain_sha256::hex(script.body()),
+        "4e4f5373454ddf6a2f264aa0e448f1ab204ffd53a0372be79af1979caa0e47c6"
+    );
+    assert_eq!(
+        plain_sha256::hex(&script.text()),
+        "bc05533f26c5cd4863b22b6c43605cd3d3b80a4ae825e0e2ac248c5237dc5cfc"
+    );
+}
+
+/// The digest the two rows use, against the published vectors of FIPS 180 and the lengths at
+/// which its padding changes.
+#[test]
+fn the_digest_of_the_script_rows_is_sha_256() {
+    for (text, digest) in [
+        (
+            String::new(),
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        ),
+        (
+            "abc".to_owned(),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+        ),
+        (
+            "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq".to_owned(),
+            "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1",
+        ),
+        (
+            "a".repeat(1_000_000),
+            "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0",
+        ),
+        (
+            "a".repeat(55),
+            "9f4390f8d30c2dd92ec9f095b65e2b9ae9b0a925a5258e241c9f1e910f734318",
+        ),
+        (
+            "a".repeat(64),
+            "ffe054fe7ae0cb6dc65c3af9b61d5209f439851db43d0ba5997337df154668eb",
+        ),
+    ] {
+        assert_eq!(plain_sha256::hex(&text), digest, "{} bytes", text.len());
+    }
+}

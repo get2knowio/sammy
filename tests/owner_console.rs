@@ -290,7 +290,7 @@ fn one_waiting(rig: &Rig<MemoryProvider>) -> Waiting {
     waiting
 }
 
-const MEMBERS: [&str; 19] = [
+const MEMBERS: [&str; 22] = [
     "id",
     "operation",
     "caller",
@@ -310,6 +310,9 @@ const MEMBERS: [&str; 19] = [
     "received_at",
     "search_text",
     "limit",
+    "scope_kind",
+    "scope_marker",
+    "scope_count",
 ];
 
 fn pending_of(line: &str) -> Value {
@@ -482,6 +485,9 @@ fn read_line_of(change: impl FnOnce(&mut Value)) -> String {
         "received_at": "2026-11-15T16:45:10Z",
         "search_text": null,
         "limit": null,
+        "scope_kind": null,
+        "scope_marker": null,
+        "scope_count": null,
     } });
     change(&mut line["pending"]);
     line.to_string()
@@ -493,6 +499,7 @@ const DISPLAY: &str = r#"approval a-3  mail.read
   device    demo-device
   mailbox   personal-inbox -> account "personal", mailbox "INBOX"
   rule      read-asks-each-time  (policy revision 1)
+  owner scope: none
   message   p-receipt-06  received 2026-11-15T16:45:10Z
   from      "Fixture Books" <"orders@books.example">
   subject   "Your RECEIPT from Fixture Books"
@@ -518,7 +525,7 @@ fn oc11_the_display() {
         pending["claimed_name"] = Value::Null;
     });
     let mut expected: Vec<&str> = DISPLAY.lines().collect();
-    expected.splice(6..9, ["  search    text \"receipt\"  limit 5"]);
+    expected.splice(7..10, ["  search    text \"receipt\"  limit 5"]);
     let expected = expected
         .join("\n")
         .replace(r#"name "sammy-probe""#, "name (none)")
@@ -554,7 +561,7 @@ fn oc12_inert_text() {
             "account",
         ] {
             let display = shown(&[read_line_of(|pending| pending[member] = value.into())]);
-            assert_eq!(display.lines().count(), 10, "{member} {value:?}");
+            assert_eq!(display.lines().count(), 11, "{member} {value:?}");
             assert!(display.contains(&format!("\"{expected}\"")), "{display}");
             assert!(!display.contains(['\u{1b}', '\r', '\u{202e}', '\u{200b}', '\0']));
         }
@@ -563,7 +570,7 @@ fn oc12_inert_text() {
             pending["search_text"] = value.into();
             pending["limit"] = 5.into();
         })]);
-        assert_eq!(display.lines().count(), 8, "{value:?}");
+        assert_eq!(display.lines().count(), 9, "{value:?}");
         assert!(
             display.contains(&format!("text \"{expected}\"")),
             "{display}"
@@ -614,7 +621,7 @@ fn oc13_what_the_owner_types() {
     assert_eq!(
         screen,
         format!(
-            "list\napprove <id>\ndeny <id>\nrevoke\nreload\nclient add <name> [expires=<days>]\n\
+            "list\napprove <id>\ndeny <id>\nrevoke\nreload\nscope\nclient add <name> [expires=<days>]\n\
              client list\nclient revoke <name>\nquit\nhelp\n{}",
             "not a command; type help\n".repeat(4)
         )
@@ -645,7 +652,7 @@ fn oc14_a_service_that_misbehaves() {
         pending["rule"] = "two words".into();
         pending["message_id"] = "a b".into();
     })]);
-    assert_eq!(display.lines().count(), 10);
+    assert_eq!(display.lines().count(), 11);
     assert!(display.starts_with("approval (invalid)  mail.read\n"));
     assert_eq!(display.matches("(invalid)").count(), 6, "{display}");
     let others = [

@@ -13,12 +13,12 @@ use std::fmt::{Debug, Display};
 
 use sammy_core::{
     Authorized, BindingDraft, Call, Caller, ClaimedMetadata, Decision, DeviceId, Dispatch, Effect,
-    Engine, Field, ForOwner, Grant, HostState, InvalidRequest, Limit, Location, MailError,
-    MailProvider, MailboxAlias, MarkerKind, MarkerSupport, MessageBody, MessageId, MessageSummary,
-    Moment, Operation, OsPermission, Outcome, OwnerScopeDraft, Policy, PolicyDefect, PolicyDraft,
-    PolicyError, Preview, PreviewError, Profile, ProviderCapabilities, ProviderSupport,
-    RawArguments, RawValue, ReadRequest, ReadResult, ReceivedAt, Replacement, Request, RuleDraft,
-    SearchRequest, SearchResult, Sender, SubjectNeedle, VerifiedCaller,
+    Engine, Field, ForOwner, Grant, HostState, InvalidRequest, ItemCount, Limit, Location,
+    MailError, MailProvider, MailboxAlias, MarkerKind, MarkerSupport, MessageBody, MessageId,
+    MessageSummary, Moment, Operation, OsPermission, Outcome, OwnerScopeDraft, Policy,
+    PolicyDefect, PolicyDraft, PolicyError, Preview, PreviewError, Profile, ProviderCapabilities,
+    ProviderSupport, RawArguments, RawValue, ReadRequest, ReadResult, ReceivedAt, Replacement,
+    Request, RuleDraft, SearchRequest, SearchResult, Sender, SubjectNeedle, VerifiedCaller,
 };
 
 /// Fits every grammar a text position has.
@@ -450,6 +450,12 @@ fn scoped(seen: &mut Seen, caller: &Caller, claimed: &ClaimedMetadata) {
     seen.debug("Dispatch", &dispatch);
     seen.debug("Outcome", &dispatch.run(&printer));
     seen.check("Authorized", &printer.printed.borrow());
+    let census = engine.census().expect("a scope is in force");
+    seen.debug("Census", &census);
+    for (_, request) in census.requests() {
+        seen.debug("CountRequest", request.request());
+    }
+    seen.debug("ItemCount", &ItemCount::new(3));
     engine.lock();
 }
 

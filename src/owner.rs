@@ -24,7 +24,11 @@ const MAX_SHOWN_CHARS: usize = 320;
 /// How long after the owner has finished the service is given to close its end.
 const CLOSING: Duration = Duration::from_secs(5);
 
-const HELP: &str = "list\napprove <id>\ndeny <id>\nrevoke\nreload\n\
+/// The same while an answer to `scope` is due: no count is started after the service's budget of
+/// 30 seconds, and the last one started has 30 seconds of its own with Apple Mail.
+const CLOSING_COUNTING: Duration = Duration::from_secs(90);
+
+const HELP: &str = "list\napprove <id>\ndeny <id>\nrevoke\nreload\nscope\n\
                     client add <name> [expires=<days>]\nclient list\n\
                     client revoke <name>\nquit\nhelp\n";
 
@@ -41,6 +45,8 @@ pub enum Command {
     Revoke,
     /// Read the policy file again.
     Reload,
+    /// Show the owner scope in force and a count of what it holds (spec 015).
+    Scope,
     /// Register a client of the remote endpoint and be shown its token once. The token does
     /// not expire unless a number of days is given.
     ClientAdd(ClientName, Option<ExpiryDays>),
@@ -58,6 +64,7 @@ pub fn encode(command: Command) -> String {
         Command::Deny(id) => format!("deny {id}"),
         Command::Revoke => "revoke".to_owned(),
         Command::Reload => "reload".to_owned(),
+        Command::Scope => "scope".to_owned(),
         Command::ClientAdd(name, None) => format!("client add {name}"),
         Command::ClientAdd(name, Some(days)) => format!("client add {name} expires={days}"),
         Command::ClientList => "client list".to_owned(),
@@ -154,7 +161,7 @@ fn exactly<'a>(value: &'a Value, members: &[&str]) -> Option<&'a Map<String, Val
     })
 }
 
-const PENDING_MEMBERS: [&str; 19] = [
+const PENDING_MEMBERS: [&str; 22] = [
     "id",
     "operation",
     "caller",
@@ -174,7 +181,96 @@ const PENDING_MEMBERS: [&str; 19] = [
     "received_at",
     "search_text",
     "limit",
+    "scope_kind",
+    "scope_marker",
+    "scope_count",
 ];
+
+/// The most `mailbox` lines of one `scope` answer: a policy binds no more mailboxes.
+const MAX_MAILBOXES: usize = 64;
+
+/// A marker's kind, if it is one of the two words a policy writes.
+fn is_kind(text: &str) -> bool {
+    matches!(text, "container" | "mark")
+}
+
+/// The line of an approval that says under which owner scope the request was decided.
+fn scope_line(value: &Value, read: bool) -> String {
+    let (kind, marker) = (&value["scope_kind"], &value["scope_marker"]);
+    if kind.is_null() && marker.is_null() {
+        return "  owner scope: none".to_owned();
+    }
+    let counted = match value["scope_count"].as_u64() {
+        Some(count) => format!("{count} in scope in this mailbox"),
+        None if value["scope_count"].is_null() => "count unavailable".to_owned(),
+        None => "(invalid)".to_owned(),
+    };
+    // True by construction: a read waits only because its preview passed the core's recheck.
+    let carries = if read {
+        "; this message carries it"
+    } else {
+        ""
+    };
+    format!(
+        "  owner scope: {} {}; {counted}{carries}",
+        bare(kind, is_kind),
+        quoted(marker)
+    )
+}
+
+/// The `mailbox` object of one line of a `scope` answer, as a line of the display, with its
+/// alias for the alignment.
+fn mailbox_line(value: &Value) -> Option<(String, String)> {
+    exactly(value, &["alias", "account", "mailbox", "count", "why"])?;
+    let alias = bare(&value["alias"], is_name);
+    let counted = match value["count"].as_u64() {
+        Some(count) if value["why"].is_null() => {
+            format!("{count} in scope, counted by the mail source")
+        }
+        None if value["count"].is_null()
+            && matches!(
+                value["why"].as_str(),
+                Some("unsupported" | "unavailable" | "not_counted")
+            ) =>
+        {
+            "count unavailable".to_owned()
+        }
+        _ => return None,
+    };
+    Some((alias, counted))
+}
+
+/// The closing line of a `scope` answer with the `mailbox` lines that came before it.
+fn scope_answer(value: &Value, mailboxes: &[(String, String)]) -> Option<String> {
+    exactly(value, &["ok", "revision", "kind", "marker", "mailboxes"])?;
+    if value["mailboxes"].as_u64() != Some(mailboxes.len() as u64) {
+        return None;
+    }
+    let (revision, kind, marker) = (&value["revision"], &value["kind"], &value["marker"]);
+    if kind.is_null() && marker.is_null() {
+        if !mailboxes.is_empty() {
+            return None;
+        }
+        return Some(match revision.as_u64() {
+            Some(revision) => format!("owner scope: none (policy revision {revision})\n"),
+            None if revision.is_null() => "owner scope: no policy in force\n".to_owned(),
+            None => return None,
+        });
+    }
+    let mut out = format!(
+        "owner scope: {} {} (policy revision {})\n",
+        bare(kind, is_kind),
+        quoted(marker),
+        number(revision)
+    );
+    let width = mailboxes.iter().map(|(alias, _)| alias.len()).max();
+    let width = width.unwrap_or_default();
+    for (alias, counted) in mailboxes {
+        // Writing to a `String` cannot fail.
+        let _ = writeln!(out, "  {alias:<width$}  {counted}");
+    }
+    Some(out)
+}
 
 /// The display of one waiting request.
 fn pending(value: &Value, wait_s: Option<u64>) -> Option<String> {
@@ -229,6 +325,7 @@ fn pending(value: &Value, wait_s: Option<u64>) -> Option<String> {
         bare(&value["rule"], is_name),
         number(&value["revision"])
     );
+    let _ = writeln!(out, "{}", scope_line(value, operation == "mail.read"));
     if operation == "mail.read" {
         let _ = writeln!(
             out,
@@ -264,9 +361,13 @@ enum Heard {
     Hello(String, Option<u64>),
     Busy,
     Show(String),
+    /// The whole answer to `scope`.
+    Scope(String),
+    /// A line kept until the one that closes its answer.
+    Kept,
 }
 
-fn hear(line: &[u8], wait_s: Option<u64>) -> Heard {
+fn hear(line: &[u8], wait_s: Option<u64>, mailboxes: &mut Vec<(String, String)>) -> Heard {
     let shown = serde_json::from_slice::<Value>(line)
         .ok()
         .and_then(|value| {
@@ -281,6 +382,18 @@ fn hear(line: &[u8], wait_s: Option<u64>) -> Heard {
             }
             if exactly(&value, &["pending"]).is_some() {
                 return pending(&value["pending"], wait_s).map(Heard::Show);
+            }
+            if exactly(&value, &["mailbox"]).is_some() {
+                if mailboxes.len() == MAX_MAILBOXES {
+                    return None;
+                }
+                mailboxes.push(mailbox_line(&value["mailbox"])?);
+                return Some(Heard::Kept);
+            }
+            if value["ok"] == "scope" {
+                let shown = scope_answer(&value, mailboxes);
+                mailboxes.clear();
+                return shown.map(Heard::Scope);
             }
             if exactly(&value, &["closed"]).is_some() {
                 let closed = &value["closed"];
@@ -423,6 +536,7 @@ fn typed(line: &str) -> Typed {
         ["deny", id] => with(id, Command::Deny),
         ["revoke"] => Typed::Send(Command::Revoke),
         ["reload"] => Typed::Send(Command::Reload),
+        ["scope"] => Typed::Send(Command::Scope),
         ["client", "add", name] => ClientName::parse(name).map_or(Typed::BadName, |name| {
             Typed::Send(Command::ClientAdd(name, None))
         }),
@@ -519,13 +633,22 @@ pub fn run(
         let _ = output.flush();
     };
     let mut wait_s = None;
+    let mut mailboxes = Vec::new();
+    // The `scope` words sent and not yet answered.
+    let mut counting = 0_usize;
     let mut greeted = false;
     let mut finish = Some(finish);
     loop {
         let message = if finish.is_some() {
             receiver.recv().ok()
         } else {
-            receiver.recv_timeout(CLOSING).ok()
+            receiver
+                .recv_timeout(if counting > 0 {
+                    CLOSING_COUNTING
+                } else {
+                    CLOSING
+                })
+                .ok()
         };
         let over = |greeted, finished: bool| match (greeted, finished) {
             (false, _) => Ended::KeyRefused,
@@ -535,7 +658,7 @@ pub fn run(
         match message {
             None => return over(greeted, finish.is_none()),
             Some(Message::Service(None)) => return over(greeted, finish.is_none()),
-            Some(Message::Service(Some(line))) => match hear(&line, wait_s) {
+            Some(Message::Service(Some(line))) => match hear(&line, wait_s, &mut mailboxes) {
                 Heard::Hello(said, seconds) => {
                     show(&said);
                     greeted = true;
@@ -546,6 +669,11 @@ pub fn run(
                     return Ended::Busy;
                 }
                 Heard::Show(text) => show(&text),
+                Heard::Scope(text) => {
+                    counting = counting.saturating_sub(1);
+                    show(&text);
+                }
+                Heard::Kept => {}
             },
             Some(Message::Typed(line)) => {
                 if finish.is_none() {
@@ -554,6 +682,7 @@ pub fn run(
                 let action = line.as_deref().map_or(Typed::Quit, typed);
                 match action {
                     Typed::Send(command) => {
+                        counting += usize::from(command == Command::Scope);
                         let line = format!("{}\n", encode(command));
                         // A failed write is followed by the end of the service's side.
                         let _ = to_service.write_all(line.as_bytes());

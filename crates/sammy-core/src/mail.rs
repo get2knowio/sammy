@@ -11,7 +11,7 @@ use std::fmt;
 use crate::engine::{Authorized, ForOwner};
 use crate::grammar::is_name;
 use crate::operation::Operation;
-use crate::scope::{MarkerKind, Observed};
+use crate::scope::{ItemCount, MarkerKind, Observed};
 
 /// One argument value as the transport adapter received it.
 #[derive(Clone, PartialEq)]
@@ -634,6 +634,40 @@ pub enum MailError {
     UnknownMessage,
 }
 
+/// A request for a count of the items in scope in one bound mailbox, for the owner. It says
+/// nothing but that a count is asked; the binding and the scope travel in the
+/// [`ForOwner`] that holds it, which only the engine builds.
+///
+/// A provider can take one and count:
+///
+/// ```
+/// use sammy_core::{CountRequest, ForOwner, MailProvider};
+///
+/// fn call<P: MailProvider>(provider: &P, given: ForOwner<'_, CountRequest>) {
+///     let _ = provider.count(given);
+/// }
+/// ```
+///
+/// Nothing outside the core can write a request down:
+///
+/// ```compile_fail,E0423
+/// use sammy_core::CountRequest;
+///
+/// fn make() -> CountRequest {
+///     CountRequest(())
+/// }
+/// ```
+pub struct CountRequest(());
+
+/// The one value there is, for the engine.
+pub(crate) const COUNT: CountRequest = CountRequest(());
+
+impl fmt::Debug for CountRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("CountRequest")
+    }
+}
+
 /// The narrow interface a mail adapter implements. A provider holds no policy and decides no
 /// access: it can only be called with an [`Authorized`] request.
 ///
@@ -705,6 +739,13 @@ pub trait MailProvider {
     /// The four fields of the one message a waiting read names, for the owner's display only,
     /// under the same scope as [`MailProvider::read`]. It returns no body.
     fn preview(&self, _request: ForOwner<'_, ReadRequest>) -> Result<MessageSummary, MailError> {
+        Err(MailError::Unsupported)
+    }
+
+    /// How many items of [`ForOwner::binding`] are in scope at this moment, for the owner's
+    /// display only. It returns nothing about any item. A provider that cannot count keeps
+    /// this default.
+    fn count(&self, _request: ForOwner<'_, CountRequest>) -> Result<ItemCount, MailError> {
         Err(MailError::Unsupported)
     }
 }

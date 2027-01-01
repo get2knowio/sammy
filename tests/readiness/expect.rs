@@ -108,7 +108,7 @@ mod served {
     ];
 
     /// OWN §5, the `pending` object "has exactly these members".
-    pub const PENDING_MEMBERS: [&str; 19] = [
+    pub const PENDING_MEMBERS: [&str; 22] = [
         "id",
         "operation",
         "caller",
@@ -128,6 +128,10 @@ mod served {
         "received_at",
         "search_text",
         "limit",
+        // Spec 015, contracts/owner-view.md §2.
+        "scope_kind",
+        "scope_marker",
+        "scope_count",
     ];
     /// OWN §5, `verified`.
     pub const VERIFIED: &str = "local endpoint, shared local profile";

@@ -45,6 +45,17 @@ pub const SUPPORTED: bool = true;
 #[cfg(not(target_os = "macos"))]
 pub const SUPPORTED: bool = false;
 
+/// The kinds of owner-scope marker this build applies (spec 015): a mailbox (`container`)
+/// exactly where the provider is supported, and a `mark` never.
+pub const MARKERS: sammy_core::MarkerSupport = sammy_core::MarkerSupport {
+    container: if SUPPORTED {
+        sammy_core::ProviderSupport::Supported
+    } else {
+        sammy_core::ProviderSupport::Unsupported
+    },
+    mark: sammy_core::ProviderSupport::Unsupported,
+};
+
 /// The most messages of a mailbox that are searched. A larger mailbox is unsupported rather
 /// than searched in part. The script carries the same number.
 pub const MAX_MESSAGES: usize = 5_000;

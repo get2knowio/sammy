@@ -19,7 +19,7 @@ use std::sync::{Condvar, Mutex, MutexGuard};
 use std::time::Duration;
 
 use sammy_core::{
-    Engine, Grant, MessageSummary, Operation, PendingApproval, PolicyRevision, RuleId,
+    Engine, Grant, MarkerKind, MessageSummary, Operation, PendingApproval, PolicyRevision, RuleId,
 };
 
 use crate::clients::ClientRef;
@@ -121,6 +121,14 @@ pub struct Shown {
     pub message: Option<MessageSummary>,
     /// For a search: the text and the limit.
     pub search: Option<(String, u8)>,
+    /// The kind of the owner scope's marker, if the request was decided under a scope
+    /// (spec 015).
+    pub scope_kind: Option<MarkerKind>,
+    /// The marker of that scope, as the owner's policy writes it.
+    pub scope_marker: Option<String>,
+    /// How many items of the request's mailbox are in scope, as the mail source counted them;
+    /// `None` without a scope or when the count could not be made.
+    pub scope_count: Option<u64>,
 }
 
 impl fmt::Debug for Shown {

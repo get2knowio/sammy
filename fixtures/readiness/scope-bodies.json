@@ -1,0 +1,61 @@
+{
+  "schema": 1,
+  "bodies": [
+    {
+      "id": "sc-in-01",
+      "body": "zq7 in scope body sc-in-01\n"
+    },
+    {
+      "id": "sc-in-02",
+      "body": "zq7 in scope body sc-in-02\n"
+    },
+    {
+      "id": "sc-in-03",
+      "body": "zq7 in scope body sc-in-03\n"
+    },
+    {
+      "id": "sc-in-04",
+      "body": "zq7 in scope body sc-in-04\n"
+    },
+    {
+      "id": "sc-in-05",
+      "body": "zq7 in scope body sc-in-05\n"
+    },
+    {
+      "id": "sc-in-06",
+      "body": "zq7 in scope body sc-in-06\n"
+    },
+    {
+      "id": "sc-in-07",
+      "body": "zq7 in scope body sc-in-07\n"
+    },
+    {
+      "id": "sc-out-01",
+      "body": "ZQ7-OS-BODY-out-1\n"
+    },
+    {
+      "id": "sc-out-02",
+      "body": "ZQ7-OS-BODY-out-2\n"
+    },
+    {
+      "id": "sc-out-03",
+      "body": "ZQ7-OS-BODY-out-3\n"
+    },
+    {
+      "id": "sc-out-04",
+      "body": "ZQ7-OS-BODY-out-4\n"
+    },
+    {
+      "id": "sc-out-05",
+      "body": "ZQ7-OS-BODY-archive\n"
+    },
+    {
+      "id": "sc-w-in-01",
+      "body": "zq7 in scope body sc-w-in-01\n"
+    },
+    {
+      "id": "sc-w-out-01",
+      "body": "ZQ7-OS-BODY-work\n"
+    }
+  ]
+}

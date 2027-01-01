@@ -14,12 +14,12 @@ use crate::decision::{Decision, Denial, Provenance, Reason};
 use crate::device::DeviceId;
 use crate::host::{HostState, OsPermission, ProviderSupport};
 use crate::mail::{
-    InvalidRequest, MailError, MailProvider, MailboxAlias, MessageSummary, RawArguments,
-    ReadRequest, ReadResult, Request, SearchRequest, SearchResult,
+    COUNT, CountRequest, InvalidRequest, MailError, MailProvider, MailboxAlias, MessageSummary,
+    RawArguments, ReadRequest, ReadResult, Request, SearchRequest, SearchResult,
 };
 use crate::operation::Operation;
 use crate::policy::{Binding, Effect, Policy, PolicyRevision, Rule, RuleId};
-use crate::scope::OwnerScope;
+use crate::scope::{ItemCount, OwnerScope};
 
 /// One call to decide.
 ///
@@ -340,6 +340,11 @@ impl PendingApproval {
         &self.binding
     }
 
+    /// The owner scope of the policy the call was decided under, for the owner's display.
+    pub fn scope(&self) -> Option<&OwnerScope> {
+        self.scope.as_ref()
+    }
+
     /// Who asked.
     pub fn caller(&self) -> &Caller {
         &self.caller
@@ -359,14 +364,7 @@ impl PendingApproval {
     /// runs: like a [`Dispatch`], it rechecks the engine's generation itself, before the
     /// provider is called and again before the preview is released.
     pub fn preview<P: MailProvider + ?Sized>(&self, provider: &P) -> Result<Preview, PreviewError> {
-        let unchanged = || {
-            if self.current.load(Ordering::SeqCst) == self.generation {
-                return Ok(());
-            }
-            let denial = Denial::new(Reason::PolicyChanged, self.provenance.clone());
-            Err(PreviewError::Refused(denial))
-        };
-        unchanged()?;
+        self.unchanged()?;
         let Request::Read(request) = &self.request else {
             return Err(PreviewError::NotARead);
         };
@@ -375,12 +373,38 @@ impl PendingApproval {
             binding: &self.binding,
             scope: self.scope.as_ref(),
         });
-        unchanged()?;
+        self.unchanged()?;
         let message = found.map_err(PreviewError::Failed)?;
         if message.id() != request.id() || !in_scope(self.scope.as_ref(), &message) {
             return Err(PreviewError::Failed(MailError::ProviderFailure));
         }
         Ok(Preview { message })
+    }
+
+    /// How many items of the request's own binding are in scope, for the owner's display. The
+    /// provider's count, which the core cannot check. As [`PendingApproval::preview`], it
+    /// rechecks the generation before the provider is called and again before the number is
+    /// released. Without an owner scope the provider is not asked.
+    pub fn count<P: MailProvider + ?Sized>(&self, provider: &P) -> Result<ItemCount, PreviewError> {
+        self.unchanged()?;
+        let Some(scope) = self.scope.as_ref() else {
+            return Err(PreviewError::Failed(MailError::Unsupported));
+        };
+        let found = provider.count(ForOwner {
+            request: &COUNT,
+            binding: &self.binding,
+            scope: Some(scope),
+        });
+        self.unchanged()?;
+        found.map_err(PreviewError::Failed)
+    }
+
+    fn unchanged(&self) -> Result<(), PreviewError> {
+        if self.current.load(Ordering::SeqCst) == self.generation {
+            return Ok(());
+        }
+        let denial = Denial::new(Reason::PolicyChanged, self.provenance.clone());
+        Err(PreviewError::Refused(denial))
     }
 }
 
@@ -657,9 +681,10 @@ impl fmt::Debug for Dispatch {
     }
 }
 
-/// The authority to look up, for the owner's display, the four fields of the one message a
-/// waiting read names. It is not an [`Authorized`] value and converts to and from nothing; only
-/// [`Engine::preview`] and [`PendingApproval::preview`] create it.
+/// An authority for the owner's display: to look up the four fields of the one message a
+/// waiting read names, or to count the items in scope in one bound mailbox. It is not an
+/// [`Authorized`] value and converts to and from nothing; only [`Engine::preview`],
+/// [`PendingApproval::preview`], [`PendingApproval::count`] and a [`Census`] create it.
 ///
 /// A provider previews with it (CF-23):
 ///
@@ -746,6 +771,69 @@ impl Preview {
 impl fmt::Debug for Preview {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("Preview(<redacted>)")
+    }
+}
+
+/// What to count for the owner: the scope in force and, for each binding of that policy, one
+/// authority to count it. Only [`Engine::census`] builds one. It owns what it holds, so that a
+/// host need not hold the engine while a provider counts.
+///
+/// A host can take one and ask a provider:
+///
+/// ```
+/// use sammy_core::{Census, MailProvider};
+///
+/// fn count<P: MailProvider>(census: &Census, provider: &P) {
+///     for (_, request) in census.requests() {
+///         let _ = provider.count(request);
+///     }
+/// }
+/// ```
+///
+/// It cannot write one down:
+///
+/// ```compile_fail,E0451
+/// use sammy_core::{Census, OwnerScope, PolicyRevision};
+///
+/// fn make(revision: PolicyRevision, scope: OwnerScope) -> Census {
+///     Census { revision, scope, bindings: Vec::new() }
+/// }
+/// ```
+pub struct Census {
+    revision: PolicyRevision,
+    scope: OwnerScope,
+    bindings: Vec<Binding>,
+}
+
+impl Census {
+    /// The revision of the policy it was taken from.
+    pub fn revision(&self) -> PolicyRevision {
+        self.revision
+    }
+
+    /// That policy's owner scope.
+    pub fn scope(&self) -> &OwnerScope {
+        &self.scope
+    }
+
+    /// Each binding, in the policy's order, with the authority to count it under the scope.
+    pub fn requests(&self) -> impl Iterator<Item = (&Binding, ForOwner<'_, CountRequest>)> {
+        self.bindings.iter().map(|binding| {
+            let request = ForOwner {
+                request: &COUNT,
+                binding,
+                scope: Some(&self.scope),
+            };
+            (binding, request)
+        })
+    }
+}
+
+impl fmt::Debug for Census {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Census")
+            .field("revision", &self.revision)
+            .finish_non_exhaustive()
     }
 }
 
@@ -1262,6 +1350,17 @@ impl Engine {
             scope: grant.scope,
             generation: grant.generation,
             current: Arc::clone(&self.generation),
+        })
+    }
+
+    /// What the owner may ask a provider to count: nothing while locked or while the policy in
+    /// force has no owner scope.
+    pub fn census(&self) -> Option<Census> {
+        let policy = self.in_force()?;
+        Some(Census {
+            revision: policy.revision(),
+            scope: policy.owner_scope()?.clone(),
+            bindings: policy.bindings().to_vec(),
         })
     }
 

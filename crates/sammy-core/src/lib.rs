@@ -42,18 +42,20 @@ pub use clock::Moment;
 pub use decision::{Decision, Denial, Disclosure, Provenance, Reason};
 pub use device::DeviceId;
 pub use engine::{
-    Authorized, Call, Dispatch, Engine, ForOwner, Grant, Outcome, PendingApproval, Permit, Preview,
-    PreviewError, Replacement,
+    Authorized, Call, Census, Dispatch, Engine, ForOwner, Grant, Outcome, PendingApproval, Permit,
+    Preview, PreviewError, Replacement,
 };
 pub use host::{HostState, OsPermission, ProviderCapabilities, ProviderSupport};
 pub use mail::{
-    Field, InvalidRequest, Limit, MailError, MailProvider, MailboxAlias, MessageBody, MessageId,
-    MessageSummary, RawArguments, RawValue, ReadRequest, ReadResult, ReceivedAt, Request,
-    SearchRequest, SearchResult, Sender, SubjectNeedle,
+    CountRequest, Field, InvalidRequest, Limit, MailError, MailProvider, MailboxAlias, MessageBody,
+    MessageId, MessageSummary, RawArguments, RawValue, ReadRequest, ReadResult, ReceivedAt,
+    Request, SearchRequest, SearchResult, Sender, SubjectNeedle,
 };
 pub use operation::Operation;
 pub use policy::{
     Binding, BindingDraft, Effect, Location, Policy, PolicyDefect, PolicyDraft, PolicyError,
     PolicyRevision, Rule, RuleDraft, RuleId,
 };
-pub use scope::{Marker, MarkerKind, MarkerSupport, Observed, OwnerScope, OwnerScopeDraft};
+pub use scope::{
+    ItemCount, Marker, MarkerKind, MarkerSupport, Observed, OwnerScope, OwnerScopeDraft,
+};

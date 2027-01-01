@@ -7,8 +7,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use sammy::{bodies_file, policy_file, store_file};
 use sammy_core::{
-    Authorized, Engine, ForOwner, MailError, MailProvider, MarkerKind, MessageBody, MessageSummary,
-    OwnerScope, ReadRequest, ReadResult, SearchRequest, SearchResult,
+    Authorized, CountRequest, Engine, ForOwner, ItemCount, MailError, MailProvider, MarkerKind,
+    MessageBody, MessageSummary, OwnerScope, ReadRequest, ReadResult, SearchRequest, SearchResult,
 };
 use sammy_mail_memory::{MARKERS, MemoryProvider, MemoryStore, StoredMessage};
 use serde_json::Value;
@@ -160,6 +160,10 @@ impl MailProvider for Swapping {
 
     fn preview(&self, given: ForOwner<'_, ReadRequest>) -> Result<MessageSummary, MailError> {
         self.now().preview(given)
+    }
+
+    fn count(&self, given: ForOwner<'_, CountRequest>) -> Result<ItemCount, MailError> {
+        self.now().count(given)
     }
 }
 
@@ -324,6 +328,11 @@ impl MailProvider for Faulty {
         let message = self.found(given.binding(), given.request().id(), given.scope())?;
         Ok(self.stamped(message, 0, given.scope()))
     }
+
+    /// It never counts: contracts/synthetic-store.md §5, for row SV04.
+    fn count(&self, _: ForOwner<'_, CountRequest>) -> Result<ItemCount, MailError> {
+        Err(MailError::ProviderFailure)
+    }
 }
 
 /// Keeps, for every item a provider returned, whether it reported a marker.
@@ -367,5 +376,9 @@ impl<P: MailProvider> MailProvider for Watching<P> {
         let summary = self.inner.preview(given)?;
         self.saw(&summary);
         Ok(summary)
+    }
+
+    fn count(&self, given: ForOwner<'_, CountRequest>) -> Result<ItemCount, MailError> {
+        self.inner.count(given)
     }
 }

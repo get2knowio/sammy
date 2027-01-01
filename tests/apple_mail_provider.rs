@@ -26,8 +26,8 @@ use provider_contract::{ContractStore, message};
 use sammy::provider::AppleMailHost;
 use sammy::service::Host;
 use sammy_core::{
-    Decision, Engine, MailError, MailProvider, MarkerSupport, OsPermission, Outcome, Policy,
-    ProviderSupport, RawArguments, RawValue, SearchResult,
+    Decision, Engine, MailError, MailProvider, MarkerKind, MarkerSupport, OsPermission, Outcome,
+    Policy, ProviderSupport, RawArguments, RawValue, SearchResult,
 };
 use sammy_mail_apple::{AppleMailProvider, FixedScript, IdSource, TransportError};
 
@@ -291,53 +291,208 @@ fn a05_reading_is_unsupported_and_asks_nothing() {
     }
 }
 
-/// A search under each kind of owner scope, on a host that supports searching and applies these
-/// kinds of marker: the error, and how often the provider and Mail were asked.
-fn under_a_scope(markers: MarkerSupport) -> Vec<(serde_json::Value, u64, usize)> {
+/// The values the scoped rows bind: `personal`/`INBOX`, as the stand-in names them.
+fn scoped(kind: &str) -> (Engine, Policy) {
     let (_, mailbox) = support::names("personal", "INBOX");
-    [("container", mailbox.as_str()), ("mark", "ai-ok")]
-        .into_iter()
-        .map(|(kind, marker)| {
-            let bound = support::bound(support::names, support::PERSONAL, "personal", "INBOX");
-            let mut host = HostWith::without_read();
-            host.0.capabilities = host.0.capabilities.with_markers(markers);
-            let (rig, stand_in) = rig(
-                support::scoped_policy(bound, kind, marker),
-                StandIn::fixtures(),
-                host,
-            );
-            let reply = json(&send(&*rig.service, &default_request("3")));
-            (
-                tool_error(&reply)["code"].clone(),
-                rig.spy().calls(),
-                stand_in.calls().len(),
-            )
-        })
+    let marker = if kind == "container" {
+        mailbox.as_str()
+    } else {
+        "ai-ok"
+    };
+    let policy = || {
+        let bound = support::bound(support::names, support::PERSONAL, "personal", "INBOX");
+        support::scoped_policy(bound, kind, marker)
+    };
+    (Engine::new(support::device(), policy()), policy())
+}
+
+const BOTH: MarkerSupport = MarkerSupport {
+    container: ProviderSupport::Supported,
+    mark: ProviderSupport::Supported,
+};
+
+/// One allowed search on a host that applies these kinds of marker.
+fn scoped_outcome(
+    engine: &Engine,
+    provider: &AppleMailProvider<StandIn>,
+    markers: MarkerSupport,
+) -> Outcome {
+    let mut call = support::CallData::search();
+    call.host.capabilities = call.host.capabilities.with_markers(markers);
+    match engine.decide(call.call()) {
+        Decision::Allow(permit) => engine.execute(permit, provider),
+        Decision::Deny(denial) => panic!("denied: {denial:?}"),
+        Decision::Ask(_) => panic!("the policy allows it"),
+    }
+}
+
+#[test]
+fn sa01_a_container_scope_asks_mail_what_no_scope_asks_and_stamps_every_item() {
+    let (engine, _) = scoped("container");
+    let (marked, stand_in) = provider();
+    let Outcome::Served(under) = scoped_outcome(&engine, &marked, BOTH) else {
+        panic!("not served under the scope");
+    };
+    // The same provider, so that the identifiers are of one process and comparable.
+    let plain = served(&marked, "personal-inbox", "receipt", 5.0);
+
+    // The same script and the same two arguments, with the scope and without it.
+    assert_eq!(stand_in.calls(), [given("personal"), given("personal")]);
+    assert!(!under.messages().is_empty());
+    assert_eq!(under.messages().len(), plain.messages().len());
+    let (_, mailbox) = support::names("personal", "INBOX");
+    for (seen, bare) in under.messages().iter().zip(plain.messages()) {
+        assert_eq!(
+            (seen.id(), seen.sender(), seen.subject(), seen.received_at()),
+            (bare.id(), bare.sender(), bare.subject(), bare.received_at())
+        );
+        let stamp = seen.observation().expect("stamped");
+        assert_eq!(
+            (stamp.kind(), stamp.text()),
+            (MarkerKind::Container, mailbox.as_str())
+        );
+        assert!(bare.observation().is_none());
+    }
+}
+
+#[test]
+fn sa02_a_mark_scope_is_refused_by_the_engine_and_by_the_provider_itself() {
+    let (engine, _) = scoped("mark");
+    // The engine, with the host reporting what Apple Mail supports: the provider is not entered.
+    let (provider_, stand_in) = provider();
+    let mut call = support::CallData::search();
+    call.host.capabilities = call
+        .host
+        .capabilities
+        .with_markers(sammy_mail_apple::MARKERS);
+    let Decision::Deny(denial) = engine.decide(call.call()) else {
+        panic!("not denied");
+    };
+    assert_eq!(denial.reason().to_string(), "unsupported");
+    assert_eq!((provider_.calls(), stand_in.calls().len()), (0, 0));
+
+    // A host that reports wrongly: the provider refuses and Mail is not asked.
+    let outcome = scoped_outcome(&engine, &provider_, BOTH);
+    assert!(
+        matches!(outcome, Outcome::Failed(MailError::Unsupported)),
+        "{outcome:?}"
+    );
+    assert_eq!((provider_.calls(), stand_in.calls().len()), (1, 0));
+}
+
+#[test]
+fn sa04_a_mailbox_the_marker_names_that_is_missing_or_twice_there_is_unknown() {
+    for kind in ["mailbox-missing", "mailbox-ambiguous"] {
+        let (engine, _) = scoped("container");
+        let (provider_, stand_in) = providing(StandIn::answering(Ok(error_answer(kind))));
+        let outcome = scoped_outcome(&engine, &provider_, BOTH);
+        assert!(
+            matches!(outcome, Outcome::Failed(MailError::UnknownMailbox)),
+            "{kind}: {outcome:?}"
+        );
+        assert_eq!(stand_in.calls().len(), 1);
+    }
+}
+
+/// Spec 015, FR-031: what `AppleMailHost` itself says of markers.
+#[test]
+fn sa05_a_container_is_supported_exactly_where_the_provider_is_and_a_mark_never() {
+    let container = if sammy_mail_apple::SUPPORTED {
+        ProviderSupport::Supported
+    } else {
+        ProviderSupport::Unsupported
+    };
+    let markers = MarkerSupport {
+        container,
+        mark: ProviderSupport::Unsupported,
+    };
+    assert_eq!(sammy_mail_apple::MARKERS, markers);
+    assert_eq!(AppleMailHost.state().capabilities.markers(), markers);
+}
+
+/// The count of each binding of a scoped policy.
+fn counts(engine: &Engine, provider: &AppleMailProvider<StandIn>) -> Vec<Result<u64, MailError>> {
+    let census = engine.census().expect("a scope");
+    census
+        .requests()
+        .map(|(_, request)| provider.count(request).map(|count| count.get()))
         .collect()
 }
 
-/// Spec 015, FR-031: what `AppleMailHost` itself says of markers. Searching is reported as supported,
-/// as it is not on every platform, so that the refusal is the scope's.
 #[test]
-fn an_owner_scope_is_unsupported_and_asks_nothing() {
-    let markers = AppleMailHost.state().capabilities.markers();
-    assert_eq!(markers, MarkerSupport::default());
-    for (code, provider, application) in under_a_scope(markers) {
-        assert_eq!((code, provider, application), ("unsupported".into(), 0, 0));
+fn sa06_a_count_is_one_run_and_the_number_of_messages_or_unavailable() {
+    let (engine, _) = scoped("container");
+    let (provider_, stand_in) = provider();
+    let inbox = ContractStore::fixtures()
+        .messages
+        .iter()
+        .filter(|m| m.account == "personal" && m.mailbox == "INBOX")
+        .count();
+    assert!(inbox > 1);
+    assert_eq!(counts(&engine, &provider_), [Ok(inbox as u64)]);
+    assert_eq!(stand_in.calls(), [given("personal")]);
+
+    let lines: Vec<String> = (0..5_001)
+        .map(|n| line(&n.to_string(), 0, Some("receipt"), None))
+        .collect();
+    let at = |answer: Answer| {
+        let (provider_, stand_in) = providing(StandIn::answering(answer));
+        let counted = counts(&engine, &provider_);
+        assert_eq!(stand_in.calls().len(), 1);
+        counted
+    };
+    assert_eq!(at(Ok(ok_answer(&lines[..5_000]))), [Ok(5_000)]);
+    // Above the bound, however it is told, the count is unavailable, not unsupported.
+    for answer in [
+        Ok(error_answer("too-many")),
+        Err(TransportError::TooLarge),
+        Err(TransportError::TimedOut),
+    ] {
+        assert_eq!(at(answer), [Err(MailError::Unavailable)]);
     }
+    assert_eq!(at(Ok(ok_answer(&lines))), [Err(MailError::ProviderFailure)]);
+    assert_eq!(
+        at(Ok(error_answer("mailbox-missing"))),
+        [Err(MailError::UnknownMailbox)]
+    );
+    assert_eq!(
+        at(Ok(error_answer("event -1743"))),
+        [Err(MailError::PermissionRequired)]
+    );
+
+    // A mark is not counted, and Mail is not asked.
+    let (engine, _) = scoped("mark");
+    let (provider_, stand_in) = provider();
+    assert_eq!(counts(&engine, &provider_), [Err(MailError::Unsupported)]);
+    assert!(stand_in.calls().is_empty());
 }
 
-/// The provider does not know of scopes. Were a host to say it applied them, the core's recheck
-/// would still release nothing.
+/// A count never waits behind other work in Mail: however many searches a caller has queued, the
+/// owner's endpoint is held no longer than contracts/owner-view.md §3 says.
 #[test]
-fn nothing_is_released_under_a_scope_by_a_host_that_reports_wrongly() {
-    let both = MarkerSupport {
-        container: ProviderSupport::Supported,
-        mark: ProviderSupport::Supported,
-    };
-    for (code, _, _) in under_a_scope(both) {
-        assert_eq!(code, "provider_failure");
-    }
+fn sa06_a_count_does_not_wait_while_mail_is_busy() {
+    let (engine, _) = scoped("container");
+    let (provider_, stand_in) = provider();
+    stand_in.hold();
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let (engine, provider_) = (&engine, &provider_);
+    let counted = std::thread::scope(|scope| {
+        let searching = scope.spawn(|| scoped_outcome(engine, provider_, BOTH));
+        stand_in.await_entered();
+        scope.spawn(move || sender.send(counts(engine, provider_)));
+        // Only a guard against a hang: the search is let go whatever became of the count.
+        let counted = receiver.recv_timeout(std::time::Duration::from_secs(10));
+        stand_in.open();
+        assert!(matches!(
+            searching.join().expect("the search"),
+            Outcome::Served(_)
+        ));
+        counted
+    });
+    assert_eq!(counted, Ok(vec![Err(MailError::Unavailable)]));
+    assert_eq!(stand_in.calls().len(), 1);
+    // Once Mail is free it is asked.
+    assert!(matches!(counts(engine, provider_)[..], [Ok(n)] if n > 1));
 }
 
 #[test]

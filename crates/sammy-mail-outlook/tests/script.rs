@@ -853,3 +853,26 @@ fn ps17_the_lexer_accounts_for_every_character() {
         found_by(extra, "PS17");
     }
 }
+
+#[path = "../../../tests/support/plain_sha256.rs"]
+mod plain_sha256;
+
+/// Spec 015, row SK03: the script is the one from before the owner scope. The constants are the
+/// SHA-256 of the text as it is handed to the transport, taken at commit `b48ce70` and recorded
+/// in `docs/verification/owner-scope.md` §6.
+#[test]
+fn sk03_the_script_is_the_one_from_before_the_owner_scope() {
+    let script = FixedScript::search();
+    assert_eq!(
+        plain_sha256::hex(script.entry()),
+        "05388cf8199e0838f50f614a09f3be67e6e3b1be2ef0e24d63d28850b176f7f3"
+    );
+    assert_eq!(
+        plain_sha256::hex(script.body()),
+        "92604711a17bbb198f631f975bacd12bff24ad87c0590c2e6dfb9c57b7cbdb99"
+    );
+    assert_eq!(
+        plain_sha256::hex(&script.text()),
+        "9bbaad4d6cb85c187e7d011253fd366f20e7b4ff806e7abcf0c328df1441f3f9"
+    );
+}

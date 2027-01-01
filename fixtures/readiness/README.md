@@ -28,6 +28,25 @@ limit 5 gives `rc-p-02`, `rc-p-01`, `rc-p-03`. The file stores the messages in a
 | `policy-send-allowed.json` | the send rule says allow |
 | `policy-work-bound.json` | the work inbox is bound too; the rules are unchanged |
 
+## Owner scope (spec 015)
+
+`scope-store.json` and `scope-bodies.json` are a second store, for rows VW01 to VW18. In
+`personal`/`INBOX` seven messages carry the mark `ai-ok` (`sc-in-01` to `sc-in-07`); four newer
+ones do not (`sc-out-01` to `sc-out-04`, the last marked `ai-other` only), and one more lies in
+`Archive`. `work`/`INBOX` holds one of each. Every string of a message the `ai-ok` mark does not
+reach begins `ZQ7-OS-`.
+
+| Policy | What it is |
+| --- | --- |
+| `policy-scope-mark.json` | scope `mark` / `ai-ok`; binds both inboxes; search and read allowed |
+| `policy-scope-mark-ask.json` | the same, each read asked |
+| `policy-scope-none.json` | the same without the scope |
+| `policy-scope-next.json` | marker `ai-other`, next revision |
+| `policy-scope-same-revision.json` | the same change at the same revision |
+| `policy-scope-refused-kind.json` | an unknown kind |
+| `policy-scope-refused-binding.json` | a container scope with the bindings elsewhere |
+| `policy-scope-container.json` | scope `container` / `INBOX`, which takes nothing from the bound mailboxes (VW16) |
+
 ## Documents made at run time
 
 Rows VR10 and VR11 (spec 013) need a search and a read that take long enough to be raced. The suite

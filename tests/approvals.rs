@@ -123,6 +123,9 @@ fn q03_what_the_owner_is_given() {
             "received_at": "2026-11-15T16:45:10Z",
             "search_text": null,
             "limit": null,
+            "scope_kind": null,
+            "scope_marker": null,
+            "scope_count": null,
         } })
     );
     assert_eq!(rig.spy().reads(), 0);
@@ -535,7 +538,9 @@ fn q21_identifiers_and_the_key_as_arguments() {
 fn q22_mcp_has_no_owner_method() {
     let rig = watched("example");
     let (waiting, _) = one_waiting(&rig);
-    for word in ["approve", "deny", "revoke", "reload", "list", "hello"] {
+    for word in [
+        "approve", "deny", "revoke", "reload", "list", "hello", "scope",
+    ] {
         let method = json(&send_as(
             &rig.service,
             2,
@@ -642,6 +647,9 @@ fn q10_an_answer_at_the_deadline_with_nothing_else_looking() {
         revision: provenance.revision().expect("a revision"),
         message: None,
         search: None,
+        scope_kind: None,
+        scope_marker: None,
+        scope_count: None,
     };
     let clock = ManualClock::new();
     let registry = Registry::new();

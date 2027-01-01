@@ -100,9 +100,9 @@ use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use sammy_core::{
-    Authorized, Binding, ForOwner, MailError, MailProvider, MarkerKind, MarkerSupport, MessageBody,
-    MessageId, MessageSummary, OwnerScope, ProviderSupport, ReadRequest, ReadResult, SearchRequest,
-    SearchResult,
+    Authorized, Binding, CountRequest, ForOwner, ItemCount, MailError, MailProvider, MarkerKind,
+    MarkerSupport, MessageBody, MessageId, MessageSummary, OwnerScope, ProviderSupport,
+    ReadRequest, ReadResult, SearchRequest, SearchResult,
 };
 
 /// One message as the store holds it: where it lies, and the four fields a search may return.
@@ -381,6 +381,7 @@ pub struct MemoryProvider {
     searches: AtomicU64,
     reads: AtomicU64,
     previews: AtomicU64,
+    counts: AtomicU64,
 }
 
 impl MemoryProvider {
@@ -392,6 +393,7 @@ impl MemoryProvider {
             searches: AtomicU64::new(0),
             reads: AtomicU64::new(0),
             previews: AtomicU64::new(0),
+            counts: AtomicU64::new(0),
         }
     }
 
@@ -408,6 +410,11 @@ impl MemoryProvider {
     /// How many times `preview` has been entered.
     pub fn previews(&self) -> u64 {
         self.previews.load(Ordering::SeqCst)
+    }
+
+    /// How many times `count` has been entered.
+    pub fn counts(&self) -> u64 {
+        self.counts.load(Ordering::SeqCst)
     }
 
     /// The store, which nothing the provider does changes.
@@ -487,6 +494,25 @@ impl MailProvider for MemoryProvider {
         self.previews.fetch_add(1, Ordering::SeqCst);
         self.store
             .within(request.binding(), request.scope(), request.request().id())
+    }
+
+    /// The number of messages of the bound pair that are in scope. Only a number leaves.
+    fn count(&self, request: ForOwner<'_, CountRequest>) -> Result<ItemCount, MailError> {
+        self.counts.fetch_add(1, Ordering::SeqCst);
+        let (binding, scope) = (request.binding(), request.scope());
+        let (account, mailbox) = (binding.account(), binding.mailbox());
+        if !self.store.has_mailbox(account, mailbox) {
+            return Err(MailError::UnknownMailbox);
+        }
+        container_is_the_binding(binding, scope)?;
+        let found = self
+            .store
+            .messages
+            .iter()
+            .filter(|message| message.account == account && message.mailbox == mailbox)
+            .filter_map(|message| message.under(scope))
+            .count();
+        Ok(ItemCount::new(found as u64))
     }
 }
 

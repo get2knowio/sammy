@@ -139,6 +139,24 @@ impl fmt::Debug for Observed {
     }
 }
 
+/// How many items carry the marker in one bound container, as a provider counted them. The
+/// core cannot check it: it is the provider's own number, and for the owner only.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ItemCount(u64);
+
+impl ItemCount {
+    /// The number a provider counted.
+    #[must_use]
+    pub fn new(items: u64) -> Self {
+        Self(items)
+    }
+
+    /// The number.
+    pub fn get(self) -> u64 {
+        self.0
+    }
+}
+
 /// Which kinds of marker a provider can apply. A provider that says nothing applies neither.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MarkerSupport {

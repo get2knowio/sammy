@@ -78,6 +78,7 @@ The owner's commands:
 | `deny a-N` | Refuse it |
 | `revoke` | Withdraw every permission at once; both tools disappear |
 | `reload` | Read the policy file again and install it |
+| `scope` | Show the [owner scope](#what-the-owner-controls) in force and how many items it holds in each bound mailbox |
 | `client add <name> [expires=<days>]` | Register a remote client and show its token, once; with `expires=` (1 to 3650) the token ends after that many days |
 | `client list` | Show the remote clients: when each was registered, when its token ends (or `never`), and when it was last used since the service started |
 | `client revoke <name>` | Take a client's token out of use and close its waiting requests |
@@ -214,10 +215,16 @@ The scope does not make marked mail safe to act on, and anything that can file m
 marker puts it in scope. [SECURITY.md](SECURITY.md#what-it-does-not-protect-against) has its
 limits.
 
-Built and tested with the synthetic store only
-([record](docs/verification/owner-scope.md)). With Apple Mail and classic Outlook, every search
-under a policy that has an owner scope is refused as `unsupported`. The owner console does not
-yet show the scope.
+Built and tested with the synthetic store. For Apple Mail, a mailbox can be the marker; a mark
+cannot yet. **Nothing about the owner scope has been observed with Apple Mail. Checks OS01 to
+OS04 have not been run.** ([record](docs/verification/owner-scope.md)) With classic Outlook,
+every search under a policy that has an owner scope is refused as `unsupported`.
+
+At the owner console, `scope` shows the scope in force and how many items the mail source counts
+in each bound mailbox; each approval shows the scope and that count for its own mailbox. While
+`scope` counts, the console does nothing else: a `revoke` typed after it waits, and a request that
+arrives meanwhile is not shown. With Apple Mail that may be up to about 60 seconds (read in code,
+not observed).
 
 ## Two ways to reach the same tools
 

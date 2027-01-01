@@ -40,6 +40,7 @@ New residual risks, continuing §22:
 | RR13 | With a mark as the marker, the time a search takes and the size bound reflect the whole mailbox |
 | RR14 | The audit log names the policy revision, not the scope; which scope a revision had is known only from the owner's copies of the policy file |
 | RR15 | Nothing about the owner scope has been observed with Apple Mail (OS01 to OS19) |
+| RR16 | Each request put before the owner under a scope costs the mail source one count before any approval, and delays the caller's answer by it; the word `scope` holds the owner's endpoint while it counts (added in the review of PR 2) |
 
 ## 2. Rows
 
@@ -93,12 +94,12 @@ Sections, in order:
 6. **The Apple Mail script is unchanged.** The two hashes of S14, the commit they were taken at,
    and the output of the `git diff --exit-code` command.
 7. **Checks on a Mac.** OS01 to OS19, each "not observed", with a pointer to the steps.
-8. **What is not guaranteed.** [enforcement.md](./enforcement.md) §7, RR11 to RR15.
+8. **What is not guaranteed.** [enforcement.md](./enforcement.md) §7, RR11 to RR16.
 9. **Other resources.** The table of research.md §8, under the words "nothing here is built".
 10. **Gaps.** Whatever a run could not show.
 
 `docs/verification/readiness.md` gains the claims of §1 in its §9, a heading "Owner scope
-(spec 015)" in §10 with one line per VW row, RR11 to RR15 in §22, and in §24 the gap "the owner
+(spec 015)" in §10 with one line per VW row, RR11 to RR16 in §22, and in §24 the gap "the owner
 scope with Apple Mail".
 
 `docs/verification/macos.md` gains OS01 to OS04 as four rows after N26 in its step table, each

@@ -147,3 +147,16 @@ The owner's endpoint key is not a fixture: the service makes a new one for each 
 reads `<dir>/o.key`, uses it in memory to greet and to scan (VK08), and never writes it to any
 file, transcript or message, including failure messages of its own assertions: a failed scan
 reports the surface and the string's *name* (`owner key`), never its value.
+
+## 7. Owner scope (spec 015)
+
+In `fixtures/readiness/`, beside the files above, none of which changed. What each holds is in
+[that directory's README](../../../fixtures/readiness/README.md); the design is
+[synthetic-store.md](../../015-owner-scope-filter/contracts/synthetic-store.md) §4.
+
+`scope-store.json`, `scope-bodies.json`, `policy-scope-mark.json`, `policy-scope-mark-ask.json`,
+`policy-scope-none.json`, `policy-scope-next.json`, `policy-scope-same-revision.json`,
+`policy-scope-refused-kind.json`, `policy-scope-refused-binding.json`, and
+`policy-scope-container.json`, which row VW16 needs. Every string of a message the mark `ai-ok`
+does not reach begins `ZQ7-OS-` (`zq7-os-` in an address), and the scope rows check that none is
+on any surface.

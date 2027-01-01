@@ -27,6 +27,10 @@ the macOS-only code has been executed.
   binding and a signed application (#65); and who runs the native checklist, on what profile.
   Which program receives the consent (#66) bears on the first.
 
+Added by spec 015 (2027-01-01): Apple Mail accepts a mailbox as the marker of an owner scope,
+shown against the stand-in alone. **Nothing about the owner scope has been observed with Apple
+Mail. Checks OS01 to OS04 have not been run.**
+
 ## Labels
 
 - **observed**: a command was run and its result seen (platform named).
@@ -438,6 +442,10 @@ Do not paste message text other than fixture text.
 | N24 | Spec 011: Mail suspended, the starter killed | As N23, but start the N04 command, kill the comparison tool two seconds later, leave Mail suspended, and run the `ps` line every ten seconds for five minutes; then `kill -CONT` | Whether `osascript` ends by itself, after how many seconds, and what it would have answered if that can be seen. **This is the observation the feature cannot make here** | not observed |
 | N25 | Spec 011: an orderly stop during a search | With Mail running normally, start the service of N21 with `--exit-when-stdin-closes` added, send the search of N21 and end the service's standard input at once; then run the `ps` line *(unverified)* | Whether `osascript` remains, and for how long | not observed |
 | N26 | Spec 013: a revocation while Mail is answering. Synthetic profile only, with a large synthetic mailbox; run **before** N22 | Start the service of N21 with `--control /tmp/sammy-apple/o`, attach `sammy owner --control /tmp/sammy-apple/o` in a third terminal, under a policy that allows search; send a search that matches many messages and give `revoke` from the owner's interface while Mail is answering | The reply, the call's record in the audit file (expected `suppressed` if the revocation landed during the call), and whether Mail showed anything. Part of #13 | not observed |
+| OS01 | Spec 015: Mail's scripting dictionary, for an owner scope ([research §9](../../specs/015-owner-scope-filter/research.md)). Synthetic profile only, as all four | Script Editor ▸ File ▸ Open Dictionary ▸ Mail | The macOS and Mail versions. Confirm or correct: `message` has `flag index`, `flagged status`, `background color`, `all headers`, `mailbox`; `rule` has `move message`, `copy message`, `mark flag index`; no class or property mentions tags, keywords, labels or Smart Mailboxes | not observed |
+| OS02 | Spec 015: the marker mailbox exists by name, once | In the test IMAP account create a mailbox "AI OK" on the server, not "On My Mac"; run the listing of N03 *(unverified)* | The name as Mail gives it, and how a mailbox created inside another is named | not observed |
+| OS03 | Spec 015: a mailbox as the marker returns only the messages in it. Take the snapshot of N10 first | Move one synthetic message into "AI OK" and copy a second in, by hand. `cargo run --locked --example apple_mail_native_check -- once <account-id> "AI OK"`, then `... -- scoped <account-id> "AI OK"`; then compare the snapshot as N12 | Both lines: the number of messages returned, whether each was stamped, the count (expected two messages). Whether the moved message's identifier changed and whether the copy has its own. Whether the two snapshots are equal | not observed |
+| OS04 | Spec 015: nothing else leaks in. Between the same two snapshots | Create a mailbox inside "AI OK" and put a third message there. Make two synthetic messages one conversation, with only one of them in "AI OK". Repeat the two commands of OS03 | The same. Expected: still two. If more, write the limit into README and SECURITY in plain words, or withdraw the mapping | not observed |
 | N22 | Clean-up | Delete the test accounts' messages and the test user account, or keep the profile for the next run; `tccutil reset AppleEvents` | What was left in place | not observed |
 
 ### 4. The policy for these steps
@@ -458,6 +466,7 @@ line.
 | `cases` | `<personal-id> <work-id>` | Per case of `fixtures/mail/cases.json`: `case <name>: expected <labels or code>; returned <labels or code>; match\|differ`, followed, for each fixture message returned for the first time, by `<label>: sender-name ok\|differs, sender-address ok\|differs, subject ok, received ok\|differs`. Last line: `<n> of 23 match`. Exit 0 only if all match, else 1 |
 | `once` | `<account> <mailbox>` | One search for `receipt` with limit 5 under a policy that binds one alias to the two values given: `returned <n> message(s)` or the error code (exit 1). No labels are printed |
 | `ids` | `<account> <mailbox>` | The same search twice with one provider: `stable within run: yes|no` |
+| `scoped` | `<account> <mailbox>` | Spec 015: the search of `once` under an owner scope whose marker is the mailbox, and the provider's count: `scoped: <served or error code>; <n> message(s); every one stamped: yes\|no\|-; count <n or error code>` (exit 1 if not served). It sets, moves, flags and deletes nothing |
 
 The two cases that name an unbound alias are denied by the policy core before any provider:
 `returned denied` counts as a match for their recorded `unknown_mailbox`. Where the tied pair is

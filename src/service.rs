@@ -34,9 +34,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard};
 
 use sammy_core::{
     Call, Caller, ClaimedMetadata, Decision, Denial, Disclosure, Engine, Field, HostState,
-    MailError, MailProvider, Moment, Operation, OsPermission, Outcome, PendingApproval, Policy,
-    PolicyRevision, PreviewError, ProviderCapabilities, ProviderSupport, RawArguments, ReadResult,
-    Reason, Replacement, Request, RuleId, SearchResult,
+    ItemCount, MailError, MailProvider, Moment, Operation, OsPermission, Outcome, OwnerScope,
+    PendingApproval, Policy, PolicyRevision, PreviewError, ProviderCapabilities, ProviderSupport,
+    RawArguments, ReadResult, Reason, Replacement, Request, RuleId, SearchResult,
 };
 
 use crate::approvals::{ApprovalId, Closed, Event as OwnerEvent, Registry, Shown};
@@ -50,6 +50,67 @@ use crate::clients::{
 use crate::clock::Clock;
 use crate::diag;
 use crate::limits::{Bound, Counted, Limits};
+
+/// How long after the owner asks for the scope a new count may still be started
+/// (spec 015, contracts/owner-view.md §3).
+const COUNT_BUDGET_MS: u64 = 30_000;
+
+/// What the owner is shown for the word `scope`. It goes only to the owner's port.
+pub struct ScopeView {
+    /// The revision in force; `None` with no policy.
+    pub revision: Option<PolicyRevision>,
+    /// The owner scope in force; `None` if the policy has none.
+    pub scope: Option<OwnerScope>,
+    /// One for each binding of the policy, in its order, when a scope is in force.
+    pub mailboxes: Vec<MailboxCount>,
+}
+
+/// What one bound mailbox holds under the scope.
+pub struct MailboxCount {
+    /// The alias.
+    pub alias: String,
+    /// The account the alias is bound to.
+    pub account: String,
+    /// The mailbox the alias is bound to.
+    pub mailbox: String,
+    /// The number of items in scope, as the mail source counted them.
+    pub count: Result<u64, Uncounted>,
+}
+
+impl fmt::Debug for ScopeView {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("ScopeView(<redacted>)")
+    }
+}
+
+impl fmt::Debug for MailboxCount {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("MailboxCount(<redacted>)")
+    }
+}
+
+/// Why there is no number. Nothing of what a provider said is carried.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Uncounted {
+    /// The provider cannot apply this kind of marker, or cannot count.
+    Unsupported,
+    /// The provider failed, the mailbox is missing, or it is larger than the provider's bound.
+    Unavailable,
+    /// The budget ran out before this mailbox.
+    NotCounted,
+}
+
+impl Uncounted {
+    /// The fixed word of the owner's endpoint.
+    #[must_use]
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Unsupported => "unsupported",
+            Self::Unavailable => "unavailable",
+            Self::NotCounted => "not_counted",
+        }
+    }
+}
 
 /// What the operating system currently permits and the provider supports.
 pub trait Host {
@@ -796,6 +857,13 @@ impl<P: MailProvider, H: Host> Service<P, H> {
                 )),
             ),
         };
+        // Counted only after the preview succeeded, so that a read of an item that is out of
+        // scope or unknown causes no count; never without a scope. A count that fails changes
+        // nothing for the caller: the owner is asked all the same.
+        let scope = pending.scope();
+        let scope_count = scope
+            .and_then(|_| pending.count(&self.provider).ok())
+            .map(ItemCount::get);
         let provenance = pending.provenance();
         // An ask always has a rule and a revision.
         let (Some(rule), Some(revision)) = (provenance.rule(), provenance.revision()) else {
@@ -815,6 +883,9 @@ impl<P: MailProvider, H: Host> Service<P, H> {
             revision,
             message,
             search,
+            scope_kind: scope.map(OwnerScope::kind),
+            scope_marker: scope.map(|scope| scope.marker().as_str().to_owned()),
+            scope_count,
         })
     }
 }
@@ -1096,6 +1167,62 @@ impl<P: MailProvider, H: Host> OwnerPort<'_, P, H> {
     /// A connection to the owner's endpoint failed the greeting.
     pub fn rejected(&self) {
         self.note(Event::OwnerRejected, ReasonCode::BadGreeting);
+    }
+
+    /// The owner scope in force and what each bound mailbox holds under it. It reads, changes
+    /// nothing and records nothing. With no policy or no scope no provider is asked.
+    ///
+    /// The engine is not held while a provider counts. No new count is started once
+    /// [`COUNT_BUDGET_MS`] have passed since this was called.
+    pub fn scope(&self) -> ScopeView {
+        let service = self.service;
+        let started = service.clock.now().as_millis();
+        let (revision, census) = match service.engine() {
+            Some(engine) => (engine.revision(), engine.census()),
+            None => (None, None),
+        };
+        let Some(census) = census else {
+            return ScopeView {
+                revision,
+                scope: None,
+                mailboxes: Vec::new(),
+            };
+        };
+        let applies = service
+            .host
+            .state()
+            .capabilities
+            .markers()
+            .support(census.scope().kind())
+            == ProviderSupport::Supported;
+        let mailboxes = census
+            .requests()
+            .map(|(binding, request)| {
+                let elapsed = service.clock.now().as_millis().saturating_sub(started);
+                let count = if !applies {
+                    Err(Uncounted::Unsupported)
+                } else if elapsed >= COUNT_BUDGET_MS {
+                    Err(Uncounted::NotCounted)
+                } else {
+                    match service.provider.count(request) {
+                        Ok(count) => Ok(count.get()),
+                        Err(MailError::Unsupported) => Err(Uncounted::Unsupported),
+                        Err(_) => Err(Uncounted::Unavailable),
+                    }
+                };
+                MailboxCount {
+                    alias: binding.alias().as_str().to_owned(),
+                    account: binding.account().to_owned(),
+                    mailbox: binding.mailbox().to_owned(),
+                    count,
+                }
+            })
+            .collect();
+        ScopeView {
+            revision: Some(census.revision()),
+            scope: Some(census.scope().clone()),
+            mailboxes,
+        }
     }
 
     /// The requests waiting now.

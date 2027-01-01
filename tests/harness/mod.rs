@@ -24,9 +24,9 @@ use sammy::mcp::{Reply, Server};
 use sammy::service::{CallerTag, Host, Service, Setup};
 use sammy::{bodies_file, store_file};
 use sammy_core::{
-    Authorized, Caller, Engine, ForOwner, HostState, MailError, MailProvider, MessageBody,
-    MessageId, MessageSummary, OsPermission, ProviderSupport, ReadRequest, ReadResult, ReceivedAt,
-    SearchRequest, SearchResult, Sender, VerifiedCaller,
+    Authorized, Caller, CountRequest, Engine, ForOwner, HostState, ItemCount, MailError,
+    MailProvider, MessageBody, MessageId, MessageSummary, OsPermission, ProviderSupport,
+    ReadRequest, ReadResult, ReceivedAt, SearchRequest, SearchResult, Sender, VerifiedCaller,
 };
 use sammy_mail_memory::{MemoryProvider, MemoryStore};
 use serde_json::Value;
@@ -152,6 +152,7 @@ pub struct Spy<P> {
     searches: AtomicU64,
     reads: AtomicU64,
     previews: AtomicU64,
+    counts: AtomicU64,
 }
 
 impl<P> Spy<P> {
@@ -161,6 +162,7 @@ impl<P> Spy<P> {
             searches: AtomicU64::new(0),
             reads: AtomicU64::new(0),
             previews: AtomicU64::new(0),
+            counts: AtomicU64::new(0),
         }
     }
 
@@ -175,6 +177,11 @@ impl<P> Spy<P> {
 
     pub fn previews(&self) -> u64 {
         self.previews.load(Ordering::SeqCst)
+    }
+
+    /// Counts asked for the owner (spec 015).
+    pub fn counts(&self) -> u64 {
+        self.counts.load(Ordering::SeqCst)
     }
 }
 
@@ -192,6 +199,11 @@ impl<P: MailProvider> MailProvider for Spy<P> {
     fn preview(&self, request: ForOwner<'_, ReadRequest>) -> Result<MessageSummary, MailError> {
         self.previews.fetch_add(1, Ordering::SeqCst);
         self.inner.preview(request)
+    }
+
+    fn count(&self, request: ForOwner<'_, CountRequest>) -> Result<ItemCount, MailError> {
+        self.counts.fetch_add(1, Ordering::SeqCst);
+        self.inner.count(request)
     }
 }
 
@@ -323,6 +335,10 @@ impl MailProvider for Gated {
             self.gate.pass();
         }
         self.inner.preview(request)
+    }
+
+    fn count(&self, request: ForOwner<'_, CountRequest>) -> Result<ItemCount, MailError> {
+        self.inner.count(request)
     }
 }
 

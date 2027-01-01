@@ -755,9 +755,9 @@ fn sx04_a_remote_caller_over_its_bound_reaches_no_provider() {
         assert_eq!(remote.call(&token, &request).word, "reply", "call {n}");
     }
     let spy = remote.rig.spy();
-    let before = (spy.calls(), spy.previews());
+    let before = (spy.calls(), spy.previews(), spy.counts());
     assert_eq!(remote.call(&token, &request).word, "limit");
-    assert_eq!((spy.calls(), spy.previews()), before);
+    assert_eq!((spy.calls(), spy.previews(), spy.counts()), before);
 }
 
 // ---------------------------------------------------------------------------------------------

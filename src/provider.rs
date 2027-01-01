@@ -8,8 +8,9 @@
 use std::fmt;
 
 use sammy_core::{
-    Authorized, ForOwner, HostState, MailError, MailProvider, MessageSummary, OsPermission,
-    ProviderCapabilities, ProviderSupport, ReadRequest, ReadResult, SearchRequest, SearchResult,
+    Authorized, CountRequest, ForOwner, HostState, ItemCount, MailError, MailProvider,
+    MessageSummary, OsPermission, ProviderCapabilities, ProviderSupport, ReadRequest, ReadResult,
+    SearchRequest, SearchResult,
 };
 use sammy_mail_apple::{AppleMailProvider, ProcessKey, SystemTransport};
 use sammy_mail_memory::MemoryProvider;
@@ -93,6 +94,14 @@ impl MailProvider for Provider {
             Self::Outlook(provider) => provider.preview(request),
         }
     }
+
+    fn count(&self, request: ForOwner<'_, CountRequest>) -> Result<ItemCount, MailError> {
+        match self {
+            Self::Memory(provider) => provider.count(request),
+            Self::AppleMail(provider) => provider.count(request),
+            Self::Outlook(provider) => provider.count(request),
+        }
+    }
 }
 
 /// What the running build of the Apple Mail provider supports: search where the transport can
@@ -114,7 +123,7 @@ impl Host for AppleMailHost {
         };
         HostState {
             os_permission: OsPermission::Granted,
-            capabilities: ProviderCapabilities::new(search),
+            capabilities: ProviderCapabilities::new(search).with_markers(sammy_mail_apple::MARKERS),
         }
     }
 }
@@ -138,7 +147,8 @@ impl Host for OutlookHost {
         };
         HostState {
             os_permission: OsPermission::Granted,
-            capabilities: ProviderCapabilities::new(search),
+            capabilities: ProviderCapabilities::new(search)
+                .with_markers(sammy_mail_outlook::MARKERS),
         }
     }
 }

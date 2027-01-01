@@ -407,24 +407,40 @@ fn under_a_scope(markers: MarkerSupport) -> Vec<(serde_json::Value, u64, usize)>
 /// Spec 015, FR-031: what `OutlookHost` itself says of markers. Searching is reported as supported,
 /// as it is not on every platform, so that the refusal is the scope's.
 #[test]
-fn an_owner_scope_is_unsupported_and_asks_nothing() {
+fn sk01_an_owner_scope_is_unsupported_and_asks_nothing() {
     let markers = OutlookHost.state().capabilities.markers();
+    assert_eq!(markers, sammy_mail_outlook::MARKERS);
     assert_eq!(markers, MarkerSupport::default());
     for (code, provider, application) in under_a_scope(markers) {
         assert_eq!((code, provider, application), ("unsupported".into(), 0, 0));
     }
 }
 
-/// The provider does not know of scopes. Were a host to say it applied them, the core's recheck
-/// would still release nothing.
+/// Spec 015, row SK02: were a host to say it applied them, the provider refuses either kind
+/// itself and Outlook is not asked.
 #[test]
-fn nothing_is_released_under_a_scope_by_a_host_that_reports_wrongly() {
+fn sk02_a_scope_is_refused_by_the_provider_of_a_host_that_reports_wrongly() {
     let both = MarkerSupport {
         container: ProviderSupport::Supported,
         mark: ProviderSupport::Supported,
     };
-    for (code, _, _) in under_a_scope(both) {
-        assert_eq!(code, "provider_failure");
+    for (code, provider, application) in under_a_scope(both) {
+        assert_eq!((code, provider, application), ("unsupported".into(), 1, 0));
+    }
+    // Nor does it count for the owner.
+    let (_, mailbox) = binding_values("personal", "INBOX");
+    for (kind, marker) in [("container", mailbox.as_str()), ("mark", "ai-ok")] {
+        let bound = support::bound(binding_values, support::PERSONAL, "personal", "INBOX");
+        let engine = Engine::new(
+            support::device(),
+            support::scoped_policy(bound, kind, marker),
+        );
+        let (provider, stand_in) = provider();
+        let census = engine.census().expect("a scope");
+        for (_, request) in census.requests() {
+            assert_eq!(provider.count(request), Err(MailError::Unsupported));
+        }
+        assert!(stand_in.calls().is_empty());
     }
 }
 

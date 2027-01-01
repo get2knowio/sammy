@@ -332,7 +332,7 @@ read it with that run, for the rows that are selected on the leg.
 | C37 | No real MCP client has been run | disclaimed | gap G2; VB08 | None | not observed (G2) | not observed | none |
 | C38 | The owner's command on a real terminal is checked by hand only | disclaimed | gap G3; VB09 | None | not observed (G3) | not observed | none |
 | C39 | The owner sees a message's sender and subject before answering, and a caller learns whether an identifier resolves | disclaimed | VA10, VT07; residual risk RR6 | I | observed as documented (RR6) | not observed | Linux x86_64 (`I`); aarch64, macOS, Windows not observed |
-| C40 | A read rule covers every mailbox the policy binds | documented behaviour | VA13; residual risk RR7 | I | observed as documented (RR7) | not observed | Linux x86_64 (`I`); aarch64, macOS, Windows not observed |
+| C40 | A read rule covers every mailbox the policy binds; under an owner scope, only the in-scope items of each (reworded by spec 015) | documented behaviour | VA13; SX01 (no run cited yet); residual risk RR7 | I | observed as documented (RR7) | not observed | Linux x86_64 (`I`); aarch64, macOS, Windows not observed |
 | C41 | A request whose caller has gone is closed: it leaves the owner's list, a later answer is `not_pending`, nothing is read, and the audit record says `abandoned` | asserted | VA17, VA18, VA19, VL10; residual risk RR10 | I | pass | not observed | added by spec 011; Linux x86_64 (the cited run); CI in `orphaned-work.md` |
 | C42 | `sammy-http` listens on the one loopback address the owner gives and on nothing else, connects only to the service's Unix socket, and resolves no name (added by spec 012) | asserted | VH02, VH03 (static); VH04 (samples of the running program, Linux); VH05 (samples and system-call trace, Linux) | D | no run cited yet ([http-access.md](http-access.md) §12) | not observed | Linux x86_64 observed outside a cited run; macOS: static only; Windows: nothing listens |
 | C43 | No request is served without a registered client's token, and none that carries `Origin` (added by spec 012) | asserted | VH06, VH07 | re-run tests | no run cited yet | not observed | Linux x86_64 observed outside a cited run; others not observed |
@@ -340,6 +340,15 @@ read it with that run, for the rows that are selected on the leg.
 | C45 | A remote caller is decided by the policy's remote rules only; with none, everything is denied (added by spec 012) | asserted | PR01, PR06 | re-run tests | pass in the run on `48e4ae9` ([http-access.md](http-access.md) §10) | not observed | Linux x86_64; others not observed |
 | C46 | The HTTP program is built from 81 packages from outside this repository on Linux x86_64 (its lock names 140); they are not audited, and 58 of them contain the word `unsafe` (added by spec 012) | disclaimed | counted with `cargo tree -e normal,build` and a search of each package's `src/`; CL03 holds the lock's names | Doc | disclaimed | disclaimed | none |
 | C47 | No real agent product, private network or second device has been observed with the HTTP program (added by spec 012) | disclaimed | the checklist of [http-access.md](http-access.md) §13, every step "not observed"; #119 | None | not observed | not observed | none |
+| C48 | An owner scope is optional. Without one, every answer and record is as before, except the fixed sentence in the tool descriptions (added by spec 015) | asserted | VW08, VW15; SP01, SS06 | I | no run cited yet | not observed | no run cited yet |
+| C49 | With an owner scope, a search returns only in-scope items, and the limit is applied after the scope (added by spec 015) | asserted | VW01–VW03; SS01–SS04 | I | no run cited yet | not observed | no run cited yet |
+| C50 | A read of an out-of-scope item is answered as a read of an unknown identifier, and the owner is not asked (added by spec 015) | asserted | VW04, VW05; SR01–SR03 | I | no run cited yet | not observed | no run cited yet |
+| C51 | No answer, record, diagnostic or description holds the content of an out-of-scope item, a count of them or a statement that any exist (added by spec 015) | asserted | VW01, VW09; SS05, SR06, SN04 | I | no run cited yet | not observed | no run cited yet |
+| C52 | A scope that is malformed, of a kind the mail source cannot apply, or not confirmed by the mail source for every item, serves nothing (added by spec 015) | asserted | VW07; SF01–SF08, SC01–SC05 | I for the malformed case; the others in process only | no run cited yet | not observed | no run cited yet |
+| C53 | A change of the owner scope is a change of policy: waiting requests and unused approvals are void, and a change that keeps the revision number leaves no policy in force (added by spec 015) | asserted | VW10, VW11; ST03–ST06 | I | no run cited yet | not observed | no run cited yet |
+| C54 | The owner can see the scope in force and a count of what it holds, at the console and in each approval. A caller cannot (added by spec 015) | asserted | VW06, VW12, VW13; SV01–SV10 | I | no run cited yet | not observed | no run cited yet |
+| C55 | Sammy never sets, changes or clears a marker (added by spec 015) | asserted | VW18, VW13, VW14; SA03, SK03 | I for the synthetic store's files; read in code otherwise | no run cited yet | not observed | no run cited yet |
+| C56 | With Apple Mail a mailbox can be the marker, with the fixed script unchanged; a mark is refused as unsupported. With classic Outlook any owner scope is refused as unsupported (added by spec 015) | disclaimed natively | SA01–SA07, SK01–SK03 with stand-ins; OS01–OS04 | stand-in only | no run cited yet | **not observed** (stand-in only; OS01–OS04 not run) | no run cited yet |
 
 **What spec 013 changes in three claims (2026-12-28).**
 
@@ -670,6 +679,31 @@ the suite of `http/` (steps 5e) and, on Linux with `strace`, traces it and judge
 | RD01, RD02 | departure and the waiting time | | `tests/remote_endpoint.rs` |
 | RL01–RL04 | the limits | | `tests/remote_limits.rs` |
 | RA01, RA02 | the records of remote callers | | `tests/audit_log.rs` |
+
+### Owner scope (spec 015)
+
+None of these rows is part of the cited run of this record's header, and none is counted in section 1. Each is a test of `tests/release_claims.rs`, over `fixtures/readiness/scope-*`. None observes Apple Mail or Outlook.
+
+| Row | What | Claim | Result |
+| --- | --- | --- | --- |
+| VW01 | no hidden string in any answer, diagnostic, record or owner's line under a scope | C49, C51 | not run |
+| VW02 | the limit is applied after the scope | C49 | not run |
+| VW03 | a needle only hidden messages match answers as one nothing matches | C49 | not run |
+| VW04 | a hidden identifier is read as an unknown one | C50 | not run |
+| VW05 | the owner is not asked about a hidden item | C50 | not run |
+| VW06 | the approval carries the scope and the count | C54 | not run |
+| VW07 | a scope that cannot hold refuses the policy, at start and at reload | C52 | not run |
+| VW08 | the tool descriptions are the same with a scope and without | C48 | not run |
+| VW09 | no audit record holds a member or a marker of the scope | C51 | not run |
+| VW10 | a changed scope at the same revision leaves no policy in force | C53 | not run |
+| VW11 | a changed scope closes a waiting request | C53 | not run |
+| VW12 | `scope` at the owner's endpoint | C54 | not run |
+| VW13 | `scope` is no MCP method and no tool | C54, C55 | not run |
+| VW14 | no argument chooses the scope | C55 | not run |
+| VW15 | without a scope the answers are those of before | C48 | not run |
+| VW16 | a scope that takes nothing away changes no byte of an answer | C49 | not run |
+| VW17 | the documents say what was and was not observed | C56 | not run |
+| VW18 | the store and policy files are unchanged; no word sets, clears, moves or flags | C55 | not run |
 
 ### Checks shown able to fail (VX, BR)
 
@@ -1036,6 +1070,12 @@ review were in the suite and in this record; they are fixed and listed in sectio
 | RR8 | Availability: a service whose diagnostics are not read stalls; idle connections hold places; a killed service leaves files that block the next start. |
 | RR9 | The verification itself: it ran as the administrator account in a container, against synthetic data, with the repository's own client; the decisions it verifies against are not yet accepted. |
 | RR10 | Added by spec 011 (2026-12-27). A caller that leaves after the last check, which follows the owner's approval, still has the message read once, recorded `served`; a caller that sent more than 65,536 bytes behind a waiting request is not noticed, so an approval reads the message once; a `notifications/cancelled` message is not acted on (#106). |
+| RR11 | Added by spec 015. The owner scope limits what an agent sees; in-scope mail is still untrusted text. Mail rules, the mail service and other signed-in programs can put mail in scope without the owner choosing it. |
+| RR12 | Added by spec 015. The core checks what the mail source reported for each item; a mail source that reports wrongly is not detected (SC07 shows it). |
+| RR13 | Added by spec 015. With a mark as the marker, the time a search takes and the size bound reflect the whole mailbox. |
+| RR14 | Added by spec 015. The audit log names the policy revision, not the scope; which scope a revision had is known only from the owner's copies of the policy file. |
+| RR15 | Added by spec 015. Nothing about the owner scope has been observed with Apple Mail (OS01 to OS19). |
+| RR16 | Added by spec 015. Under a scope each request put before the owner makes the mail source count once before any approval: a local caller can cause counts without limit (#107), a remote client 6 a minute, and the caller's answer is later by the time of the count. While the word `scope` counts, the owner's endpoint acts on no other word, `revoke` included. With Apple Mail a count is a whole run of the script; its cost was not observed. |
 
 ## 23. Issues referenced and proposed
 
@@ -1107,6 +1147,7 @@ macOS.
 | G14 | closed: `shellcheck` 0.12.0 has no finding on the entry script (section 6) | | |
 | G15 | a leak in an encoded form, or in pieces | seed the encoded forms too | NI-7 |
 | G16 | added by spec 011: the Apple Mail script's own limit has not been observed against Mail (C41 and its rows passed in the cited run) | `macos.md` N23 to N25 on a prepared Mac | #72 |
+| G17 | added by spec 015: the owner scope with Apple Mail. Nothing about it has been observed; a mailbox as the marker is built against a stand-in only | `macos.md` OS01 to OS04 on a prepared Mac | none yet |
 
 ## 25. Skipped checks
 

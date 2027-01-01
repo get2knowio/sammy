@@ -63,6 +63,7 @@ Two lines:
 
 One run of the fixed script; the count is the number of messages in the answer. More than 5,000
 messages, a missing or ambiguous mailbox, a timeout or missing consent: the count is unavailable.
+So is it while Mail is busy with another search or count: a count does not wait for its turn.
 
 ### 1.6 What is not claimed
 

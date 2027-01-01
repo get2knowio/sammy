@@ -137,6 +137,12 @@ impl<T: Transport, I: IdSource> MailProvider for OutlookProvider<T, I> {
     fn search(&self, request: Authorized<'_, SearchRequest>) -> Result<SearchResult, MailError> {
         self.calls.fetch_add(1, Ordering::SeqCst);
 
+        // This provider applies no kind of owner scope (spec 015) and refuses one itself,
+        // whatever its host reported, before Outlook is asked.
+        if request.scope().is_some() {
+            return Err(MailError::Unsupported);
+        }
+
         // Scope: the binding's two values and the owner's profile, and nothing of the request,
         // are what Outlook is given.
         let binding = request.binding();

@@ -77,8 +77,10 @@ Sammy's MCP tools.
 - With an owner scope in the policy, an agent sees only items that carry the owner's marker
   when they are fetched. The mail source applies the limit before it matches, sorts or cuts a
   result, and Sammy's core refuses to release an answer in which any item was not reported as
-  carrying the marker. A scope Sammy cannot apply serves nothing: today only the synthetic store
-  applies one, and every search of Apple Mail or classic Outlook under a scope is refused.
+  carrying the marker. A scope Sammy cannot apply serves nothing: Apple Mail applies no mark and
+  classic Outlook applies no kind of marker, and every search of either under such a scope is
+  refused. A mailbox as the marker with Apple Mail is built and unverified: it has been run
+  against a stand-in only.
 
 ### What it does not protect against
 
@@ -92,8 +94,19 @@ Sammy's MCP tools.
   clients are told apart by their tokens ([HTTP access](#http-access)).
 - **A flood of requests.** Nothing limits how fast a local caller can ask and leave, so
   one can bury a genuine request in your console and grow the audit log
-  ([#107](https://github.com/get2knowio/sammy/issues/107)). None of them reads
+  ([#107](https://github.com/get2knowio/sammy/issues/107)). None of them is given
   anything without your approval.
+- **What a request costs before you answer it.** To show you an approval Sammy looks up the
+  message (for a read) and, under an owner scope, asks the mail source for a count, once for each
+  request put before you. With Apple Mail a count is a whole run of the search script, so where a
+  rule asks about searching, callers can keep Mail working without any approval: a local caller
+  without limit, a remote client at most 6 times a minute. The caller is told neither the count
+  nor that there was one, but its answer comes later by as long as the count took, which reflects
+  how much mail the mailbox holds.
+- **Revoking at once while `scope` counts.** The console takes one word at a time. A `revoke`
+  typed after `scope` is applied when the counts are done, with Apple Mail after up to about 60
+  seconds (read in code, not observed); requests that arrive meanwhile are not shown and may run
+  out of time, which denies them.
 - **Other users of the machine and root.** The service's socket is owner-only
   in an owner-only directory; nothing beyond OS permissions stands behind it.
 - **Tampering with the audit log.** It is append-only by convention, not
@@ -104,6 +117,11 @@ Sammy's MCP tools.
   message can still contain text written to mislead an agent.
 - **Anything that can file mail into the marker puts it in scope:** the owner's own mail rules,
   the mail service's filters, and any other program or device signed in to the account.
+- **A mailbox as the marker holds whatever is in the mailbox.** With Apple Mail the scope is a
+  mailbox, not a choice made message by message. Whether mailboxes nested inside it, or
+  messages shown there by a conversation view, are left out has not been observed. The marker is
+  the mailbox's name alone: a mailbox of the same name in each account that the policy binds is
+  in scope, and one in an account it does not bind is never asked for.
 - **A mail source that reports wrongly.** Sammy's core checks what the mail source reported
   about each item. It cannot check that the report is true.
 - **How long a search takes.** With a mark as the marker, a search reads the whole mailbox, so
@@ -120,7 +138,8 @@ above are unproven for it. Its script ends itself after 30 seconds, between
 requests of Mail only; that does not bound a single request Mail never answers. Classic Outlook support is likewise built and has not
 been verified against Outlook (see
 [docs/verification/windows.md](docs/verification/windows.md)). On Windows the
-served path is unsupported.
+served path is unsupported. Nothing about the owner scope has been observed with Apple Mail.
+Checks OS01 to OS04 have not been run.
 
 ### HTTP access
 

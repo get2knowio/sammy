@@ -47,3 +47,9 @@ rules that decide for a caller of the service's remote endpoint. The example has
 Nothing opens this file by itself. `sammy serve` reads the policy its owner names with
 `--policy`, which can be this file: see the
 [quickstart](../../specs/006-approvals-revocation-audit/quickstart.md).
+
+## Owner scope (spec 015)
+
+The example policy has no owner scope, so under it Sammy searches and reads every message of a
+bound mailbox that the rules allow. Policies with an owner scope, over a synthetic store with
+marked and unmarked messages, are in [`fixtures/scope/`](../scope/README.md).

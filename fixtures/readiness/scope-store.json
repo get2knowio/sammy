@@ -1,0 +1,246 @@
+{
+  "schema": 1,
+  "accounts": [
+    {
+      "key": "personal",
+      "address": "owner@personal.example",
+      "mailboxes": [
+        "INBOX",
+        "Archive"
+      ]
+    },
+    {
+      "key": "work",
+      "address": "owner@work.example",
+      "mailboxes": [
+        "INBOX"
+      ]
+    }
+  ],
+  "aliases": [
+    {
+      "alias": "personal-inbox",
+      "account": "personal",
+      "mailbox": "INBOX"
+    },
+    {
+      "alias": "work-inbox",
+      "account": "work",
+      "mailbox": "INBOX"
+    }
+  ],
+  "messages": [
+    {
+      "id": "sc-in-01",
+      "account": "personal",
+      "mailbox": "INBOX",
+      "sender": {
+        "name": "Scope Sender",
+        "address": "sc-in-01@scope.example"
+      },
+      "subject": "zq7needle zq7scoped note 01",
+      "received_at": "2026-11-01T09:00:00Z",
+      "unread": false,
+      "role": "message",
+      "marks": [
+        "ai-ok"
+      ]
+    },
+    {
+      "id": "sc-in-02",
+      "account": "personal",
+      "mailbox": "INBOX",
+      "sender": {
+        "name": "Scope Sender",
+        "address": "sc-in-02@scope.example"
+      },
+      "subject": "zq7needle zq7scoped note 02",
+      "received_at": "2026-11-02T09:00:00Z",
+      "unread": false,
+      "role": "message",
+      "marks": [
+        "ai-ok"
+      ]
+    },
+    {
+      "id": "sc-in-03",
+      "account": "personal",
+      "mailbox": "INBOX",
+      "sender": {
+        "name": "Scope Sender",
+        "address": "sc-in-03@scope.example"
+      },
+      "subject": "zq7needle zq7scoped note 03",
+      "received_at": "2026-11-03T09:00:00Z",
+      "unread": false,
+      "role": "message",
+      "marks": [
+        "ai-ok"
+      ]
+    },
+    {
+      "id": "sc-in-04",
+      "account": "personal",
+      "mailbox": "INBOX",
+      "sender": {
+        "name": "Scope Sender",
+        "address": "sc-in-04@scope.example"
+      },
+      "subject": "zq7needle zq7scoped note 04",
+      "received_at": "2026-11-04T09:00:00Z",
+      "unread": false,
+      "role": "message",
+      "marks": [
+        "ai-ok"
+      ]
+    },
+    {
+      "id": "sc-in-05",
+      "account": "personal",
+      "mailbox": "INBOX",
+      "sender": {
+        "name": "Scope Sender",
+        "address": "sc-in-05@scope.example"
+      },
+      "subject": "zq7needle zq7scoped note 05",
+      "received_at": "2026-11-05T09:00:00Z",
+      "unread": false,
+      "role": "message",
+      "marks": [
+        "ai-ok"
+      ]
+    },
+    {
+      "id": "sc-in-06",
+      "account": "personal",
+      "mailbox": "INBOX",
+      "sender": {
+        "name": "Scope Sender",
+        "address": "sc-in-06@scope.example"
+      },
+      "subject": "zq7needle zq7scoped note 06",
+      "received_at": "2026-11-06T09:00:00Z",
+      "unread": false,
+      "role": "message",
+      "marks": [
+        "ai-ok"
+      ]
+    },
+    {
+      "id": "sc-in-07",
+      "account": "personal",
+      "mailbox": "INBOX",
+      "sender": {
+        "name": "Scope Sender",
+        "address": "sc-in-07@scope.example"
+      },
+      "subject": "zq7needle zq7scoped note 07",
+      "received_at": "2026-11-07T09:00:00Z",
+      "unread": false,
+      "role": "message",
+      "marks": [
+        "ai-ok"
+      ]
+    },
+    {
+      "id": "sc-out-01",
+      "account": "personal",
+      "mailbox": "INBOX",
+      "sender": {
+        "name": "ZQ7-OS-NAME-out-1",
+        "address": "zq7-os-addr-out-1@hidden.example"
+      },
+      "subject": "zq7needle zq7overdue ZQ7-OS-SUBJ-out-1",
+      "received_at": "2026-11-21T09:00:00Z",
+      "unread": false,
+      "role": "message"
+    },
+    {
+      "id": "sc-out-02",
+      "account": "personal",
+      "mailbox": "INBOX",
+      "sender": {
+        "name": "ZQ7-OS-NAME-out-2",
+        "address": "zq7-os-addr-out-2@hidden.example"
+      },
+      "subject": "zq7needle zq7overdue ZQ7-OS-SUBJ-out-2",
+      "received_at": "2026-11-22T09:00:00Z",
+      "unread": false,
+      "role": "message"
+    },
+    {
+      "id": "sc-out-03",
+      "account": "personal",
+      "mailbox": "INBOX",
+      "sender": {
+        "name": "ZQ7-OS-NAME-out-3",
+        "address": "zq7-os-addr-out-3@hidden.example"
+      },
+      "subject": "zq7needle zq7overdue ZQ7-OS-SUBJ-out-3",
+      "received_at": "2026-11-23T09:00:00Z",
+      "unread": false,
+      "role": "message"
+    },
+    {
+      "id": "sc-out-04",
+      "account": "personal",
+      "mailbox": "INBOX",
+      "sender": {
+        "name": "ZQ7-OS-NAME-out-4",
+        "address": "zq7-os-addr-out-4@hidden.example"
+      },
+      "subject": "zq7needle zq7overdue ZQ7-OS-SUBJ-out-4",
+      "received_at": "2026-11-24T09:00:00Z",
+      "unread": false,
+      "role": "message",
+      "marks": [
+        "ai-other"
+      ]
+    },
+    {
+      "id": "sc-out-05",
+      "account": "personal",
+      "mailbox": "Archive",
+      "sender": {
+        "name": "ZQ7-OS-NAME-archive",
+        "address": "zq7-os-addr-archive@hidden.example"
+      },
+      "subject": "zq7needle zq7overdue ZQ7-OS-SUBJ-archive",
+      "received_at": "2026-11-25T09:00:00Z",
+      "unread": false,
+      "role": "message",
+      "marks": [
+        "ai-ok"
+      ]
+    },
+    {
+      "id": "sc-w-in-01",
+      "account": "work",
+      "mailbox": "INBOX",
+      "sender": {
+        "name": "Scope Sender",
+        "address": "sc-w-in-01@scope.example"
+      },
+      "subject": "zq7needle zq7scoped note 01",
+      "received_at": "2026-11-08T09:00:00Z",
+      "unread": false,
+      "role": "message",
+      "marks": [
+        "ai-ok"
+      ]
+    },
+    {
+      "id": "sc-w-out-01",
+      "account": "work",
+      "mailbox": "INBOX",
+      "sender": {
+        "name": "ZQ7-OS-NAME-work",
+        "address": "zq7-os-addr-work@hidden.example"
+      },
+      "subject": "zq7needle zq7overdue ZQ7-OS-SUBJ-work",
+      "received_at": "2026-11-26T09:00:00Z",
+      "unread": false,
+      "role": "message"
+    }
+  ]
+}

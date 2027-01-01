@@ -43,6 +43,13 @@ scoped_contract!(
     sammy_core::MarkerKind::Mark
 );
 
+// Apple Mail applies a container alone (spec 015, row SA07).
+scoped_contract!(
+    apple_mail_container_scope,
+    crate::apple_stand_in::Apple(|| crate::apple_stand_in::Ascending),
+    sammy_core::MarkerKind::Container
+);
+
 #[test]
 fn q04_the_store_hides_a_read_and_a_preview_under_both_kinds() {
     for kind in [

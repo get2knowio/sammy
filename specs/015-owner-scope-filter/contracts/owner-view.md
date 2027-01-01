@@ -30,7 +30,7 @@ object with exactly the members shown; a member that does not apply is `null`.
 | `why` | Meaning |
 | --- | --- |
 | `unsupported` | the provider cannot apply this kind of marker, or cannot count |
-| `unavailable` | the provider failed, the mailbox is missing, or it is larger than the provider's bound |
+| `unavailable` | the provider failed, is busy with another call, the mailbox is missing, or it is larger than the provider's bound |
 | `not_counted` | the budget of §3 ran out before this mailbox |
 
 `why` never carries text from the provider or from mail.
@@ -64,13 +64,19 @@ With no owner scope all three are `null` and no count is made.
 | Provider | One count costs | Unavailable when |
 | --- | --- | --- |
 | synthetic store | one pass over the stored messages | never |
-| Apple Mail (container) | one run of the fixed search script for that mailbox: the same cost as one search, up to the script's 30-second limit | the mailbox holds more than 5,000 messages, is missing or ambiguous, Mail does not answer, or consent is missing |
+| Apple Mail (container) | one run of the fixed search script for that mailbox: the same cost as one search, up to the script's 30-second limit | the mailbox holds more than 5,000 messages, is missing or ambiguous, Mail does not answer, consent is missing, or Mail is busy with another search or count |
 | classic Outlook | nothing: `unsupported` | always |
 
   The Apple Mail figures are read in code and **unverified**: no run against Mail has been
   observed.
-- **While it runs.** A count holds the owner's endpoint for as long as it takes, as a `reload`
-  does. An approval's count is made once, when the request starts waiting; `list` repeats the
+- **No waiting behind callers.** Mail is asked one thing at a time. A count does not wait for its
+  turn: if Mail is busy it is unavailable at once. Otherwise searches that callers queue could
+  hold the owner's endpoint without limit, and the bound above would be no bound.
+- **While it runs.** The word `scope` holds the owner's endpoint for as long as it takes, as a
+  `reload` does: with Apple Mail up to about 60 seconds, the 30 of the budget and the 30 of the
+  last count. Until it is answered no other word is acted on, `revoke` included, and no new
+  request is shown. `sammy owner` waits up to 90 seconds for the answer after `quit` or the end of
+  its input. An approval's count is made once, when the request starts waiting; `list` repeats the
   number it has and does not count again.
 
 ## 4. Why a caller learns nothing
@@ -83,7 +89,10 @@ With no owner scope all three are `null` and no count is made.
 3. A failed count changes nothing for the caller: the owner is asked all the same, with
    `scope_count` `null`.
 4. For a read that does wait, the count runs before the owner is asked, and the caller is
-   already waiting for the owner. The caller sees one wait.
+   already waiting for the owner. The caller sees one wait, longer by the count. The time limit
+   for the owner's answer starts after the count, so the length of a refusal or a timeout
+   reflects how long the count took and, with Apple Mail, how many messages the marker's mailbox
+   holds. No claim is made about timing ([enforcement.md](./enforcement.md) §5.7).
 5. With no owner scope no count is ever made, so nothing changes at all.
 6. `scope` sent as an MCP method or called as a tool is refused like `approve` and `reload`
    (row VA08 gains the word).

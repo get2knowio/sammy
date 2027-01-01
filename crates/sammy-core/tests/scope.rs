@@ -8,12 +8,13 @@ use std::sync::mpsc::{Receiver, Sender as Channel, channel};
 use std::thread;
 
 use sammy_core::{
-    Authorized, BindingDraft, Call, Caller, ClaimedMetadata, Decision, DeviceId, Engine, ForOwner,
-    HostState, Location, MailError, MailProvider, MarkerKind, MarkerSupport, MessageBody,
-    MessageId, MessageSummary, Moment, OsPermission, Outcome, OwnerScope, OwnerScopeDraft,
-    PendingApproval, Policy, PolicyDefect, PolicyDraft, PolicyError, PreviewError,
-    ProviderCapabilities, ProviderSupport, RawArguments, RawValue, ReadRequest, ReadResult, Reason,
-    ReceivedAt, Replacement, RuleDraft, SearchRequest, SearchResult, Sender, VerifiedCaller,
+    Authorized, BindingDraft, Call, Caller, ClaimedMetadata, CountRequest, Decision, DeviceId,
+    Engine, ForOwner, HostState, ItemCount, Location, MailError, MailProvider, MarkerKind,
+    MarkerSupport, MessageBody, MessageId, MessageSummary, Moment, OsPermission, Outcome,
+    OwnerScope, OwnerScopeDraft, PendingApproval, Policy, PolicyDefect, PolicyDraft, PolicyError,
+    PreviewError, ProviderCapabilities, ProviderSupport, RawArguments, RawValue, ReadRequest,
+    ReadResult, Reason, ReceivedAt, Replacement, RuleDraft, SearchRequest, SearchResult, Sender,
+    VerifiedCaller,
 };
 
 const MARKER: &str = "synthetic-marker-7f3a";
@@ -169,6 +170,8 @@ struct Stub {
     stamps: Vec<Stamp>,
     calls: Cell<usize>,
     scopes: RefCell<Vec<Option<(MarkerKind, String)>>>,
+    /// The account and mailbox of each count asked for.
+    counted: RefCell<Vec<(String, String)>>,
 }
 
 impl Stub {
@@ -210,6 +213,15 @@ impl MailProvider for Stub {
     fn preview(&self, given: ForOwner<'_, ReadRequest>) -> Result<MessageSummary, MailError> {
         self.saw(given.scope());
         Ok(summary("m1", self.stamps.first().copied().flatten()))
+    }
+
+    fn count(&self, given: ForOwner<'_, CountRequest>) -> Result<ItemCount, MailError> {
+        self.saw(given.scope());
+        self.counted.borrow_mut().push((
+            given.binding().account().to_owned(),
+            given.binding().mailbox().to_owned(),
+        ));
+        Ok(ItemCount::new(7))
     }
 }
 
@@ -702,4 +714,151 @@ fn st06_a_scope_replaced_while_the_provider_works_releases_nothing() {
         matches!(&outcome, Outcome::Suppressed(denial) if denial.reason() == Reason::PolicyChanged),
         "{outcome:?}"
     );
+}
+
+// ---------------------------------------------------------------------------------------------
+// The count, for the owner (PR 2)
+// ---------------------------------------------------------------------------------------------
+
+/// Two bindings, in the order the policy writes them.
+fn two_bindings(scope: Option<OwnerScopeDraft>) -> PolicyDraft {
+    let mut draft = draft(1, scope, "ask");
+    draft.bindings = vec![
+        binding("ai-box", "personal", "AI"),
+        binding("work-box", "work", "Inbox"),
+    ];
+    draft
+}
+
+#[test]
+fn census_asks_for_one_count_per_binding_in_the_policys_order() {
+    let engine = engine(Policy::new(two_bindings(clause("mark", "ai-ok"))).expect("valid"));
+    let census = engine.census().expect("a scope is in force");
+    assert_eq!(Some(census.revision()), engine.revision());
+    assert_eq!(census.scope().kind(), MarkerKind::Mark);
+    assert_eq!(census.scope().marker().as_str(), "ai-ok");
+    let provider = Stub::default();
+    let mut aliases = Vec::new();
+    for (binding, request) in census.requests() {
+        aliases.push(binding.alias().as_str().to_owned());
+        assert_eq!(provider.count(request).expect("a count").get(), 7);
+    }
+    assert_eq!(aliases, ["ai-box", "work-box"]);
+    assert_eq!(
+        *provider.counted.borrow(),
+        [
+            ("personal".to_owned(), "AI".to_owned()),
+            ("work".to_owned(), "Inbox".to_owned())
+        ]
+    );
+    let expected = Some((MarkerKind::Mark, "ai-ok".to_owned()));
+    assert_eq!(*provider.scopes.borrow(), [expected.clone(), expected]);
+}
+
+#[test]
+fn census_is_nothing_without_a_scope_or_a_policy() {
+    let without = engine(Policy::new(two_bindings(None)).expect("valid"));
+    assert!(without.census().is_none());
+    let mut locked = engine(mark(1, "ask"));
+    assert!(locked.census().is_some());
+    locked.lock();
+    assert!(locked.census().is_none());
+    let device = DeviceId::parse("test-device").expect("an identifier");
+    assert!(Engine::locked(device).census().is_none());
+}
+
+#[test]
+fn a_waiting_request_counts_its_own_binding_with_the_scope_it_was_decided_under() {
+    let engine = engine(Policy::new(two_bindings(clause("mark", "ai-ok"))).expect("valid"));
+    let provider = Stub::default();
+    let waiting = pending(&engine, BOTH);
+    assert_eq!(waiting.count(&provider).expect("a count").get(), 7);
+    assert_eq!(
+        *provider.counted.borrow(),
+        [("personal".to_owned(), "AI".to_owned())]
+    );
+    assert_eq!(
+        *provider.scopes.borrow(),
+        [Some((MarkerKind::Mark, "ai-ok".to_owned()))]
+    );
+}
+
+#[test]
+fn a_waiting_request_without_a_scope_is_never_counted() {
+    let engine = engine(Policy::new(draft(1, None, "ask")).expect("valid"));
+    let provider = Stub::default();
+    let waiting = pending(&engine, NEITHER);
+    assert!(matches!(
+        waiting.count(&provider),
+        Err(PreviewError::Failed(MailError::Unsupported))
+    ));
+    assert_eq!(provider.calls.get(), 0);
+}
+
+#[test]
+fn a_waiting_request_is_not_counted_after_the_policy_changed() {
+    let mut engine = engine(mark(1, "ask"));
+    let provider = Stub::default();
+    let waiting = pending(&engine, BOTH);
+    assert!(matches!(
+        engine.replace(other_scope(2)),
+        Replacement::Installed(_)
+    ));
+    assert!(matches!(
+        waiting.count(&provider),
+        Err(PreviewError::Refused(denial)) if denial.reason() == Reason::PolicyChanged
+    ));
+    assert_eq!(provider.calls.get(), 0);
+}
+
+#[test]
+fn a_count_made_while_the_policy_changed_is_not_released() {
+    struct HeldCount {
+        started: Channel<()>,
+        go: Receiver<()>,
+    }
+    impl MailProvider for HeldCount {
+        fn search(&self, _: Authorized<'_, SearchRequest>) -> Result<SearchResult, MailError> {
+            Err(MailError::Unsupported)
+        }
+        fn count(&self, _: ForOwner<'_, CountRequest>) -> Result<ItemCount, MailError> {
+            self.started.send(()).map_err(|_| MailError::Unavailable)?;
+            self.go.recv().map_err(|_| MailError::Unavailable)?;
+            Ok(ItemCount::new(7))
+        }
+    }
+    let mut engine = engine(mark(1, "ask"));
+    let waiting = pending(&engine, BOTH);
+    let (started, has_started) = channel();
+    let (let_go, go) = channel();
+    let counting = thread::spawn(move || waiting.count(&HeldCount { started, go }));
+    has_started.recv().expect("the provider was called");
+    assert!(matches!(
+        engine.replace(other_scope(2)),
+        Replacement::Installed(_)
+    ));
+    let_go.send(()).expect("still waiting");
+    let counted = counting.join().expect("no panic");
+    assert!(
+        matches!(&counted, Err(PreviewError::Refused(denial)) if denial.reason() == Reason::PolicyChanged),
+        "{counted:?}"
+    );
+}
+
+/// A provider that can search and says nothing about counting.
+struct SearchOnly;
+
+impl MailProvider for SearchOnly {
+    fn search(&self, _: Authorized<'_, SearchRequest>) -> Result<SearchResult, MailError> {
+        Ok(SearchResult::new(Vec::new()))
+    }
+}
+
+#[test]
+fn a_provider_that_does_not_count_answers_unsupported() {
+    let engine = engine(mark(1, "ask"));
+    let census = engine.census().expect("a scope");
+    for (_, request) in census.requests() {
+        assert_eq!(SearchOnly.count(request), Err(MailError::Unsupported));
+    }
 }

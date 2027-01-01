@@ -225,18 +225,18 @@ is never called.
 
 ### Tests first
 
-- [ ] T063 [US4] In `crates/sammy-core/tests/scope.rs`: `Engine::census` gives one count request per binding of the policy in force and none without a scope or a policy; `PendingApproval::count` reaches the provider with `ForOwner`; neither can be built outside the engine (a compile-fail doctest)
-- [ ] T064 [US4] Create `tests/owner_scope_view.rs`: rows SV01 to SV10
-- [ ] T065 [US4] Change the pinned expectations of [contracts/document-corrections.md](./contracts/document-corrections.md) §2.3 in `tests/owner_console.rs`, `tests/approvals.rs` and `tests/readiness/expect.rs`: 22 members, `null` under the existing policies; the word `scope` in the help text; the line `owner scope: none`
+- [X] T063 [US4] In `crates/sammy-core/tests/scope.rs`: `Engine::census` gives one count request per binding of the policy in force and none without a scope or a policy; `PendingApproval::count` reaches the provider with `ForOwner`; neither can be built outside the engine (a compile-fail doctest)
+- [X] T064 [US4] Create `tests/owner_scope_view.rs`: rows SV01 to SV10
+- [X] T065 [US4] Change the pinned expectations of [contracts/document-corrections.md](./contracts/document-corrections.md) §2.3 in `tests/owner_console.rs`, `tests/approvals.rs` and `tests/readiness/expect.rs`: 22 members, `null` under the existing policies; the word `scope` in the help text; the line `owner scope: none`
 
 ### Implementation
 
-- [ ] T066 [US4] In `crates/sammy-core/src/scope.rs`, `mail.rs` and `engine.rs`: `ItemCount`, `CountRequest`, `MailProvider::count` (default unsupported), `Engine::census`, `PendingApproval::count`
-- [ ] T067 [US4] In `crates/sammy-mail-memory/src/lib.rs`: `count`
-- [ ] T068 [US4] In `src/service.rs` and `src/approvals.rs`: `OwnerPort::scope()` with the 30-second budget; the three members of `Shown`, the count made after a successful preview only
-- [ ] T069 [US4] In `src/control.rs`: the word `scope` and its lines; the three members of the `pending` line
-- [ ] T070 [US4] In `src/owner.rs`: `PENDING_MEMBERS` (22), the help text, the lines the owner sees, inert text for the marker
-- [ ] T071 [P] [US4] Amend `specs/006-approvals-revocation-audit/contracts/owner-interface.md` §5 and §6 with a pointer to [contracts/owner-view.md](./contracts/owner-view.md), marked "Changed by spec 015"
+- [X] T066 [US4] In `crates/sammy-core/src/scope.rs`, `mail.rs` and `engine.rs`: `ItemCount`, `CountRequest`, `MailProvider::count` (default unsupported), `Engine::census`, `PendingApproval::count`
+- [X] T067 [US4] In `crates/sammy-mail-memory/src/lib.rs`: `count`
+- [X] T068 [US4] In `src/service.rs` and `src/approvals.rs`: `OwnerPort::scope()` with the 30-second budget; the three members of `Shown`, the count made after a successful preview only
+- [X] T069 [US4] In `src/control.rs`: the word `scope` and its lines; the three members of the `pending` line
+- [X] T070 [US4] In `src/owner.rs`: `PENDING_MEMBERS` (22), the help text, the lines the owner sees, inert text for the marker
+- [X] T071 [P] [US4] Amend `specs/006-approvals-revocation-audit/contracts/owner-interface.md` §5 and §6 with a pointer to [contracts/owner-view.md](./contracts/owner-view.md), marked "Changed by spec 015"
 
 **Checkpoint**: SV01 to SV10 pass; every test of the owner's endpoint passes.
 
@@ -252,18 +252,18 @@ transport the same script and arguments as without a scope.
 
 ### Tests first
 
-- [ ] T072 [P] [US5] In `crates/sammy-mail-apple/tests/script.rs`: S14, with the two constants of T002 (row SA03). In the Outlook crate's script test: the same for its script (SK03)
-- [ ] T073 [US5] In `tests/apple_mail_provider.rs` (and `tests/support/apple_stand_in.rs` where the stand-in needs a counter): rows SA01, SA02, SA04, SA05, SA06, SA07
-- [ ] T074 [P] [US5] In `tests/outlook_provider.rs` (and `tests/support/outlook_stand_in.rs`): rows SK01, SK02
+- [X] T072 [P] [US5] In `crates/sammy-mail-apple/tests/script.rs`: S14, with the two constants of T002 (row SA03). In the Outlook crate's script test: the same for its script (SK03)
+- [X] T073 [US5] In `tests/apple_mail_provider.rs` (and `tests/support/apple_stand_in.rs` where the stand-in needs a counter): rows SA01, SA02, SA04, SA05, SA06, SA07
+- [X] T074 [P] [US5] In `tests/outlook_provider.rs` (and `tests/support/outlook_stand_in.rs`): rows SK01, SK02
 
 ### Implementation
 
-- [ ] T075 [US5] In `crates/sammy-mail-apple/src/lib.rs` and `src/provider.rs`: `MARKERS`; the container check; `unsupported` for a mark before the transport; the stamp; `count`. `src/script.rs` is not opened for writing
-- [ ] T076 [P] [US5] In `crates/sammy-mail-outlook/src/lib.rs` and `src/provider.rs`: `MARKERS` (neither); `unsupported` for any scope before the transport. `src/script.rs` is not opened for writing
-- [ ] T077 [US5] In `src/provider.rs`: `AppleMailHost` and `OutlookHost` report their providers' `MARKERS`
-- [ ] T078 [US5] In `examples/apple_mail_native_check.rs`: the `scoped <account-id> <mailbox>` mode ([contracts/native-providers.md](./contracts/native-providers.md) §3). It compiles on every platform as the other modes do
-- [ ] T079 [US5] In `docs/verification/macos.md`: OS01 to OS04 as four rows after N26, each "not observed", with the added step for the `scoped` mode and the snapshots of N10 and N12; one sentence in the Outcome
-- [ ] T080 [P] [US5] A pointer in `specs/007-macos-mail-search/contracts/apple-mail-provider.md` to [contracts/native-providers.md](./contracts/native-providers.md), outside its §3; S11 must still pass
+- [X] T075 [US5] In `crates/sammy-mail-apple/src/lib.rs` and `src/provider.rs`: `MARKERS`; the container check; `unsupported` for a mark before the transport; the stamp; `count`. `src/script.rs` is not opened for writing
+- [X] T076 [P] [US5] In `crates/sammy-mail-outlook/src/lib.rs` and `src/provider.rs`: `MARKERS` (neither); `unsupported` for any scope before the transport. `src/script.rs` is not opened for writing
+- [X] T077 [US5] In `src/provider.rs`: `AppleMailHost` and `OutlookHost` report their providers' `MARKERS`
+- [X] T078 [US5] In `examples/apple_mail_native_check.rs`: the `scoped <account-id> <mailbox>` mode ([contracts/native-providers.md](./contracts/native-providers.md) §3). It compiles on every platform as the other modes do
+- [X] T079 [US5] In `docs/verification/macos.md`: OS01 to OS04 as four rows after N26, each "not observed", with the added step for the `scoped` mode and the snapshots of N10 and N12; one sentence in the Outcome
+- [X] T080 [P] [US5] A pointer in `specs/007-macos-mail-search/contracts/apple-mail-provider.md` to [contracts/native-providers.md](./contracts/native-providers.md), outside its §3; S11 must still pass
 
 **Checkpoint**: SA and SK rows pass; S01 to S14 pass; `git diff --exit-code b48ce70` on the two scripts is clean.
 
@@ -276,32 +276,32 @@ and was not observed.
 
 ### Tests first
 
-- [ ] T081 [P] [US1] Create the scope fixtures of `fixtures/readiness/` ([contracts/synthetic-store.md](./contracts/synthetic-store.md) §4) with `ZQ7-OS-` strings. No existing file there changes
-- [ ] T082 [US1] In `tests/release_claims.rs` (and `tests/readiness/` helpers): rows VW01 to VW03, VW15, VW16
-- [ ] T083 [US2] In `tests/release_claims.rs`: rows VW04, VW05, VW08, VW09, VW14
-- [ ] T084 [US3] In `tests/release_claims.rs`: rows VW07, VW10, VW11
-- [ ] T085 [US4] In `tests/release_claims.rs`: rows VW06, VW12, VW13; add `scope` to both lists of VA08
-- [ ] T086 [US1] In `tests/release_claims.rs`: rows VW17 and VW18
+- [X] T081 [P] [US1] Create the scope fixtures of `fixtures/readiness/` ([contracts/synthetic-store.md](./contracts/synthetic-store.md) §4) with `ZQ7-OS-` strings. No existing file there changes
+- [X] T082 [US1] In `tests/release_claims.rs` (and `tests/readiness/` helpers): rows VW01 to VW03, VW15, VW16
+- [X] T083 [US2] In `tests/release_claims.rs`: rows VW04, VW05, VW08, VW09, VW14
+- [X] T084 [US3] In `tests/release_claims.rs`: rows VW07, VW10, VW11
+- [X] T085 [US4] In `tests/release_claims.rs`: rows VW06, VW12, VW13; add `scope` to both lists of VA08
+- [X] T086 [US1] In `tests/release_claims.rs`: rows VW17 and VW18
 
 ### Documents
 
-- [ ] T087 [P] Amend `specs/010-release-verification/contracts/scenario-matrix.md` (heading "Owner scope (spec 015)", VW01 to VW18, VA08) and `.../contracts/fixtures.md` (the new fixtures)
-- [ ] T088 `docs/verification/readiness.md`: claims C48 to C56 and the rewording of C40 in §9; a heading with the VW rows in §10, each "not run" until T101; RR11 to RR15 in §22; the gap in §24
-- [ ] T089 README.md and SECURITY.md: the PR 2 wording of [contracts/document-corrections.md](./contracts/document-corrections.md) §3.2, the third required statement word for word; `fixtures/policy/README.md` gains its paragraph (the JSON file there does not change)
-- [ ] T090 [US7] `docs/verification/owner-scope.md`: every section of [contracts/release-verification.md](./contracts/release-verification.md) §4 complete, including "Checks on a Mac" (OS01 to OS19, each "not observed") and "Other resources" (the table of research.md §8 under "nothing here is built")
+- [X] T087 [P] Amend `specs/010-release-verification/contracts/scenario-matrix.md` (heading "Owner scope (spec 015)", VW01 to VW18, VA08) and `.../contracts/fixtures.md` (the new fixtures)
+- [X] T088 `docs/verification/readiness.md`: claims C48 to C56 and the rewording of C40 in §9; a heading with the VW rows in §10, each "not run" until T101; RR11 to RR15 in §22; the gap in §24
+- [X] T089 README.md and SECURITY.md: the PR 2 wording of [contracts/document-corrections.md](./contracts/document-corrections.md) §3.2, the third required statement word for word; `fixtures/policy/README.md` gains its paragraph (the JSON file there does not change)
+- [X] T090 [US7] `docs/verification/owner-scope.md`: every section of [contracts/release-verification.md](./contracts/release-verification.md) §4 complete, including "Checks on a Mac" (OS01 to OS19, each "not observed") and "Other resources" (the table of research.md §8 under "nothing here is built")
 
 ### The checks can fail
 
-- [ ] T091 [P] [US4] **B14**: an approval's count is made before the preview. Must fail: SV05
-- [ ] T092 [P] [US5] **B15**: the Apple Mail provider's own refusal of a mark is removed. Must fail: SA02
-- [ ] T093 [P] [US5] **B16**: the Outlook provider's own refusal is removed. Must fail: SK02
-- [ ] T094 [P] [US5] **B17**: one byte of the Apple Mail script is changed. Must fail: SA03 and S11
-- [ ] T095 [P] [US2] **B18**: a diagnostic line is made to print the subject of the first message considered. Must fail: VW01
+- [X] T091 [P] [US4] **B14**: an approval's count is made before the preview. Must fail: SV05
+- [X] T092 [P] [US5] **B15**: the Apple Mail provider's own refusal of a mark is removed. Must fail: SA02
+- [X] T093 [P] [US5] **B16**: the Outlook provider's own refusal is removed. Must fail: SK02
+- [X] T094 [P] [US5] **B17**: one byte of the Apple Mail script is changed. Must fail: SA03 and S11
+- [X] T095 [P] [US2] **B18**: a diagnostic line is made to print the subject of the first message considered. Must fail: VW01
 
 ### Gate
 
-- [ ] T096 Search every document changed in PR 2 for the sentences of [contracts/document-corrections.md](./contracts/document-corrections.md) §3.3, and for any sentence that an owner scope works with Apple Mail. None may be present
-- [ ] T097 Run every gate of plan.md "Gates" and `cargo test --release --locked --test release_claims`. Record commands and results
+- [X] T096 Search every document changed in PR 2 for the sentences of [contracts/document-corrections.md](./contracts/document-corrections.md) §3.3, and for any sentence that an owner scope works with Apple Mail. None may be present
+- [X] T097 Run every gate of plan.md "Gates" and `cargo test --release --locked --test release_claims`. Record commands and results
 - [ ] T098 Open PR 2 with a `feat:` title. The description lists the rows, B14 to B18, the claims with their labels, and in its first paragraph: "Nothing about the owner scope has been observed with Apple Mail. Checks OS01 to OS04 have not been run." **Not done by the implementing run if it was told not to push**
 
 ---

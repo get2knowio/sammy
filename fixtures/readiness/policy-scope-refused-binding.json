@@ -1,0 +1,45 @@
+{
+  "schema": 1,
+  "revision": 2,
+  "profile": "local",
+  "owner_scope": {
+    "kind": "container",
+    "marker": "Archive"
+  },
+  "mailboxes": [
+    {
+      "alias": "personal-inbox",
+      "account": "personal",
+      "mailbox": "INBOX"
+    },
+    {
+      "alias": "work-inbox",
+      "account": "work",
+      "mailbox": "INBOX"
+    }
+  ],
+  "rules": [
+    {
+      "id": "r1-search",
+      "operation": "mail.search",
+      "effect": "allow",
+      "mailboxes": [
+        "personal-inbox",
+        "work-inbox"
+      ],
+      "note": "readiness"
+    },
+    {
+      "id": "r2-read",
+      "operation": "mail.read",
+      "effect": "allow",
+      "note": "readiness"
+    },
+    {
+      "id": "r3-send",
+      "operation": "mail.send",
+      "effect": "deny",
+      "note": "readiness"
+    }
+  ]
+}

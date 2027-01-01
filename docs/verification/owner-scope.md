@@ -4,13 +4,13 @@
 
 ## 1. Outcome
 
-Built (PR 1 of spec 015): the `owner_scope` policy member, the core's kind check and recheck
-before release, the synthetic store with both kinds of marker, and the sentence in both tool
-descriptions. Not built (PR 2): the owner's view of the scope and any marker support in a native
-provider, so every search of Apple Mail or classic Outlook under a scope is refused as
-`unsupported`. The policy itself loads.
-Commit: no run cited yet. Nothing was observed on macOS, Windows or Linux aarch64, and nothing
-was observed with Apple Mail or Outlook.
+Built: the `owner_scope` policy member, the core's kind check and recheck before release, the
+synthetic store with both kinds of marker and the sentence in both tool descriptions (PR 1); the
+owner's `scope` word and the scope and count in each approval, a mailbox as the marker with Apple
+Mail and the refusal of what a native provider cannot apply (PR 2).
+Commit: no run cited yet for PR 2. **Nothing about the owner scope has been observed with Apple
+Mail. Checks OS01 to OS04 have not been run.** The Apple Mail and Outlook code ran against
+stand-ins only, on Linux x86_64. Nothing of PR 2 was observed on macOS, Windows or Linux aarch64.
 
 ## 2. Labels
 
@@ -55,8 +55,16 @@ tree, which is not evidence for a commit.
 | no row: a store with hidden messages shows what one without them shows, at both doors | `tests/owner_scope.rs` | search, read and preview | no run cited yet |
 | no row: the hosts the program uses (`MemoryHost`, `AppleMailHost`, `OutlookHost`) | `tests/owner_scope_faults.rs`, `tests/apple_mail_provider.rs`, `tests/outlook_provider.rs` (stand-in) | failing closed | no run cited yet |
 | SN01 to SN04, SX01 to SX04 | `tests/owner_scope.rs` | what an agent is told; with what exists | no run cited yet |
+| SV01 to SV10 | `tests/owner_scope_view.rs`; SV01 also the core | the owner's view | no run cited yet |
+| SA01, SA02, SA04 to SA06 | `tests/apple_mail_provider.rs` (stand-in) | Apple Mail | no run cited yet |
+| SA03 | `crates/sammy-mail-apple/tests/script.rs` (S14) | the Apple Mail script's hashes | no run cited yet |
+| SA07 | `tests/provider_contract.rs` (stand-in) | the shared provider suite, container kind | no run cited yet |
+| SK01, SK02 | `tests/outlook_provider.rs` (stand-in) | Outlook refuses | no run cited yet |
+| SK03 | `crates/sammy-mail-outlook/tests/script.rs` | the Outlook script's hashes | no run cited yet |
+| VW01 to VW18 | `tests/release_claims.rs` | the compiled program | no run cited yet |
 
-SV, SA, SK and VW: not built yet (PR 2).
+SA03 and SK03 read the scripts and run neither. VW18 reads the owner console's help from its
+source, since the console needs a terminal. The counts of SV02 are the synthetic store's.
 
 ## 5. The checks can fail
 
@@ -79,9 +87,50 @@ were run, and the files were restored and compared by SHA-256.
 | B12 | policy equality ignores the scope | SP09, ST04 (core and service) | `sp09`: `policy(mark()) != policy(other)` failed |
 | B13 | the loader accepts an unknown member in `owner_scope` | SP03 | `sp03`: `/owner_scope` was not refused |
 
-B14 to B18: not built yet (PR 2).
+B14 to B18 were made to the uncommitted tree of PR 2 in the same way.
 
-In the review of the same uncommitted tree, the rows the implementing run had not seen fail were
+| Id | The change | Rows that failed | First failing assertion |
+| --- | --- | --- | --- |
+| B14 | the service counts before it previews | SV05 | `sv05`: two counts where there should be none |
+| B15 | the Apple Mail provider lets a mark through | SA02 | `sa02`: `provider_failure` from the core's recheck, not the provider's `unsupported` |
+| B16 | the Outlook provider's refusal of a scope is removed | SK02 | `sk02`: `provider_failure` with one transport run, not `unsupported` with none |
+| B17 | one character of the Apple Mail script is changed | SA03 (S14), S11 | `s11`: "contract §3.2"; `s14`: the body's hash differs |
+| B18 | the store writes a diagnostic line with the subject of the newest message before the scope is applied | VW01 | `vw01`: `ZQ7-OS-` is on standard error |
+
+Also made to fail, having passed when first written: SK03 (one character of the Outlook script)
+and SV08 (the word `scope` writes an audit record).
+
+Not seen to fail in the implementing run: SA04, SA05 (on Linux both kinds read `unsupported` before and
+after), SK01, VW03, VW04, VW07, VW08, VW10, VW11, VW13, VW14, VW15 and VW16. Those of VW and
+SK01 hold behaviour of PR 1 and passed against the program built from `3de10b0`. VW15's expected
+values were also compared with the program built from `b48ce70`, over the store with the marks
+removed, which that program would otherwise refuse: it gave the same answers.
+
+The review of PR 2, on the same uncommitted tree, made each of these fail by one change to the
+program, on Linux x86_64:
+
+| Row | A change that fails it |
+| --- | --- |
+| SA04 | a mailbox reported missing or ambiguous is answered as an empty one |
+| SA05 | `MARKERS` claims a mark; inverts the platform; the host reports the synthetic store's kinds |
+| SK01 | Outlook's `MARKERS` claims a container; the host reports the synthetic store's kinds |
+| VW02 | the store applies the limit before the scope |
+| VW03 | a search that only hidden messages match fails instead of finding nothing |
+| VW04 | a hidden identifier fails with another error than an unknown one |
+| VW07 | an unknown kind is taken as a mark; check 22 is removed; a refused reload keeps the old policy |
+| VW08 | `tools/list` differs under a scope |
+| VW10 | a policy of the same revision is taken as unchanged |
+| VW11 | waiting requests are not closed when a policy is installed |
+| VW13 | `scope` is accepted as an MCP method |
+| VW14 | `mail.search` accepts `owner_scope` |
+| VW15 | without a scope the store leaves marked messages out |
+| VW16 | under a container scope the store leaves unmarked messages out |
+| VW18 | the owner's help gains `flag <id>` (the row did not see it until the review corrected it) |
+
+VW02 and VW03 are one test with VW01, and VW15 one with VW16. A change that fails one fails the
+test; which assertion failed was not recorded.
+
+In the review of PR 1, the rows its implementing run had not seen fail were
 each made to fail by a change to the program, under the same conditions:
 
 | Row | A change that fails it |
@@ -118,11 +167,43 @@ the provider hands it to its transport (`FixedScript` in the provider's `src/scr
 The Outlook entry (three lines) is `05388cf8199e0838f50f614a09f3be67e6e3b1be2ef0e24d63d28850b176f7f3`
 and its body `92604711a17bbb198f631f975bacd12bff24ad87c0590c2e6dfb9c57b7cbdb99`.
 
-The test that holds these values (row SA03, SK03) belongs to PR 2 and is not built yet.
+S14 of spec 007 (`crates/sammy-mail-apple/tests/script.rs`, row SA03) holds the three Apple Mail
+values, and `crates/sammy-mail-outlook/tests/script.rs` (row SK03) the three of Outlook.
+
+On the tree of PR 2, uncommitted:
+
+```text
+$ git diff --exit-code b48ce70 -- crates/sammy-mail-apple/src/script.rs crates/sammy-mail-outlook/src/script.rs; echo $?
+0
+```
 
 ## 7. Checks on a Mac
 
-Not built yet (PR 2). No check of this feature has been run on a Mac.
+The steps are [research.md](../../specs/015-owner-scope-filter/research.md) §9; OS01 to OS04 are
+also rows of [macos.md](macos.md), with the `scoped` mode of the comparison tool added to OS03
+and OS04. None has been run. OS01 to OS04 gate any claim about a mailbox as the marker.
+
+| Id | What | For | State |
+| --- | --- | --- | --- |
+| OS01 | Mail's scripting dictionary and the versions | step 1 | not observed |
+| OS02 | the marker mailbox exists by name, once | step 1 | not observed |
+| OS03 | a mailbox as the marker: only the messages in it are returned | step 1 | not observed |
+| OS04 | nothing else leaks in: a nested mailbox, a conversation | step 1 | not observed |
+| OS05 | flag numbers | step 2, a flag colour | not observed |
+| OS06 | the list of flag numbers lines up with the list of messages | step 2 | not observed |
+| OS07 | `whose` on a flag number | step 2 | not observed |
+| OS08 | speed on a large synthetic mailbox | step 2 | not observed |
+| OS09 | reading changes nothing | step 2 | not observed |
+| OS10 | colours across mail programs | step 2 | not observed |
+| OS11 | colours on the server | step 2 | not observed |
+| OS12 | a server without keywords | step 2 | not observed |
+| OS13 | a mail rule can mark | later | not observed |
+| OS14 | a marker removed | later | not observed |
+| OS15 | the marker's mailbox renamed or doubled | later | not observed |
+| OS16 | a change during a search | later | not observed |
+| OS17 | a Smart Mailbox | later | not observed |
+| OS18 | "On My Mac" | later | not observed |
+| OS19 | a header is no marker | later | not observed |
 
 ## 8. What is not guaranteed
 
@@ -131,25 +212,55 @@ Not built yet (PR 2). No check of this feature has been run on a Mac.
 - That a faulty provider hides what it should. If one returns an item out of scope, the caller
   gets `provider_failure` and not `unknown_message`, and so can tell that something is there.
 - Anything about timing. With a mark, a search reads the whole mailbox, so its duration follows
-  how much mail the mailbox holds, marked or not.
+  how much mail the mailbox holds, marked or not. Under a rule that asks, the answer to a request
+  is later by the time of its count, whether or not the owner approves: with a provider made to
+  count for 0, 300 and 900 ms, a caller that was denied at once was answered after under 1, 301
+  and 901 ms (in process, a stand-in, not a claim about Mail).
+- That nothing happens in the mail source before an approval. Each request put before the owner
+  under a scope costs one count: 200 searches by one local caller, each denied, caused 200 counts;
+  a remote client causes at most 6 a minute. With Apple Mail a count is a whole run of the script.
+- That the owner's console answers at once. While `scope` counts, `revoke` and new requests wait,
+  with Apple Mail up to about 60 seconds. That figure is read in code and was not observed.
+- That mailboxes of one name are told apart by the marker. It is a name alone, so a policy that
+  binds that name in two accounts has both in scope.
 - That in-scope mail is safe to act on. It is untrusted text, as before.
 - That mail in the marker is mail the owner chose. A rule, the mail service or another signed-in
   program can file mail there.
 - Anything about a result that was returned before a marker was removed or a scope changed.
 - Anything about Apple Mail until OS01 to OS04 are observed.
+- What the owner's count says a moment later: it is what the mail source counted when asked.
+- That the residual risks RR11 to RR16 of [readiness.md](readiness.md) §22 are closed; they are
+  not.
 
 ## 9. Other resources
 
-Not built yet (PR 2). Nothing here is built for any other resource.
+Copied from [research.md](../../specs/015-owner-scope-filter/research.md) §8, where the sources
+it names are listed. **Nothing here is built.** Everything in the table is from familiarity and
+unverified, except where a source is named.
+
+| Resource | Natural marker | Kind | Can the source be asked for it | Who else can set it |
+| --- | --- | --- | --- | --- |
+| Files | A Finder tag ("AI OK"), or a folder | mark, or container | Tags are stored with the file and can be read per file. W5: a file's tag names are "returned as an array of NSString values (read-write)". Spotlight can search by tag (`kMDItemUserTags`; X3, not retrieved), but its index can be stale or switched off for a volume, so the tag on the file itself must be checked when the file is read. | Any program that can write the file can tag it (W5: read-write). A tag may arrive already set on a file from an archive or a shared folder (to be checked). A folder is harder to spoof, but links out of it must be refused. |
+| Calendar | A dedicated calendar | container | Yes: events are asked for by calendar. W6: a calendar has a title and "a unique identifier". | People a calendar is shared with. The publisher of a subscribed calendar (W6 has `isSubscribed`). Invitations land in whichever calendar the owner set as default, so the AI calendar must not be the default. |
+| Reminders | A dedicated list | container | Yes, by list. Reminders also has tags in its own window; they are believed not to be available to other programs. | People a list is shared with. |
+| Contacts | A group | container | Yes, by group. A "smart group" is a saved search and is unsuitable, like a Smart Mailbox. | Other programs with Contacts permission; whatever syncs the account. |
+| Notes | A folder | container | Yes, by folder. Notes has tags, but they are words typed in the note's text, so **the content marks itself**: a shared note or pasted text could carry the tag. Unsuitable. | People a folder or note is shared with. Locked notes cannot be read at all. |
+| Photos | An album | container | Yes, by album. Keywords are the mark alternative. | People a shared album is shared with. A keyword may arrive inside an imported picture's own data (to be checked), which would let a third party's picture mark itself. An album is the safer marker. |
+| Messages | **Nothing suitable.** | none | There is no owner-set mark or container for a conversation or a message, and the application's scripting does not give message history. The owner scope does not carry over. If Messages were ever exposed, it would need another idea (for example a list of named conversations in the policy). | n/a |
+| Safari bookmarks and Reading List | A bookmarks folder would be the natural container | container | Probably not at the source: Safari's scripting is believed not to expose bookmarks, and reading its file needs a broad system permission. | Whatever syncs the owner's bookmarks. |
 
 ## 10. Gaps
 
 - No readiness run of a clean commit is cited.
 - Nothing was run on macOS, Windows or Linux aarch64. The tree was type-checked and linted for
   `aarch64-apple-darwin` and `x86_64-pc-windows-msvc`.
-- The owner console does not show the scope in force.
+- `sammy owner` with a scope was exercised through the library and the owner's endpoint, not by
+  a person at a terminal.
+- The native check tool's `scoped` mode has run only where it reaches no Mail.
 
 ## 11. The readiness run on the reviewed commit
+
+Of PR 1. It predates PR 2 and shows nothing about it.
 
 `sh docs/verification/readiness.sh <evidence>` on the clean commit `1bba6de`, Linux x86_64,
 2027-01-01. It exited 0.
@@ -164,8 +275,8 @@ Not built yet (PR 2). Nothing here is built for any other resource.
 | Trace of `sammy` | 286 judged processes, 0 findings |
 | Trace of the `http/` suite | 306 judged processes (107 `sammy-http`), 0 findings |
 
-The release-verification suite has no row for the owner scope yet: rows VW01 to VW18 come with
-the second build. The rows of this document ran inside the root workspace's 937 tests; the
+At that commit the release-verification suite had no row for the owner scope: rows VW01 to VW18
+came with the second build. The rows of this document ran inside the root workspace's 937 tests; the
 logs were read for totals only.
 
 A separate adversarial review made 71 deliberate changes to the product, one at a time. Three
@@ -175,6 +286,8 @@ Mail, Outlook, a real agent, and the `sammy-http` program with a scope (the endp
 forwards to was tested).
 
 ## 12. Per platform, from CI on pull request 131
+
+Of PR 1 alone.
 
 On `c60d807`, every job on its first attempt:
 

@@ -8,14 +8,14 @@
 
 use std::fmt;
 
-use sammy_core::{MailProvider, Policy, Replacement};
+use sammy_core::{MailProvider, MarkerKind, Policy, Replacement};
 use serde_json::{Value, json};
 
 use crate::approvals::{ApprovalId, Event, Shown};
 use crate::audit::Actor;
 use crate::clients::{ClientRefusal, ExpiryDays, same_bytes};
 use crate::endpoint::Key;
-use crate::service::{Host, OwnerPort};
+use crate::service::{Host, OwnerPort, Uncounted};
 
 /// The longest line read from the owner's side, in bytes, not counting its line feed.
 pub const MAX_LINE_BYTES: usize = 256;
@@ -111,6 +111,7 @@ where
             .unwrap_or_default();
         match words.as_slice() {
             ["list"] => self.list(),
+            ["scope"] => self.scope(),
             ["approve", id] => self.answer("approve", id, |id| self.port.approve(id)),
             ["deny", id] => self.answer("deny", id, |id| self.port.deny(id)),
             ["revoke"] => {
@@ -210,6 +211,39 @@ where
         }
     }
 
+    /// One `mailbox` line per binding, in the policy's order, then the closing line.
+    fn scope(&self) -> Step {
+        let view = self.port.scope();
+        let mut lines: Vec<String> = view
+            .mailboxes
+            .iter()
+            .map(|counted| {
+                json!({ "mailbox": {
+                    "alias": counted.alias,
+                    "account": counted.account,
+                    "mailbox": counted.mailbox,
+                    "count": counted.count.ok(),
+                    "why": counted.count.err().map(Uncounted::word),
+                } })
+                .to_string()
+            })
+            .collect();
+        lines.push(
+            json!({
+                "ok": "scope",
+                "revision": view.revision.and_then(|r| r.to_string().parse::<u64>().ok()),
+                "kind": view.scope.as_ref().map(|scope| scope.kind().code()),
+                "marker": view.scope.as_ref().map(|scope| scope.marker().as_str()),
+                "mailboxes": view.mailboxes.len(),
+            })
+            .to_string(),
+        );
+        Step {
+            lines,
+            close: false,
+        }
+    }
+
     fn answer(&self, word: &str, id: &str, apply: impl Fn(ApprovalId) -> bool) -> Step {
         match ApprovalId::parse(id) {
             None => invalid(),
@@ -288,6 +322,9 @@ fn pending(id: ApprovalId, shown: &Shown) -> String {
         "received_at": message.map(|m| m.received_at().as_str()),
         "search_text": search.map(|(text, _)| text),
         "limit": search.map(|(_, limit)| limit),
+        "scope_kind": shown.scope_kind.map(MarkerKind::code),
+        "scope_marker": shown.scope_marker,
+        "scope_count": shown.scope_count,
     } })
     .to_string()
 }

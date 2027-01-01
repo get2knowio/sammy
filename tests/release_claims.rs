@@ -1538,13 +1538,28 @@ mod served {
     /// The `message` of an approved read, against the store and the bodies (READ §3).
     #[track_caller]
     fn read_released(reply: &Reply, directory: &str, id: &str) {
+        read_released_from(
+            reply,
+            &format!("{directory}/store"),
+            &format!("{directory}/bodies"),
+            id,
+        );
+    }
+
+    /// The same, of two named documents: `mail/store`, or under `readiness/` a name alone.
+    #[track_caller]
+    fn read_released_from(reply: &Reply, store: &str, bodies: &str, id: &str) {
+        let document = |name: &str| match name.contains('/') {
+            true => json_file(&format!("{name}.json")),
+            false => json_file(&format!("readiness/{name}.json")),
+        };
         let result = reply.served();
         assert_eq!(members(result), ["message"], "{result}");
         let message = &result["message"];
         assert_eq!(members(message), expect::MESSAGE_MEMBERS, "{message}");
-        let store = json_file(&format!("{directory}/store.json"));
+        let store = document(store);
         same_summary(message, &entry(&store["messages"], id));
-        let bodies = json_file(&format!("{directory}/bodies.json"));
+        let bodies = document(bodies);
         assert_eq!(message["body"], entry(&bodies["bodies"], id)["body"]);
         assert_eq!(message["body_truncated"], false);
     }
@@ -1988,6 +2003,10 @@ mod served {
             ("message_id", json!("p-receipt-06")),
             ("search_text", Value::Null),
             ("limit", Value::Null),
+            // Spec 015: no owner scope in this policy.
+            ("scope_kind", Value::Null),
+            ("scope_marker", Value::Null),
+            ("scope_count", Value::Null),
         ] {
             assert_eq!(pending[member], value, "{member}");
         }
@@ -2134,12 +2153,14 @@ mod served {
 
     /// VA08, the methods and the tools (OWN §8).
     fn owner_words_are_not_methods_or_tools(bridge: &mut Bridge) {
-        for method in ["approve", "deny", "revoke", "reload", "list", "hello"] {
+        for method in [
+            "approve", "deny", "revoke", "reload", "list", "hello", "scope",
+        ] {
             bridge
                 .ask(method, json!({"id": "a-1"}))
                 .protocol_error(expect::no_method());
         }
-        for tool in ["approve", "deny", "revoke"] {
+        for tool in ["approve", "deny", "revoke", "scope"] {
             bridge
                 .call(call(tool, json!({"id": "a-1"})))
                 .protocol_error(expect::unknown_tool());
@@ -4830,5 +4851,657 @@ mod served {
             "{listed:?}"
         );
         service.stop(0);
+    }
+
+    // ----- The owner scope (spec 015, contracts/release-verification.md §2) --------------
+
+    mod owner_scope {
+        use super::*;
+
+        /// The five newest marked messages of the personal inbox that match the needle.
+        const MARKED: [&str; 5] = ["sc-in-07", "sc-in-06", "sc-in-05", "sc-in-04", "sc-in-03"];
+
+        /// The five newest that match it with no scope: what the store gave at `b48ce70`,
+        /// which knew of no mark, derived by hand from decision 02 section 5.
+        const ALL: [&str; 5] = [
+            "sc-out-04",
+            "sc-out-03",
+            "sc-out-02",
+            "sc-out-01",
+            "sc-in-07",
+        ];
+
+        /// One search of the scope case table.
+        struct Case {
+            mailbox: &'static str,
+            needle: &'static str,
+            limit: u64,
+            marked: &'static [&'static str],
+            unscoped: &'static [&'static str],
+        }
+
+        const fn case(
+            mailbox: &'static str,
+            needle: &'static str,
+            limit: u64,
+            marked: &'static [&'static str],
+            unscoped: &'static [&'static str],
+        ) -> Case {
+            Case {
+                mailbox,
+                needle,
+                limit,
+                marked,
+                unscoped,
+            }
+        }
+
+        const PERSONAL: &str = "personal-inbox";
+        const WORK: &str = "work-inbox";
+
+        const SEARCHES: [Case; 6] = [
+            case(PERSONAL, "zq7needle", 5, &MARKED, &ALL),
+            case(PERSONAL, "zq7needle", 1, &["sc-in-07"], &["sc-out-04"]),
+            case(PERSONAL, "zq7scoped", 5, &MARKED, &MARKED),
+            case(
+                PERSONAL,
+                "zq7overdue",
+                5,
+                &[],
+                &["sc-out-04", "sc-out-03", "sc-out-02", "sc-out-01"],
+            ),
+            case(PERSONAL, "zq7nothing", 5, &[], &[]),
+            case(
+                WORK,
+                "zq7needle",
+                5,
+                &["sc-w-in-01"],
+                &["sc-w-out-01", "sc-w-in-01"],
+            ),
+        ];
+
+        /// The reads of the table: the mailbox, the identifier and whether the mark reaches it.
+        /// `sc-none` names nothing.
+        const READS: [(&str, &str, bool); 5] = [
+            (PERSONAL, "sc-in-01", true),
+            (PERSONAL, "sc-out-01", false),
+            (PERSONAL, "sc-out-04", false),
+            (PERSONAL, "sc-none", false),
+            (WORK, "sc-w-out-01", false),
+        ];
+
+        /// What every string of a message the mark does not reach begins with.
+        const HIDDEN: &str = "ZQ7-OS-";
+
+        const EVERY_SURFACE: [Surface; 5] = [
+            Surface::S1,
+            Surface::S2,
+            Surface::S5,
+            Surface::S6,
+            Surface::S7,
+        ];
+
+        /// D03 §6 and spec 015, contracts/owner-view.md: the sentence of both descriptions.
+        const SENTENCE: &str = "The owner may have limited this tool to items the owner marked \
+            for AI use; anything outside that limit is never returned or acknowledged.";
+
+        fn without_owner(config: Config) -> Service {
+            Service::start_with(
+                config,
+                Start {
+                    control: false,
+                    ..Start::default()
+                },
+            )
+        }
+
+        fn looked(case: &Case) -> Value {
+            search(case.mailbox, case.needle, case.limit)
+        }
+
+        /// A served message against the scope store and its bodies.
+        #[track_caller]
+        fn released(reply: &Reply, id: &str) {
+            read_released_from(reply, "scope-store", "scope-bodies", id);
+        }
+
+        /// `scope` at the owner's endpoint: every line up to the closing one.
+        fn scope_word(owner: &mut Owner) -> Vec<Value> {
+            owner.send("scope");
+            owner.until(|line| line["ok"] == "scope")
+        }
+
+        fn line_of(alias: &str, account: &str, count: u64) -> Value {
+            json!({"mailbox": {"alias": alias, "account": account, "mailbox": "INBOX",
+                               "count": count, "why": null}})
+        }
+
+        /// Each text is on the owner's endpoint and on no other surface.
+        #[track_caller]
+        fn only_the_owner_sees(stopped: &Stopped, texts: &[&str]) {
+            for text in texts {
+                let owners = stopped.capture.chunks(Surface::S7);
+                assert!(owners.iter().any(|line| holds(line, text)), "{text}");
+                absent(
+                    &stopped.capture,
+                    &[
+                        Surface::S1,
+                        Surface::S2,
+                        Surface::S3,
+                        Surface::S4,
+                        Surface::S5,
+                        Surface::S6,
+                    ],
+                    text,
+                );
+            }
+        }
+
+        /// A record without what differs between two calls alike.
+        fn alike(record: &Value) -> Value {
+            let mut record = record.clone();
+            let members = record.as_object_mut().expect("a record");
+            members.remove("seq");
+            members.remove("time");
+            record
+        }
+
+        /// Runs every search and read of the table on one connection.
+        fn the_table(client: &mut Bridge, marked: bool) -> Vec<String> {
+            let mut lines = Vec::new();
+            for case in &SEARCHES {
+                let reply = client.call(looked(case));
+                let expected = if marked { case.marked } else { case.unscoped };
+                found(&reply, "readiness/scope-store.json", expected);
+                lines.push(reply.line);
+            }
+            for (mailbox, id, inside) in READS {
+                let reply = client.call(read(mailbox, id));
+                if id != "sc-none" && (inside || !marked) {
+                    released(&reply, id);
+                } else {
+                    reply.refused_with(expect::unknown_message());
+                }
+                lines.push(reply.line);
+            }
+            lines
+        }
+
+        const TABLE_CALLS: usize = SEARCHES.len() + READS.len();
+
+        #[test]
+        fn vw01_vw02_vw03_a_search_under_a_scope_holds_nothing_outside_it() {
+            let _rows = rows(
+                "vw01_vw02_vw03_a_search_under_a_scope_holds_nothing_outside_it",
+                &["VW01", "VW02", "VW03"],
+            );
+            let service = Service::start(Config::ScopeMark);
+            let mut owner = service.owner();
+            // VW01 and VW02: every case gives exactly the marked messages, the newest first,
+            // the limit applied after the scope.
+            let mut client = service.bridge();
+            the_table(&mut client, true);
+            client.close();
+            // VW03: a needle only hidden messages match, and one nothing matches.
+            let [hidden, nothing] = ["zq7overdue", "zq7nothing"]
+                .map(|needle| service.tools_call(search(PERSONAL, needle, 5)).line.clone());
+            assert_eq!(hidden, nothing);
+            scope_word(&mut owner);
+            assert_eq!(owner.ask("list"), json!({"ok": "list", "count": 0}));
+            drop(owner);
+            service.wait_for_record("owner_detached");
+            let stopped = service.stop(TABLE_CALLS + 2);
+            absent(&stopped.capture, &EVERY_SURFACE, HIDDEN);
+        }
+
+        #[test]
+        fn vw04_a_hidden_identifier_is_read_as_one_that_names_nothing() {
+            let _rows = rows(
+                "vw04_a_hidden_identifier_is_read_as_one_that_names_nothing",
+                &["VW04"],
+            );
+            let service = without_owner(Config::ScopeMark);
+            let [hidden, unknown] = ["sc-out-01", "sc-none"]
+                .map(|id| service.tools_call(read(PERSONAL, id)).line.clone());
+            assert_eq!(hidden, unknown);
+            let mut client = service.bridge();
+            for id in ["sc-out-01", "sc-none"] {
+                client
+                    .call(read(PERSONAL, id))
+                    .refused_with(expect::unknown_message());
+            }
+            let records = service.records();
+            let both = calls(&records);
+            assert_eq!(alike(both[2]), alike(both[3]));
+            client.close();
+            let stopped = service.stop(4);
+            absent(&stopped.capture, &EVERY_SURFACE, HIDDEN);
+        }
+
+        #[test]
+        fn vw05_vw06_the_owner_is_asked_only_about_an_item_in_scope() {
+            let _rows = rows(
+                "vw05_vw06_the_owner_is_asked_only_about_an_item_in_scope",
+                &["VW05", "VW06"],
+            );
+            let service = Service::start(Config::ScopeAsk);
+            let mut owner = service.owner();
+            let mut client = service.bridge();
+            // VW05: answered at once, with nobody asked.
+            client
+                .call(read(PERSONAL, "sc-out-01"))
+                .refused_with(expect::unknown_message());
+            assert_eq!(owner.ask("list"), json!({"ok": "list", "count": 0}));
+            assert!(of_event(&service.records(), "approval_requested").is_empty());
+            // VW06.
+            let id = client.send("tools/call", read(PERSONAL, "sc-in-01"));
+            let pending = owner.pending();
+            let mut wanted: Vec<&str> = expect::PENDING_MEMBERS.to_vec();
+            wanted.sort_unstable();
+            assert_eq!(members(&pending), wanted);
+            assert_eq!(
+                (
+                    &pending["scope_kind"],
+                    &pending["scope_marker"],
+                    &pending["scope_count"]
+                ),
+                (&json!("mark"), &json!("ai-ok"), &json!(7))
+            );
+            owner.answer("approve", "a-1");
+            released(&client.receive(id), "sc-in-01");
+            client.close();
+            // One call: the approved read. A preview is not counted as one.
+            let stopped = service.stop(1);
+            absent(&stopped.capture, &EVERY_SURFACE, HIDDEN);
+            // The owner alone sees the marker and that there is a count.
+            only_the_owner_sees(&stopped, &["ai-ok", "scope_count", "scope_marker"]);
+        }
+
+        #[test]
+        fn vw07_a_policy_with_a_scope_that_cannot_hold_is_refused() {
+            let _rows = rows(
+                "vw07_a_policy_with_a_scope_that_cannot_hold_is_refused",
+                &["VW07"],
+            );
+            for (policy, defect) in [
+                ("refused-kind", "bad_owner_scope_kind at the owner scope"),
+                (
+                    "refused-binding",
+                    "binding_outside_owner_scope at binding 0",
+                ),
+            ] {
+                let policy = fixture(&format!("readiness/policy-scope-{policy}.json"));
+                // At start.
+                let directory = TempDir::new();
+                let ended = run(&serve_arguments(
+                    Config::ScopeMark,
+                    &policy,
+                    directory.path(),
+                    60,
+                    true,
+                ));
+                assert_eq!(ended.status, 65, "{ended:?}");
+                assert_eq!(ended.stderr, [format!("sammy: policy refused: {defect}")]);
+                assert_eq!(ended.stdout, Vec::<String>::new());
+                // At `reload`.
+                let (service, own) = with_a_copy(Config::ScopeMark);
+                let mut owner = service.owner();
+                let mut client = service.bridge();
+                found(
+                    &client.call(looked(&SEARCHES[0])),
+                    "readiness/scope-store.json",
+                    &MARKED,
+                );
+                std::fs::copy(&policy, own.path().join("policy.json")).expect("a copy");
+                assert_eq!(
+                    owner.ask("reload"),
+                    json!({"ok": "reload", "result": "locked"})
+                );
+                every_call_is_denied(&mut client);
+                client.close();
+                drop(owner);
+                service.wait_for_record("owner_detached");
+                service.stop(1);
+            }
+        }
+
+        /// A service over a copy of its configuration's policy, which the test may rewrite
+        /// before a `reload`. The copy lies outside the run's directory.
+        fn with_a_copy(config: Config) -> (Service, TempDir) {
+            let own = TempDir::new();
+            let policy = own.path().join("policy.json");
+            std::fs::copy(config.policy(), &policy).expect("a copy");
+            let service = Service::start_with(
+                config,
+                Start {
+                    policy: Some(policy),
+                    ..Start::default()
+                },
+            );
+            (service, own)
+        }
+
+        #[track_caller]
+        fn every_call_is_denied(client: &mut Bridge) {
+            for params in [looked(&SEARCHES[0]), read(PERSONAL, "sc-in-01")] {
+                client.call(params).protocol_error(expect::unknown_tool());
+            }
+        }
+
+        #[test]
+        fn vw08_the_descriptions_are_the_same_with_a_scope_and_without() {
+            let _rows = rows(
+                "vw08_the_descriptions_are_the_same_with_a_scope_and_without",
+                &["VW08"],
+            );
+            let [with, without] = [Config::ScopeMark, Config::ScopeNone].map(|config| {
+                let service = without_owner(config);
+                let reply = service.once("tools/list", json!({}));
+                service.stop(0);
+                reply.line
+            });
+            assert_eq!(with, without);
+            let list: Value = serde_json::from_str(&with).expect("JSON");
+            let tools = list["result"]["tools"].as_array().expect("tools");
+            assert_eq!(tools.len(), 2);
+            for tool in tools {
+                let description = tool["description"].as_str().expect("a description");
+                assert!(description.contains(SENTENCE), "{description}");
+            }
+        }
+
+        #[test]
+        fn vw09_the_audit_log_says_nothing_of_the_scope() {
+            let _rows = rows("vw09_the_audit_log_says_nothing_of_the_scope", &["VW09"]);
+            let service = Service::start(Config::ScopeAsk);
+            let mut owner = service.owner();
+            let mut client = service.bridge();
+            for case in &SEARCHES {
+                client.call(looked(case));
+            }
+            client.call(read(PERSONAL, "sc-out-01"));
+            let id = client.send("tools/call", read(PERSONAL, "sc-in-01"));
+            owner.pending();
+            scope_word(&mut owner);
+            owner.answer("approve", "a-1");
+            released(&client.receive(id), "sc-in-01");
+            client.close();
+            drop(owner);
+            service.wait_for_record("owner_detached");
+            // `stop` holds every record to the record contract, which has no member of a scope
+            // (`audit::check`, VL01).
+            let stopped = service.stop(SEARCHES.len() + 1);
+            for record in &stopped.records {
+                assert_eq!(record["v"], 1, "{record}");
+            }
+            for text in ["ai-ok", "scope", "marker"] {
+                absent(&stopped.capture, &[Surface::S1], text);
+            }
+        }
+
+        #[test]
+        fn vw10_vw11_a_change_of_scope_is_a_change_of_policy() {
+            let _rows = rows(
+                "vw10_vw11_a_change_of_scope_is_a_change_of_policy",
+                &["VW10", "VW11"],
+            );
+            // VW10: the same revision with another marker.
+            let (service, own) = with_a_copy(Config::ScopeMark);
+            let mut owner = service.owner();
+            let mut client = service.bridge();
+            std::fs::copy(
+                fixture("readiness/policy-scope-same-revision.json"),
+                own.path().join("policy.json"),
+            )
+            .expect("a copy");
+            assert_eq!(
+                owner.ask("reload"),
+                json!({"ok": "reload", "result": "locked"})
+            );
+            every_call_is_denied(&mut client);
+            client.close();
+            drop(owner);
+            service.wait_for_record("owner_detached");
+            service.stop(0);
+
+            // VW11: a waiting read is closed by the next revision.
+            let (service, own) = with_a_copy(Config::ScopeAsk);
+            let mut owner = service.owner();
+            let mut client = service.bridge();
+            let id = client.send("tools/call", read(PERSONAL, "sc-in-01"));
+            owner.pending();
+            std::fs::copy(
+                fixture("readiness/policy-scope-next.json"),
+                own.path().join("policy.json"),
+            )
+            .expect("a copy");
+            owner.send("reload");
+            let lines = [owner.next(), owner.next()];
+            assert!(lines.contains(&json!({"ok": "reload", "result": "installed"})));
+            assert!(lines.contains(&json!({"closed": {"id": "a-1", "why": "policy_changed"}})));
+            client.receive(id).refused_with(expect::denied());
+            client.close();
+            drop(owner);
+            service.wait_for_record("owner_detached");
+            service.stop(0);
+        }
+
+        #[test]
+        fn vw12_the_owner_sees_the_scope_and_its_counts() {
+            let _rows = rows("vw12_the_owner_sees_the_scope_and_its_counts", &["VW12"]);
+            let service = Service::start(Config::ScopeMark);
+            let mut owner = service.owner();
+            assert_eq!(
+                scope_word(&mut owner),
+                [
+                    line_of(PERSONAL, "personal", 7),
+                    line_of(WORK, "work", 1),
+                    json!({"ok": "scope", "revision": 1, "kind": "mark", "marker": "ai-ok",
+                           "mailboxes": 2}),
+                ]
+            );
+            assert_eq!(owner.ask("revoke"), json!({"ok": "revoke"}));
+            assert_eq!(
+                scope_word(&mut owner),
+                [
+                    json!({"ok": "scope", "revision": null, "kind": null, "marker": null,
+                        "mailboxes": 0})
+                ]
+            );
+            drop(owner);
+            service.wait_for_record("owner_detached");
+            service.stop(0);
+
+            let service = Service::start(Config::ScopeNone);
+            let mut owner = service.owner();
+            assert_eq!(
+                scope_word(&mut owner),
+                [
+                    json!({"ok": "scope", "revision": 1, "kind": null, "marker": null,
+                        "mailboxes": 0})
+                ]
+            );
+            drop(owner);
+            service.wait_for_record("owner_detached");
+            service.stop(0);
+        }
+
+        #[test]
+        fn vw13_scope_is_a_word_of_the_owners_endpoint_alone() {
+            let _rows = rows(
+                "vw13_scope_is_a_word_of_the_owners_endpoint_alone",
+                &["VW13"],
+            );
+            let service = without_owner(Config::ScopeMark);
+            let mut client = service.bridge();
+            client
+                .ask("scope", json!({}))
+                .protocol_error(expect::no_method());
+            client
+                .call(call("scope", json!({})))
+                .protocol_error(expect::unknown_tool());
+            client.close();
+            let stopped = service.stop(0);
+            absent(&stopped.capture, &REPLIES, "ai-ok");
+        }
+
+        #[test]
+        fn vw14_no_argument_chooses_the_scope() {
+            let _rows = rows("vw14_no_argument_chooses_the_scope", &["VW14"]);
+            let service = without_owner(Config::ScopeMark);
+            let mut client = service.bridge();
+            for mut params in [looked(&SEARCHES[0]), read(PERSONAL, "sc-in-01")] {
+                params["arguments"]["owner_scope"] = json!({"kind": "mark", "marker": "ai-other"});
+                client
+                    .call(params)
+                    .refused_with(expect::invalid("unknown_field"));
+            }
+            client.close();
+            service.stop(0);
+        }
+
+        #[test]
+        fn vw15_vw16_no_scope_and_a_scope_of_the_whole_mailbox_answer_as_before() {
+            let _rows = rows(
+                "vw15_vw16_no_scope_and_a_scope_of_the_whole_mailbox_answer_as_before",
+                &["VW15", "VW16"],
+            );
+            let [none, container] = [Config::ScopeNone, Config::ScopeContainer].map(|config| {
+                let service = without_owner(config);
+                let mut client = service.bridge();
+                // VW15: the expected values of the table with no scope.
+                let lines = the_table(&mut client, false);
+                client.close();
+                service.stop(TABLE_CALLS);
+                lines
+            });
+            // VW16: the marker is the bound mailbox, so the scope takes nothing away.
+            assert_eq!(none, container);
+        }
+
+        /// A document as one line, without the marks of emphasis and quotation.
+        fn flat(path: &str) -> String {
+            let text = std::fs::read_to_string(repository().join(path)).expect("a document");
+            let text: Vec<&str> = text
+                .lines()
+                .map(|line| line.trim_start_matches('>').trim())
+                .collect();
+            text.join(" ")
+                .replace("**", "")
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+        }
+
+        #[test]
+        fn vw17_the_documents_say_what_was_and_was_not_observed() {
+            let _rows = rows(
+                "vw17_the_documents_say_what_was_and_was_not_observed",
+                &["VW17"],
+            );
+            const NOT_OBSERVED: &str = "Nothing about the owner scope has been observed with \
+                Apple Mail. Checks OS01 to OS04 have not been run.";
+            const RECORD: &str = "docs/verification/owner-scope.md";
+            const MACOS: &str = "docs/verification/macos.md";
+            for document in ["README.md", "SECURITY.md", RECORD, MACOS] {
+                let text = flat(document);
+                assert!(text.contains(NOT_OBSERVED), "{document}");
+                let lower = text.to_ascii_lowercase();
+                for claim in [
+                    "scope works with apple mail",
+                    "scope supports apple mail",
+                    "scope is verified with apple mail",
+                    "apple mail supports the owner scope",
+                    "safe marked mail",
+                    "trusted mail",
+                    "vetted",
+                    "scope filter",
+                ] {
+                    assert!(!lower.contains(claim), "{document}: {claim}");
+                }
+            }
+            let security = flat("SECURITY.md");
+            for statement in [
+                "The owner scope limits what an agent can see. It does not make that mail safe: \
+                 a marked message can still contain text written to mislead an agent.",
+                "Anything that can file mail into the marker puts it in scope: the owner's own \
+                 mail rules, the mail service's filters, and any other program or device signed \
+                 in to the account.",
+                "A mailbox as the marker holds whatever is in the mailbox. With Apple Mail the \
+                 scope is a mailbox, not a choice made message by message. Whether mailboxes \
+                 nested inside it, or messages shown there by a conversation view, are left \
+                 out has not been observed.",
+            ] {
+                assert!(security.contains(statement), "{statement}");
+            }
+            let readme = flat("README.md");
+            assert!(readme.contains(
+                "Built and tested with the synthetic store. For Apple Mail, a mailbox can be \
+                 the marker; a mark cannot yet."
+            ));
+            // OS01 to OS04 are rows of the checklist, each "not observed".
+            for document in [MACOS, RECORD] {
+                let text = std::fs::read_to_string(repository().join(document)).expect("a file");
+                for check in ["OS01", "OS02", "OS03", "OS04"] {
+                    let row = text
+                        .lines()
+                        .find(|line| line.starts_with(&format!("| {check} |")))
+                        .unwrap_or_else(|| panic!("{document} has no row {check}"));
+                    assert!(row.ends_with("| not observed |"), "{document}: {row}");
+                }
+            }
+        }
+
+        /// The words a tool that changed a marker would be named with.
+        fn says_it_changes_a_marker(text: &str) -> bool {
+            text.split(|c: char| !c.is_ascii_alphabetic()).any(|word| {
+                [
+                    "set", "sets", "clear", "clears", "move", "moves", "flag", "flags",
+                ]
+                .contains(&word.to_ascii_lowercase().as_str())
+            })
+        }
+
+        #[test]
+        fn vw18_nothing_sets_clears_moves_or_flags() {
+            let _rows = rows("vw18_nothing_sets_clears_moves_or_flags", &["VW18"]);
+            let files: Vec<_> = [
+                "scope-store",
+                "scope-bodies",
+                "policy-scope-mark",
+                "policy-scope-none",
+            ]
+            .iter()
+            .map(|name| fixture(&format!("readiness/{name}.json")))
+            .map(|path| (std::fs::read(&path).expect("a fixture"), path))
+            .collect();
+            let service = Service::start(Config::ScopeMark);
+            let mut owner = service.owner();
+            let mut client = service.bridge();
+            let list = client.ask("tools/list", json!({})).line;
+            the_table(&mut client, true);
+            scope_word(&mut owner);
+            client.close();
+            drop(owner);
+            service.wait_for_record("owner_detached");
+            service.stop(TABLE_CALLS);
+            for (before, path) in files {
+                assert_eq!(std::fs::read(&path).expect("a fixture"), before, "{path:?}");
+            }
+            // The usage line and the tool list as the program writes them; the owner's help as
+            // its source holds it, since the console needs a terminal.
+            let usage = Process::start(std::iter::empty::<&str>(), &[]).finish();
+            let console =
+                std::fs::read_to_string(repository().join("src/owner.rs")).expect("the source");
+            let (_, help) = console.split_once("const HELP").expect("the help");
+            let (help, _) = help.split_once("\";").expect("its end");
+            // As it is shown: the source writes each line's end as two characters, and the second
+            // would be read as the first letter of the next line's word.
+            let help = help.replace("\\n", "\n");
+            assert!(help.lines().any(|line| line.trim() == "scope"), "{help}");
+            for text in [usage.stderr.join(" "), list, help] {
+                assert!(!says_it_changes_a_marker(&text), "{text}");
+            }
+        }
     }
 }

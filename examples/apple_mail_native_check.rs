@@ -7,7 +7,12 @@
 //! apple_mail_native_check cases <personal-account-id> <work-account-id>
 //! apple_mail_native_check once <account-id> <mailbox>
 //! apple_mail_native_check ids <account-id> <mailbox>
+//! apple_mail_native_check scoped <account-id> <mailbox>
 //! ```
+//!
+//! `scoped` is spec 015's (contracts/native-providers.md §3): the search of `once` under an owner
+//! scope whose marker is the mailbox itself, and the count the provider gives. Like the other
+//! modes it only searches: it sets, moves, flags and deletes nothing.
 //!
 //! It reaches Mail only through `Engine` and `AppleMailProvider<SystemTransport>`, so every
 //! query is one the product would make. It prints fixture labels and codes, never message
@@ -22,8 +27,8 @@ use sammy::provider::AppleMailHost;
 use sammy::service::Host;
 use sammy_core::{
     BindingDraft, Call, Caller, ClaimedMetadata, Decision, DeviceId, Engine, MailError,
-    MessageSummary, Outcome, Policy, PolicyDraft, RawArguments, RawValue, RuleDraft,
-    VerifiedCaller,
+    MailProvider, MarkerKind, MessageSummary, Outcome, OwnerScopeDraft, Policy, PolicyDraft,
+    RawArguments, RawValue, RuleDraft, VerifiedCaller,
 };
 use sammy_mail_apple::{AppleMailProvider, ProcessKey, SystemTransport};
 use serde_json::Value;
@@ -32,7 +37,8 @@ const STORE: &str = include_str!("../fixtures/mail/store.json");
 const CASES: &str = include_str!("../fixtures/mail/cases.json");
 
 const USAGE: &str = "usage: apple_mail_native_check cases <personal-id> <work-id> \
-                     | once <account-id> <mailbox> | ids <account-id> <mailbox>";
+                     | once <account-id> <mailbox> | ids <account-id> <mailbox> \
+                     | scoped <account-id> <mailbox>";
 
 const EXIT_DIFFERS: u8 = 1;
 const EXIT_NOT_FIXTURE: u8 = 2;
@@ -58,8 +64,9 @@ fn json(text: &str) -> Result<Value, Stop> {
     serde_json::from_str(text).map_err(|_| Stop::Setup)
 }
 
-/// The `all-bound` policy over the bindings: search is allowed on each of them.
-fn policy(bindings: &[(&str, &str, &str)]) -> Result<Policy, Stop> {
+/// The `all-bound` policy over the bindings: search is allowed on each of them. With a
+/// `marker`, the policy has an owner scope of that mailbox.
+fn policy(bindings: &[(&str, &str, &str)], marker: Option<&str>) -> Result<Policy, Stop> {
     Policy::new(PolicyDraft {
         revision: 1,
         profile: "local".to_owned(),
@@ -84,7 +91,10 @@ fn policy(bindings: &[(&str, &str, &str)]) -> Result<Policy, Stop> {
             note: None,
         }],
         remote_rules: Vec::new(),
-        owner_scope: None,
+        owner_scope: marker.map(|marker| OwnerScopeDraft {
+            kind: MarkerKind::Container.code().to_owned(),
+            marker: marker.to_owned(),
+        }),
     })
     .map_err(|_| Stop::Setup)
 }
@@ -230,10 +240,13 @@ fn cases(out: &mut impl Write, personal: &str, work: &str) -> Result<u8, Stop> {
     let cases = cases["cases"].as_array().ok_or(Stop::Setup)?;
     let engine = Engine::new(
         DeviceId::parse("native-check").ok_or(Stop::Setup)?,
-        policy(&[
-            ("personal-inbox", personal, "INBOX"),
-            ("work-inbox", work, "INBOX"),
-        ])?,
+        policy(
+            &[
+                ("personal-inbox", personal, "INBOX"),
+                ("work-inbox", work, "INBOX"),
+            ],
+            None,
+        )?,
     );
     let provider = AppleMailProvider::new(SystemTransport::new(), ProcessKey::new());
     let tied = tied(&engine, &provider, &store)?;
@@ -297,7 +310,7 @@ fn probe(out: &mut impl Write, account: &str, mailbox: &str, twice: bool) -> Res
     let store = json(STORE)?;
     let engine = Engine::new(
         DeviceId::parse("native-check").ok_or(Stop::Setup)?,
-        policy(&[("probe", account, mailbox)])?,
+        policy(&[("probe", account, mailbox)], None)?,
     );
     let provider = AppleMailProvider::new(SystemTransport::new(), ProcessKey::new());
     let run = || -> Result<Result<Vec<String>, String>, Stop> {
@@ -333,6 +346,42 @@ fn probe(out: &mut impl Write, account: &str, mailbox: &str, twice: bool) -> Res
     Ok(0)
 }
 
+/// The search of `once` under a container scope of the mailbox itself, and the count.
+fn scoped(out: &mut impl Write, account: &str, mailbox: &str) -> Result<u8, Stop> {
+    let store = json(STORE)?;
+    let engine = Engine::new(
+        DeviceId::parse("native-check").ok_or(Stop::Setup)?,
+        policy(&[("probe", account, mailbox)], Some(mailbox))?,
+    );
+    let provider = AppleMailProvider::new(SystemTransport::new(), ProcessKey::new());
+    let (outcome, returned, stamped, status) =
+        match search(&engine, &provider, &arguments("probe", "receipt", 5)) {
+            Ok(messages) => {
+                // Stops on a message that is not a fixture's before anything is said of it.
+                labels(&store, &messages)?;
+                let all = messages.iter().all(|message| {
+                    message.observation().is_some_and(|seen| {
+                        seen.kind() == MarkerKind::Container && seen.text() == mailbox
+                    })
+                });
+                let stamped = if all { "yes" } else { "no" };
+                ("served".to_owned(), messages.len(), stamped, 0)
+            }
+            Err(code) => (code, 0, "-", EXIT_DIFFERS),
+        };
+    let census = engine.census().ok_or(Stop::Setup)?;
+    let (_, request) = census.requests().next().ok_or(Stop::Setup)?;
+    let count = match provider.count(request) {
+        Ok(count) => count.get().to_string(),
+        Err(error) => code(error).to_owned(),
+    };
+    writeln!(
+        out,
+        "scoped: {outcome}; {returned} message(s); every one stamped: {stamped}; count {count}"
+    )?;
+    Ok(status)
+}
+
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args_os()
         .skip(1)
@@ -344,6 +393,7 @@ fn main() -> ExitCode {
         ["cases", personal, work] => cases(&mut out, personal, work),
         ["once", account, mailbox] => probe(&mut out, account, mailbox, false),
         ["ids", account, mailbox] => probe(&mut out, account, mailbox, true),
+        ["scoped", account, mailbox] => scoped(&mut out, account, mailbox),
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::from(EXIT_USAGE);

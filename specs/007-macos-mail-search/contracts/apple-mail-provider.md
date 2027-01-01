@@ -8,6 +8,11 @@ term below is unverified (research N1); the native steps N02 and N03 confirm or 
 before any native row is recorded, and a correction changes §3 and the allow-list of §3.3
 together, in one reviewed change.
 
+*Changed by spec 015 (2027-01-01):* under an owner scope the provider accepts a mailbox as the
+marker and refuses a mark, and it counts for the owner's view. See
+[spec 015, contracts/native-providers.md](../../015-owner-scope-filter/contracts/native-providers.md).
+The script of §3 is not changed.
+
 ## 1. The crate
 
 `crates/sammy-mail-apple/`, package `sammy-mail-apple`, depending on `sammy-core` by path and on

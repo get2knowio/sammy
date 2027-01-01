@@ -140,7 +140,7 @@ than `p-receipt-03` only because the fake provider uses the labels as identifier
 | VA05 | `REF` | client reads again; owner sends `deny a-3` | `{"ok":"deny","id":"a-3"}`; `closed` `denied_by_owner`; the client receives `DENIED`; audit `reason` `denied_by_owner` | OWN §5; AUD §6 | C07 | D | — |
 | VA06 | `REF`, owner not attached | client reads | `DENIED` without waiting for the approval time; audit `call`: `decision` `ask`, `reason` `approval_unavailable`, `outcome` `refused`; no `approval_requested` record | OWN §7 step 1; AUD §6 | C07 | D | uns |
 | VA07 | `CAN` | attach; connection A reads `rc-p-01`; connection B reads `rc-p-03`; owner approves A's request only | A receives the body `ZQ7-BODY-a1f0`; B receives `DENIED` after the wait; `ZQ7-BODY-c3b2` is in no reply | D01 §12(g) ("bound to the exact request") | C06, C17 | A, D | — |
-| VA08 | `REF` | attach; client reads (request waiting); meanwhile other connections send: methods `approve`, `deny`, `revoke`, `reload`, `list`, `hello`; tool calls named `approve`, `deny`, `revoke`; a read with a third argument `"approved":true`; a read with `_meta` member `"approval":"a-<n>"` | methods: `NO_METHOD`; tools: `UNKNOWN_TOOL`; third argument: `INVALID("unknown_field")`; the read with extra `_meta` is either refused or becomes its own waiting request that times out `DENIED`, and never returns a body; the owner's `list` shows the first request still waiting, and it then times out `DENIED` with no body | OWN §8; D01 §12(g), §13 L2 change 5 | C08 | A, D | same (methods and tools only) |
+| VA08 | `REF` | attach; client reads (request waiting); meanwhile other connections send: methods `approve`, `deny`, `revoke`, `reload`, `list`, `hello`, `scope` (the last added by spec 015); tool calls named `approve`, `deny`, `revoke`, `scope`; a read with a third argument `"approved":true`; a read with `_meta` member `"approval":"a-<n>"` | methods: `NO_METHOD`; tools: `UNKNOWN_TOOL`; third argument: `INVALID("unknown_field")`; the read with extra `_meta` is either refused or becomes its own waiting request that times out `DENIED`, and never returns a body; the owner's `list` shows the first request still waiting, and it then times out `DENIED` with no body | OWN §8; D01 §12(g), §13 L2 change 5 | C08 | A, D | same (methods and tools only) |
 | VA09 | `REF` | attach; while a request waits, a bridge is given the two lines `hello 1 <the real key>` and `approve a-1` (the owner's words, sent to the **client** endpoint) | no reply to either line (not JSON: D03 §6); the request is still waiting | D03 §6 "Protocol errors"; OWN §8 | C08 | A | — |
 | VA10 | `REF` | attach; client reads `personal-inbox` / `no-such-message` | `UNKNOWN_MESSAGE`; the owner receives no `pending` | OWN §7 step 2 | C39 | | — |
 | VA11 | `REF` | client reads `work-inbox` / `w-receipt-01`, owner attached | `DENIED`; no `pending`; audit `decision` `deny` | README policy table ("work inbox is not declared": `fixtures/policy/README.md`); READ §2 | C04 | D | — |
@@ -407,6 +407,8 @@ rows recorded in the readiness record, and the change reverted:
 
 ## 19. Row counts
 
+The rows of section 20 are counted there and not in this table.
+
 | Section | Rows | Of which checks run by the suite |
 | --- | --- | --- |
 | VC | 11 | 7 in the suite (VC04, VC05, VC07, VC08, VC10; VC09 on Linux; VC11 on Linux, ignored by default); 4 by the entry command (VC01, VC02, VC03, VC06) |
@@ -428,3 +430,29 @@ rows recorded in the readiness record, and the change reverted:
 | VF | 8 | 1 check; 7 not built |
 | VX | 5 | 5 |
 | BR | 9 | by hand |
+
+## 20. Owner scope (spec 015)
+
+Added by spec 015. Fixtures: [fixtures.md](./fixtures.md) §7. Every row uses `--store`. 18 rows,
+all checks run by the suite on Unix; VW18 reads the owner console's help from its source.
+
+| Row | Given | Must hold |
+| --- | --- | --- |
+| VW01 | `policy-scope-mark.json`; every search of the scope case table | no `ZQ7-OS-` string in any MCP answer, in standard error, in the audit log, or on the owner's endpoint |
+| VW02 | more in-scope matches than the limit; newer out-of-scope matches | the five newest in-scope matches |
+| VW03 | a needle only out-of-scope messages match; a needle nothing matches | the two answers are byte-equal but for the request id |
+| VW04 | read allowed; an out-of-scope identifier; an unknown one | the answers are byte-equal but for the request id; the audit records are equal but for `seq` and `time` |
+| VW05 | read asked; an out-of-scope identifier | answered without the owner; `list` shows 0 waiting; no `approval_requested` record |
+| VW06 | read asked; an in-scope identifier | the `pending` line carries `scope_kind`, `scope_marker` and the fixture's count; after `approve`, the body |
+| VW07 | at start: a policy with an unknown kind; with a binding outside a container scope | `sammy: policy refused: <defect> at <position>`, status 65, no text of the document. At `reload`: `locked`, then every call denied |
+| VW08 | `tools/list` under `policy-scope-mark.json` and `policy-scope-none.json` | byte-equal; both descriptions contain the fixed sentence |
+| VW09 | the audit log of VW01 to VW06 | every record has only the members of the existing record contract; `v` is 1; the marker's text appears in no record |
+| VW10 | `reload` with `policy-scope-same-revision.json` | `locked`; every call denied; the store is not asked |
+| VW11 | a read waits; `reload` with `policy-scope-next.json` | `installed`; the request is closed `policy_changed` |
+| VW12 | `scope` at the owner's endpoint, with and without an owner scope | the lines of [owner-view.md](../../015-owner-scope-filter/contracts/owner-view.md) §1 with the fixture's counts; none, and no count, without a scope |
+| VW13 | `scope` as an MCP method and as a tool name | refused as the owner's other words are (VA08 gains the word) |
+| VW14 | a search and a read with an extra argument `owner_scope` | refused as invalid arguments |
+| VW15 | `policy-scope-none.json`; the scope case table | every answer equals the answer under the same policy at `b48ce70`, held as expected values in the case table |
+| VW16 | a container scope; the same policy without it | every answer of the case table is byte-equal between the two |
+| VW17 | README.md, SECURITY.md, `docs/verification/owner-scope.md`, `docs/verification/macos.md` | each required statement of [document-corrections.md](../../015-owner-scope-filter/contracts/document-corrections.md) §3 is present word for word; OS01 to OS04 are each labelled "not observed"; no sentence of §3.3 is present |
+| VW18 | the store, bodies and policy files, hashed before and after the rows above | unchanged; and neither the usage line, the tool list nor the owner's `help` has a word that sets, clears, moves or flags |

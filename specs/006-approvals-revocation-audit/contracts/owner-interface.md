@@ -83,6 +83,12 @@ and the owner of its directory. On targets without `cfg(unix)` all three functio
 
 ## 5. The owner's endpoint
 
+*Changed by spec 015 (2027-01-01):* the words gain `scope`, the lines from the service gain the
+`mailbox` and `{"ok":"scope",…}` lines, and the `pending` object gains `scope_kind`,
+`scope_marker` and `scope_count`, 22 members in all. See
+[spec 015, contracts/owner-view.md](../../015-owner-scope-filter/contracts/owner-view.md). The
+text below is spec 006's.
+
 One line per message, each ended by a line feed, UTF-8. At most 4 connections are open at once;
 one more is closed without a reply. A line from the owner's side longer than 256 bytes closes
 the connection.
@@ -156,6 +162,10 @@ from `OwnerPort::changes`, which blocks until the registry's state has changed o
 has passed.
 
 ## 6. The owner's command
+
+*Changed by spec 015 (2027-01-01):* the owner can type `scope` (`help` lists it after
+`reload`), and each approval gains an `owner scope:` line after its `rule` line. See
+[spec 015, contracts/owner-view.md](../../015-owner-scope-filter/contracts/owner-view.md) §5.
 
 `sammy owner --control <path>`:
 

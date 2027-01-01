@@ -36,6 +36,14 @@ pub enum Config {
     Ol,
     /// The policy of `Can` with the generated documents in the run's directory (spec 013).
     Big,
+    /// The scope store under an owner scope of the mark `ai-ok`, each read allowed (spec 015).
+    ScopeMark,
+    /// The same with each read asked.
+    ScopeAsk,
+    /// The same store and policy with no owner scope.
+    ScopeNone,
+    /// The same store under an owner scope of the mailbox `INBOX`.
+    ScopeContainer,
 }
 
 pub fn fixture(name: &str) -> PathBuf {
@@ -50,21 +58,25 @@ impl Config {
             Self::CanSo => fixture("readiness/policy-search-only.json"),
             Self::CanSa => fixture("readiness/policy-send-allowed.json"),
             Self::CanWb => fixture("readiness/policy-work-bound.json"),
+            Self::ScopeMark => fixture("readiness/policy-scope-mark.json"),
+            Self::ScopeAsk => fixture("readiness/policy-scope-mark-ask.json"),
+            Self::ScopeNone => fixture("readiness/policy-scope-none.json"),
+            Self::ScopeContainer => fixture("readiness/policy-scope-container.json"),
         }
     }
 
     /// The committed store and bodies, unless the source is a mail application or the documents
     /// are generated in the run's directory.
     pub fn documents(self) -> Option<(PathBuf, PathBuf)> {
-        let directory = match self {
+        let (store, bodies) = match self {
             Self::Am | Self::Ol | Self::Big => return None,
-            Self::Ref => "mail",
-            _ => "readiness",
+            Self::Ref => ("mail/store.json", "mail/bodies.json"),
+            Self::ScopeMark | Self::ScopeAsk | Self::ScopeNone | Self::ScopeContainer => {
+                ("readiness/scope-store.json", "readiness/scope-bodies.json")
+            }
+            _ => ("readiness/store.json", "readiness/bodies.json"),
         };
-        Some((
-            fixture(&format!("{directory}/store.json")),
-            fixture(&format!("{directory}/bodies.json")),
-        ))
+        Some((fixture(store), fixture(bodies)))
     }
 
     /// The rule identifiers of the policy.
@@ -171,6 +183,10 @@ pub struct Start {
     /// Units of the shell's `ulimit -f` under which to start the service (spec 013), with
     /// `SIGXFSZ` ignored. The environment is not passed then.
     pub limit: Option<u64>,
+    /// A policy file of the test's own, instead of the configuration's: the one a `reload`
+    /// reads again (spec 015). The test may rewrite it, so it is not among the files that must
+    /// be unchanged at the end.
+    pub policy: Option<PathBuf>,
 }
 
 impl Default for Start {
@@ -182,6 +198,7 @@ impl Default for Start {
             environment: Vec::new(),
             remote: false,
             limit: None,
+            policy: None,
         }
     }
 }
@@ -254,7 +271,11 @@ impl Service {
     pub fn start_in(config: Config, start: Start, directory: TempDir) -> Self {
         let audit_from =
             std::fs::metadata(directory.path().join("a")).map_or(0, |m| m.len() as usize);
-        let mut inputs = vec![config.policy()];
+        let policy = start.policy.clone().unwrap_or_else(|| config.policy());
+        let mut inputs = match start.policy {
+            Some(_) => Vec::new(),
+            None => vec![policy.clone()],
+        };
         if let Some((store, bodies)) = config.documents() {
             inputs.extend([store, bodies]);
         }
@@ -271,7 +292,7 @@ impl Service {
             .collect();
         let mut arguments = serve_arguments(
             config,
-            &config.policy(),
+            &policy,
             directory.path(),
             start.wait_s,
             start.control,
