@@ -304,3 +304,26 @@ Both Trace jobs, the supply-chain check, the minimum-Rust checks and lint passed
 read for totals only; a passing row is covered by "0 failed" on its leg. On Windows the tests
 that need the Unix socket doors are not built, so the rows that go through the service did not
 run there; the core's rows did. Still not observed: Apple Mail, Outlook, a real agent.
+
+## 13. The readiness run on the second build's reviewed commit
+
+`sh docs/verification/readiness.sh <evidence>` on the clean commit `56631ba`, Linux x86_64,
+2027-01-01. It exited 0.
+
+| Part | Result |
+| --- | --- |
+| Release-verification suite | 119 passed, 0 failed, 2 ignored (the two trace checks, which the script then runs) |
+| Root workspace | 66 test binaries, 990 passed, 0 failed, 3 ignored |
+| `http/` | 58 passed, 0 failed |
+| `experiments/mcp` | 29 passed, 0 failed |
+| Row records | 218, none other than pass; rows VW01 to VW18 are among them |
+| Trace of `sammy` | 325 judged processes, 0 findings |
+| Trace of the `http/` suite | 306 judged processes (107 `sammy-http`), 0 findings |
+
+This is the run the VW rows may cite for Linux x86_64. A separate adversarial review made 62
+deliberate changes to the product, one at a time; after the tests it added, each is caught.
+It found and fixed two defects: a count waited behind callers' Mail work without bound, and
+the console dropped a `scope` answer when input ended.
+
+Not observed: macOS, Windows, Linux aarch64, Apple Mail, Outlook, a person using the `scope`
+word at a terminal, a real agent. The Apple Mail code ran against a stand-in only.
