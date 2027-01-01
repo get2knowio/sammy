@@ -210,7 +210,7 @@ failing assertion, throw the change away. Write one line into `docs/verification
 ### Gate
 
 - [X] T061 Run every gate of plan.md "Gates", including the `git diff --exit-code b48ce70` line. Record commands and results for the pull request
-- [ ] T062 Open PR 1 with a `feat:` title in the form release-please reads (AGENTS.md). The description lists: what is delivered, the rows and where each ran, B1 to B13, what is not built (the owner's view, native providers), and that nothing was observed with Apple Mail. **Not done by the implementing run if it was told not to push**; then it is the parent session's
+- [X] T062 Open PR 1 with a `feat:` title in the form release-please reads (AGENTS.md). The description lists: what is delivered, the rows and where each ran, B1 to B13, what is not built (the owner's view, native providers), and that nothing was observed with Apple Mail. **Not done by the implementing run if it was told not to push**; then it is the parent session's
 
 ---
 

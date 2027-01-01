@@ -148,3 +148,28 @@ Not built yet (PR 2). Nothing here is built for any other resource.
 - Nothing was run on macOS, Windows or Linux aarch64. The tree was type-checked and linted for
   `aarch64-apple-darwin` and `x86_64-pc-windows-msvc`.
 - The owner console does not show the scope in force.
+
+## 11. The readiness run on the reviewed commit
+
+`sh docs/verification/readiness.sh <evidence>` on the clean commit `1bba6de`, Linux x86_64,
+2027-01-01. It exited 0.
+
+| Part | Result |
+| --- | --- |
+| Release-verification suite | 106 passed, 0 failed, 2 ignored (the two trace checks, which the script then runs) |
+| Root workspace | 65 test binaries, 937 passed, 0 failed, 3 ignored |
+| `http/` | 58 passed, 0 failed |
+| `experiments/mcp` | 29 passed, 0 failed |
+| Row records | 200, none other than pass |
+| Trace of `sammy` | 286 judged processes, 0 findings |
+| Trace of the `http/` suite | 306 judged processes (107 `sammy-http`), 0 findings |
+
+The release-verification suite has no row for the owner scope yet: rows VW01 to VW18 come with
+the second build. The rows of this document ran inside the root workspace's 937 tests; the
+logs were read for totals only.
+
+A separate adversarial review made 71 deliberate changes to the product, one at a time. Three
+were not caught: two remove a check that policy loading makes unreachable (section 5), and one
+was a change no fixture could show. Not observed here: macOS, Windows, Linux aarch64, Apple
+Mail, Outlook, a real agent, and the `sammy-http` program with a scope (the endpoint it
+forwards to was tested).
